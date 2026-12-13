@@ -1,0 +1,66 @@
+{
+  "live_slots": {
+    "lot_01": {
+      "A1": {
+        "slot_id": "A1",
+        "status": "available",
+        "type": "disabled",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A2": {
+        "slot_id": "A2",
+        "status": "occupied",
+        "type": "disabled",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A3": {
+        "slot_id": "A3",
+        "status": "available",
+        "type": "ev_charging",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A4": {
+        "slot_id": "A4",
+        "status": "reserved",
+        "type": "ev_charging",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A5": {
+        "slot_id": "A5",
+        "status": "available",
+        "type": "ev_charging",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A6": {
+        "slot_id": "A6",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A7": {
+        "slot_id": "A7",
+        "status": "occupied",
+        "type": "standard",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A8": {
+        "slot_id": "A8",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A9": {
+        "slot_id": "A9",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      },
+      "A10": {
+        "slot_id": "A10",
+        "status": "occupied",
+        "type": "standard",
+        "last_updated": "2026-12-13T12:00:00.000Z"
+      }
+    }
+  }
+}

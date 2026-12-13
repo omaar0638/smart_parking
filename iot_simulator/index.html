@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Parking IoT Sensor Simulator — lot_01</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-elevated: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --text-muted: #94a3b8;
+      --available: #10b981;
+      --available-bg: rgba(16, 185, 129, 0.14);
+      --occupied: #ef4444;
+      --occupied-bg: rgba(239, 68, 68, 0.14);
+      --reserved: #f59e0b;
+      --reserved-bg: rgba(245, 158, 11, 0.14);
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 52%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .header-title h1 {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .header-subtitle {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      margin-top: 4px;
+    }
+
+    .header-subtitle code {
+      background: var(--surface-elevated);
+      color: var(--accent);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .connection-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+    }
+
+    .connection-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--reserved);
+    }
+
+    .connection-badge.live .connection-dot {
+      background: var(--available);
+      box-shadow: 0 0 10px var(--available);
+    }
+
+    .connection-badge.error .connection-dot {
+      background: var(--occupied);
+    }
+
+    button {
+      font: inherit;
+      cursor: pointer;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #082f49;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary.active {
+      background: var(--occupied);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--accent);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .stat-label {
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .stat-value {
+      font-size: 1.75rem;
+      font-weight: 700;
+    }
+
+    .stat-value.available { color: var(--available); }
+    .stat-value.occupied { color: var(--occupied); }
+    .stat-value.reserved { color: var(--reserved); }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 1.7fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      gap: 12px;
+    }
+
+    .panel-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .panel-hint {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .slots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      gap: 14px;
+    }
+
+    .slot-card {
+      background: var(--surface-elevated);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      text-align: left;
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .slot-card:hover {
+      transform: translateY(-2px);
+    }
+
+    .slot-card.status-available {
+      border-color: var(--available);
+      background: linear-gradient(180deg, var(--available-bg), var(--surface-elevated));
+    }
+
+    .slot-card.status-occupied {
+      border-color: var(--occupied);
+      background: linear-gradient(180deg, var(--occupied-bg), var(--surface-elevated));
+    }
+
+    .slot-card.status-reserved {
+      border-color: var(--reserved);
+      background: linear-gradient(180deg, var(--reserved-bg), var(--surface-elevated));
+    }
+
+    .slot-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      width: 100%;
+    }
+
+    .slot-id {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .slot-type {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .slot-type.ev_charging {
+      background: rgba(56, 189, 248, 0.18);
+      color: #7dd3fc;
+    }
+
+    .slot-type.disabled {
+      background: rgba(168, 85, 247, 0.2);
+      color: #d8b4fe;
+    }
+
+    .slot-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .slot-status-pill.available { color: var(--available); }
+    .slot-status-pill.occupied { color: var(--occupied); }
+    .slot-status-pill.reserved { color: var(--reserved); }
+
+    .slot-updated {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .log-panel {
+      display: flex;
+      flex-direction: column;
+      height: 500px;
+    }
+
+    .log-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 4px;
+    }
+
+    .log-item {
+      background: var(--surface-elevated);
+      border-left: 3px solid var(--accent);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+    }
+
+    .log-item.manual { border-left-color: var(--accent); }
+    .log-item.auto { border-left-color: var(--available); }
+    .log-item.sync { border-left-color: var(--reserved); }
+    .log-item.error { border-left-color: var(--occupied); }
+
+    .log-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+
+    .empty-state {
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      padding: 20px;
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="header-title">
+        <h1>Smart Parking IoT Sensor Simulator</h1>
+        <p class="header-subtitle">
+          Target Realtime Database node: <code>live_slots/lot_01</code> &middot; Click any slot to cycle
+          <code>available &rarr; occupied &rarr; reserved</code>
+        </p>
+      </div>
+      <div class="header-actions">
+        <div id="connectionBadge" class="connection-badge">
+          <span class="connection-dot"></span>
+          <span id="connectionText">Initializing...</span>
+        </div>
+        <button id="seedBtn" class="btn-secondary" type="button">Seed / Reset lot_01</button>
+        <button id="autoSimBtn" class="btn-primary" type="button">Start Auto-Simulation</button>
+      </div>
+    </header>
+
+    <section class="stats-grid" aria-label="Parking lot summary">
+      <div class="stat-card">
+        <span class="stat-label">Total Slots</span>
+        <span id="statTotal" class="stat-value">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Available</span>
+        <span id="statAvailable" class="stat-value available">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Occupied</span>
+        <span id="statOccupied" class="stat-value occupied">0</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Reserved</span>
+        <span id="statReserved" class="stat-value reserved">0</span>
+      </div>
+    </section>
+
+    <main class="workspace">
+      <section class="panel" aria-label="Parking slot sensor grid">
+        <div class="panel-header">
+          <h2 class="panel-title">Parking Lot Grid (lot_01 &middot; A1 to A10)</h2>
+          <span class="panel-hint">Click any slot tile to toggle sensor state</span>
+        </div>
+        <div id="slotsGrid" class="slots-grid"></div>
+      </section>
+
+      <aside class="panel log-panel" aria-label="Live sensor activity log">
+        <div class="panel-header">
+          <h2 class="panel-title">Live Activity Log</h2>
+          <button id="clearLogBtn" class="btn-secondary" type="button">Clear Log</button>
+        </div>
+        <div id="logList" class="log-list"></div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getDatabase,
+      onValue,
+      ref,
+      set,
+      update
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    // =========================================================================
+    // PASTE YOUR FIREBASE WEB CREDENTIALS HERE
+    // From Firebase Console -> Project Settings -> Your apps -> Web app config.
+    // Make sure databaseURL matches your Firebase Realtime Database URL.
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "YOUR_API_KEY",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    const LOT_ID = "lot_01";
+    const LOT_PATH = `live_slots/${LOT_ID}`;
+    const STATUS_CYCLE = ["available", "occupied", "reserved"];
+    const AUTO_SIMULATION_INTERVAL_MS = 5000;
+
+    const TYPE_LABELS = {
+      standard: "Standard",
+      ev_charging: "EV Charging",
+      disabled: "Disabled"
+    };
+
+    const DEFAULT_SLOTS = {
+      A1: { slot_id: "A1", status: "available", type: "disabled", last_updated: new Date().toISOString() },
+      A2: { slot_id: "A2", status: "occupied", type: "disabled", last_updated: new Date().toISOString() },
+      A3: { slot_id: "A3", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
+      A4: { slot_id: "A4", status: "reserved", type: "ev_charging", last_updated: new Date().toISOString() },
+      A5: { slot_id: "A5", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
+      A6: { slot_id: "A6", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A7: { slot_id: "A7", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      A8: { slot_id: "A8", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A9: { slot_id: "A9", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A10: { slot_id: "A10", status: "occupied", type: "standard", last_updated: new Date().toISOString() }
+    };
+
+    const slotsGrid = document.getElementById("slotsGrid");
+    const logList = document.getElementById("logList");
+    const connectionBadge = document.getElementById("connectionBadge");
+    const connectionText = document.getElementById("connectionText");
+    const autoSimBtn = document.getElementById("autoSimBtn");
+    const seedBtn = document.getElementById("seedBtn");
+    const clearLogBtn = document.getElementById("clearLogBtn");
+
+    const statTotal = document.getElementById("statTotal");
+    const statAvailable = document.getElementById("statAvailable");
+    const statOccupied = document.getElementById("statOccupied");
+    const statReserved = document.getElementById("statReserved");
+
+    let currentSlots = structuredClone(DEFAULT_SLOTS);
+    let autoSimTimer = null;
+    let db = null;
+    let isFirebaseConfigured = false;
+    let isInitialRemoteSync = true;
+
+    function hasValidFirebaseConfig(config) {
+      return (
+        Boolean(config.apiKey) &&
+        !config.apiKey.includes("YOUR_API_KEY") &&
+        Boolean(config.databaseURL) &&
+        !config.databaseURL.includes("YOUR_PROJECT_ID")
+      );
+    }
+
+    function setConnectionStatus(mode, label) {
+      connectionBadge.className = `connection-badge ${mode}`;
+      connectionText.textContent = label;
+    }
+
+    function formatTime(isoString) {
+      const date = new Date(isoString);
+      if (Number.isNaN(date.getTime())) {
+        return "Just now";
+      }
+      return date.toLocaleTimeString("en-US", {
+        hour12: false,
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+    }
+
+    function addLogEntry(category, sourceLabel, message) {
+      const emptyNotice = logList.querySelector(".empty-state");
+      if (emptyNotice) {
+        emptyNotice.remove();
+      }
+
+      const item = document.createElement("div");
+      item.className = `log-item ${category}`;
+
+      const meta = document.createElement("div");
+      meta.className = "log-meta";
+      const sourceSpan = document.createElement("span");
+      sourceSpan.textContent = sourceLabel;
+      const timeSpan = document.createElement("span");
+      timeSpan.textContent = formatTime(new Date().toISOString());
+      meta.append(sourceSpan, timeSpan);
+
+      const body = document.createElement("div");
+      body.textContent = message;
+
+      item.append(meta, body);
+      logList.prepend(item);
+
+      while (logList.children.length > 80) {
+        logList.lastElementChild.remove();
+      }
+    }
+
+    function sortSlotKeys(keys) {
+      return [...keys].sort((a, b) =>
+        a.localeCompare(b, "en", { numeric: true, sensitivity: "base" })
+      );
+    }
+
+    function renderSlots() {
+      const keys = sortSlotKeys(Object.keys(currentSlots));
+      slotsGrid.innerHTML = "";
+
+      if (keys.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = "No slots found in live_slots/lot_01. Click 'Seed / Reset lot_01' to initialize A1-A10.";
+        slotsGrid.appendChild(empty);
+        updateStats([]);
+        return;
+      }
+
+      const slotValues = keys.map((key) => currentSlots[key]);
+      updateStats(slotValues);
+
+      for (const slotKey of keys) {
+        const slot = currentSlots[slotKey];
+        const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
+        const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `slot-card status-${status}`;
+        card.dataset.slotId = slotKey;
+        card.setAttribute(
+          "aria-label",
+          `Slot ${slotKey}, ${TYPE_LABELS[type]}, status ${status}. Click to toggle.`
+        );
+
+        const topRow = document.createElement("div");
+        topRow.className = "slot-top";
+
+        const idLabel = document.createElement("span");
+        idLabel.className = "slot-id";
+        idLabel.textContent = slot.slot_id || slotKey;
+
+        const typeBadge = document.createElement("span");
+        typeBadge.className = `slot-type ${type}`;
+        typeBadge.textContent = TYPE_LABELS[type];
+
+        topRow.append(idLabel, typeBadge);
+
+        const statusPill = document.createElement("div");
+        statusPill.className = `slot-status-pill ${status}`;
+        statusPill.textContent = status.toUpperCase();
+
+        const updatedLabel = document.createElement("div");
+        updatedLabel.className = "slot-updated";
+        updatedLabel.textContent = `Updated: ${formatTime(slot.last_updated)}`;
+
+        card.append(topRow, statusPill, updatedLabel);
+        card.addEventListener("click", () => handleManualToggle(slotKey));
+        slotsGrid.appendChild(card);
+      }
+    }
+
+    function updateStats(slots) {
+      statTotal.textContent = String(slots.length);
+      statAvailable.textContent = String(
+        slots.filter((slot) => slot.status === "available").length
+      );
+      statOccupied.textContent = String(
+        slots.filter((slot) => slot.status === "occupied").length
+      );
+      statReserved.textContent = String(
+        slots.filter((slot) => slot.status === "reserved").length
+      );
+    }
+
+    async function persistSlotStatus(slotId, nextStatus, reasonCategory, reasonText) {
+      const timestamp = new Date().toISOString();
+      const existing = currentSlots[slotId] || {
+        slot_id: slotId,
+        type: "standard"
+      };
+
+      currentSlots[slotId] = {
+        ...existing,
+        slot_id: slotId,
+        status: nextStatus,
+        last_updated: timestamp
+      };
+
+      renderSlots();
+      addLogEntry(reasonCategory, slotId, reasonText);
+
+      if (isFirebaseConfigured && db) {
+        try {
+          await update(ref(db, `${LOT_PATH}/${slotId}`), {
+            status: nextStatus,
+            last_updated: timestamp
+          });
+        } catch (error) {
+          setConnectionStatus("error", "Firebase Write Error");
+          addLogEntry(
+            "error",
+            "Firebase Error",
+            `Failed to update ${slotId}: ${error.message}`
+          );
+        }
+      }
+    }
+
+    function handleManualToggle(slotId) {
+      const current = currentSlots[slotId];
+      if (!current) return;
+
+      const currentIndex = STATUS_CYCLE.indexOf(current.status);
+      const nextStatus = STATUS_CYCLE[(currentIndex + 1) % STATUS_CYCLE.length];
+      persistSlotStatus(
+        slotId,
+        nextStatus,
+        "manual",
+        `Manual toggle: ${current.status} -> ${nextStatus}`
+      );
+    }
+
+    function runAutoSimulationTick() {
+      const keys = Object.keys(currentSlots);
+      if (keys.length === 0) return;
+
+      const randomKey = keys[Math.floor(Math.random() * keys.length)];
+      const slot = currentSlots[randomKey];
+      const nextStatus = slot.status === "occupied" ? "available" : "occupied";
+      const eventDescription =
+        nextStatus === "occupied"
+          ? `Car entered slot (${slot.status} -> occupied)`
+          : "Car exited slot (occupied -> available)";
+
+      persistSlotStatus(randomKey, nextStatus, "auto", `Auto-Simulation: ${eventDescription}`);
+    }
+
+    function toggleAutoSimulation() {
+      if (autoSimTimer !== null) {
+        clearInterval(autoSimTimer);
+        autoSimTimer = null;
+        autoSimBtn.textContent = "Start Auto-Simulation";
+        autoSimBtn.classList.remove("active");
+        addLogEntry("sync", "Simulator", "Auto-Simulation Mode stopped.");
+        return;
+      }
+
+      autoSimBtn.textContent = "Stop Auto-Simulation";
+      autoSimBtn.classList.add("active");
+      addLogEntry(
+        "auto",
+        "Simulator",
+        "Auto-Simulation Mode started (simulating car arrival/exit every 5s)."
+      );
+      runAutoSimulationTick();
+      autoSimTimer = setInterval(runAutoSimulationTick, AUTO_SIMULATION_INTERVAL_MS);
+    }
+
+    async function seedDefaultSlots() {
+      const now = new Date().toISOString();
+      const freshSeed = {};
+      for (const [slotId, template] of Object.entries(DEFAULT_SLOTS)) {
+        freshSeed[slotId] = { ...template, last_updated: now };
+      }
+
+      currentSlots = freshSeed;
+      renderSlots();
+
+      if (isFirebaseConfigured && db) {
+        try {
+          await set(ref(db, LOT_PATH), freshSeed);
+          addLogEntry("sync", "Database Seed", "Uploaded default A1-A10 slots to live_slots/lot_01.");
+        } catch (error) {
+          setConnectionStatus("error", "Firebase Seed Error");
+          addLogEntry("error", "Firebase Error", `Failed to seed lot_01: ${error.message}`);
+        }
+      } else {
+        addLogEntry("sync", "Local Preview", "Reset local A1-A10 slots to seed defaults.");
+      }
+    }
+
+    function initializeSimulator() {
+      isFirebaseConfigured = hasValidFirebaseConfig(firebaseConfig);
+
+      if (!isFirebaseConfigured) {
+        setConnectionStatus("preview", "Local Preview Mode");
+        renderSlots();
+        addLogEntry(
+          "sync",
+          "Simulator Ready",
+          "Running in Local Preview Mode. Paste your Firebase credentials into firebaseConfig to sync live with Realtime Database."
+        );
+        return;
+      }
+
+      try {
+        const app = initializeApp(firebaseConfig);
+        db = getDatabase(app);
+        setConnectionStatus("live", "Live Firebase RTDB");
+        addLogEntry(
+          "sync",
+          "Firebase Connected",
+          `Listening for real-time updates on ${LOT_PATH}.`
+        );
+
+        const lotRef = ref(db, LOT_PATH);
+        onValue(
+          lotRef,
+          (snapshot) => {
+            const remoteData = snapshot.val();
+            if (!remoteData) {
+              currentSlots = {};
+              renderSlots();
+              if (isInitialRemoteSync) {
+                addLogEntry(
+                  "sync",
+                  "RTDB Sync",
+                  "live_slots/lot_01 is empty. Click 'Seed / Reset lot_01' or import firebase_seed.json."
+                );
+              }
+              isInitialRemoteSync = false;
+              return;
+            }
+
+            currentSlots = remoteData;
+            renderSlots();
+
+            if (isInitialRemoteSync) {
+              addLogEntry(
+                "sync",
+                "RTDB Sync",
+                `Loaded ${Object.keys(remoteData).length} slots from Firebase Realtime Database.`
+              );
+              isInitialRemoteSync = false;
+            }
+          },
+          (error) => {
+            setConnectionStatus("error", "RTDB Listener Error");
+            addLogEntry("error", "RTDB Error", error.message);
+          }
+        );
+      } catch (error) {
+        setConnectionStatus("error", "Initialization Failed");
+        renderSlots();
+        addLogEntry("error", "Firebase Error", error.message);
+      }
+    }
+
+    autoSimBtn.addEventListener("click", toggleAutoSimulation);
+    seedBtn.addEventListener("click", seedDefaultSlots);
+    clearLogBtn.addEventListener("click", () => {
+      logList.innerHTML = '<div class="empty-state">Activity log cleared.</div>';
+    });
+
+    initializeSimulator();
+  </script>
+</body>
+</html>

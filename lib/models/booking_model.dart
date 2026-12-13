@@ -1,0 +1,219 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+/// Represents the payment state of a parking booking.
+enum PaymentStatus {
+  pending('pending'),
+  paid('paid'),
+  refunded('refunded');
+
+  /// Serialized string value stored in Firestore.
+  final String value;
+
+  const PaymentStatus(this.value);
+
+  /// Parses a [PaymentStatus] from its string representation.
+  static PaymentStatus fromString(String? value) {
+    final normalized = value?.trim().toLowerCase();
+    for (final status in PaymentStatus.values) {
+      if (status.value == normalized) {
+        return status;
+      }
+    }
+    return PaymentStatus.pending;
+  }
+}
+
+/// Represents the lifecycle state of a parking booking.
+enum BookingStatus {
+  active('active'),
+  completed('completed'),
+  cancelled('cancelled'),
+  expired('expired');
+
+  /// Serialized string value stored in Firestore.
+  final String value;
+
+  const BookingStatus(this.value);
+
+  /// Parses a [BookingStatus] from its string representation.
+  static BookingStatus fromString(String? value) {
+    final normalized = value?.trim().toLowerCase();
+    for (final status in BookingStatus.values) {
+      if (status.value == normalized) {
+        return status;
+      }
+    }
+    return BookingStatus.active;
+  }
+}
+
+/// Represents a parking slot reservation stored in Firestore.
+class BookingModel {
+  /// Unique identifier of the booking (Firestore document ID).
+  final String bookingId;
+
+  /// Identifier of the user who placed the booking.
+  final String userId;
+
+  /// Identifier of the target parking lot.
+  final String lotId;
+
+  /// Identifier of the reserved parking slot (for example, `A1`).
+  final String slotId;
+
+  /// Scheduled start timestamp of the reservation.
+  final DateTime startTime;
+
+  /// Scheduled end timestamp of the reservation.
+  final DateTime endTime;
+
+  /// Calculated total fee for the reservation.
+  final double totalPrice;
+
+  /// Current payment state of the reservation.
+  final PaymentStatus paymentStatus;
+
+  /// Current lifecycle state of the reservation.
+  final BookingStatus bookingStatus;
+
+  /// Encoded QR code payload for entry/exit gate verification.
+  final String qrCode;
+
+  /// Timestamp when the booking record was created.
+  final DateTime createdAt;
+
+  /// Creates a [BookingModel] instance.
+  const BookingModel({
+    required this.bookingId,
+    required this.userId,
+    required this.lotId,
+    required this.slotId,
+    required this.startTime,
+    required this.endTime,
+    required this.totalPrice,
+    required this.paymentStatus,
+    required this.bookingStatus,
+    required this.qrCode,
+    required this.createdAt,
+  });
+
+  /// Creates a [BookingModel] from a Firestore document snapshot.
+  factory BookingModel.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    return BookingModel.fromMap(
+      doc.data() ?? const <String, dynamic>{},
+      bookingId: doc.id,
+    );
+  }
+
+  /// Creates a [BookingModel] from a key-value map.
+  factory BookingModel.fromMap(
+    Map<String, dynamic> map, {
+    String? bookingId,
+  }) {
+    final resolvedBookingId = (bookingId != null && bookingId.isNotEmpty)
+        ? bookingId
+        : (map['bookingId']?.toString() ?? map['booking_id']?.toString() ?? '');
+
+    return BookingModel(
+      bookingId: resolvedBookingId,
+      userId: map['userId']?.toString() ?? map['user_id']?.toString() ?? '',
+      lotId: map['lotId']?.toString() ?? map['lot_id']?.toString() ?? '',
+      slotId: map['slotId']?.toString() ?? map['slot_id']?.toString() ?? '',
+      startTime: _parseDateTime(map['startTime'] ?? map['start_time']),
+      endTime: _parseDateTime(map['endTime'] ?? map['end_time']),
+      totalPrice: _parseDouble(map['totalPrice'] ?? map['total_price']),
+      paymentStatus: PaymentStatus.fromString(
+        (map['paymentStatus'] ?? map['payment_status'])?.toString(),
+      ),
+      bookingStatus: BookingStatus.fromString(
+        (map['bookingStatus'] ?? map['booking_status'])?.toString(),
+      ),
+      qrCode: map['qrCode']?.toString() ?? map['qr_code']?.toString() ?? '',
+      createdAt: _parseDateTime(map['createdAt'] ?? map['created_at']),
+    );
+  }
+
+  /// Serializes this model to a Firestore-compatible map using [Timestamp] dates.
+  Map<String, dynamic> toMap() {
+    return <String, dynamic>{
+      'bookingId': bookingId,
+      'userId': userId,
+      'lotId': lotId,
+      'slotId': slotId,
+      'startTime': Timestamp.fromDate(startTime.toUtc()),
+      'endTime': Timestamp.fromDate(endTime.toUtc()),
+      'totalPrice': totalPrice,
+      'paymentStatus': paymentStatus.value,
+      'bookingStatus': bookingStatus.value,
+      'qrCode': qrCode,
+      'createdAt': Timestamp.fromDate(createdAt.toUtc()),
+    };
+  }
+
+  /// Returns a copy of this [BookingModel] with updated fields.
+  BookingModel copyWith({
+    String? bookingId,
+    String? userId,
+    String? lotId,
+    String? slotId,
+    DateTime? startTime,
+    DateTime? endTime,
+    double? totalPrice,
+    PaymentStatus? paymentStatus,
+    BookingStatus? bookingStatus,
+    String? qrCode,
+    DateTime? createdAt,
+  }) {
+    return BookingModel(
+      bookingId: bookingId ?? this.bookingId,
+      userId: userId ?? this.userId,
+      lotId: lotId ?? this.lotId,
+      slotId: slotId ?? this.slotId,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      totalPrice: totalPrice ?? this.totalPrice,
+      paymentStatus: paymentStatus ?? this.paymentStatus,
+      bookingStatus: bookingStatus ?? this.bookingStatus,
+      qrCode: qrCode ?? this.qrCode,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
+  /// Returns `true` when this booking is still active past [startTime] + [gracePeriod].
+  bool isGracePeriodExpired({
+    Duration gracePeriod = const Duration(minutes: 15),
+    DateTime? referenceTime,
+  }) {
+    if (bookingStatus != BookingStatus.active) {
+      return false;
+    }
+    final now = (referenceTime ?? DateTime.now()).toUtc();
+    return now.isAfter(startTime.toUtc().add(gracePeriod));
+  }
+
+  static double _parseDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    if (value is String) return double.tryParse(value) ?? 0.0;
+    return 0.0;
+  }
+
+  static DateTime _parseDateTime(dynamic value) {
+    if (value is DateTime) return value.toUtc();
+    if (value is Timestamp) return value.toDate().toUtc();
+    if (value is int) {
+      return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+    }
+    if (value is String) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) return parsed.toUtc();
+    }
+    return DateTime.now().toUtc();
+  }
+
+  @override
+  String toString() {
+    return 'BookingModel(bookingId: $bookingId, lotId: $lotId, slotId: $slotId, bookingStatus: ${bookingStatus.value}, paymentStatus: ${paymentStatus.value})';
+  }
+}

@@ -1,0 +1,862 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_database/firebase_database.dart' hide Query, Transaction;
+
+import '../models/booking_model.dart';
+import '../models/parking_lot_model.dart';
+import '../models/parking_slot_model.dart';
+
+/// Manages parking slot reservations using Firestore Transactions to prevent
+/// double-booking, synchronized with Firebase Realtime Database live slot states.
+class BookingService {
+  /// Firestore collection storing booking documents.
+  static const String bookingsCollection = 'bookings';
+
+  /// Firestore collection storing parking lot metadata and slot counts.
+  static const String parkingLotsCollection = 'parking_lots';
+
+  /// Firestore collection storing per-slot lock documents (`{lotId}_{slotId}`)
+  /// for atomic double-booking prevention inside Firestore Transactions.
+  static const String slotLocksCollection = 'slot_locks';
+
+  /// Firebase Realtime Database root node storing live slot statuses.
+  static const String liveSlotsPath = 'live_slots';
+
+  /// Default arrival grace period before an unused active booking expires.
+  static const Duration gracePeriod = Duration(minutes: 15);
+
+  final FirebaseFirestore? _injectedFirestore;
+  final FirebaseDatabase? _injectedDatabase;
+
+  /// Creates a [BookingService] with optional dependency overrides for testing.
+  BookingService({
+    FirebaseFirestore? firestore,
+    FirebaseDatabase? database,
+  })  : _injectedFirestore = firestore,
+        _injectedDatabase = database;
+
+  FirebaseFirestore get _firestore =>
+      _injectedFirestore ?? FirebaseFirestore.instance;
+  FirebaseDatabase get _database =>
+      _injectedDatabase ?? FirebaseDatabase.instance;
+
+  /// Creates a new booking inside a Firestore Transaction to prevent double-booking
+  /// and updates the slot status in Realtime Database to `reserved`.
+  Future<BookingModel> createBooking({
+    required String userId,
+    required String lotId,
+    required String slotId,
+    required DateTime startTime,
+    required DateTime endTime,
+    double? totalPrice,
+    double? pricePerHour,
+    PaymentStatus paymentStatus = PaymentStatus.pending,
+  }) async {
+    final startUtc = startTime.toUtc();
+    final endUtc = endTime.toUtc();
+    if (!endUtc.isAfter(startUtc)) {
+      throw ArgumentError.value(
+        endTime,
+        'endTime',
+        'Booking end time must be after start time.',
+      );
+    }
+
+    await _ensureRtdbSlotIsAvailable(lotId: lotId, slotId: slotId);
+    await _ensureNoOverlappingActiveBookings(
+      lotId: lotId,
+      slotId: slotId,
+      startUtc: startUtc,
+      endUtc: endUtc,
+    );
+
+    final createdBooking = await _firestore.runTransaction<BookingModel>(
+      (transaction) async {
+        final lockRef = _firestore
+            .collection(slotLocksCollection)
+            .doc(_lockDocId(lotId, slotId));
+        final lockSnap = await transaction.get(lockRef);
+
+        DocumentSnapshot<Map<String, dynamic>>? lockedBookingSnap;
+        if (lockSnap.exists && lockSnap.data() != null) {
+          final activeBookingId =
+              lockSnap.data()!['activeBookingId']?.toString();
+          if (activeBookingId != null && activeBookingId.isNotEmpty) {
+            lockedBookingSnap = await transaction.get(
+              _firestore.collection(bookingsCollection).doc(activeBookingId),
+            );
+          }
+        }
+
+        final lotRef =
+            _firestore.collection(parkingLotsCollection).doc(lotId);
+        final lotSnap = await transaction.get(lotRef);
+
+        _validateLockConflict(
+          lotId: lotId,
+          slotId: slotId,
+          startUtc: startUtc,
+          endUtc: endUtc,
+          lockSnap: lockSnap,
+          lockedBookingSnap: lockedBookingSnap,
+        );
+
+        var resolvedPricePerHour = pricePerHour ?? 0.0;
+        var currentAvailableSlots = 0;
+        final hasLotDoc = lotSnap.exists && lotSnap.data() != null;
+        if (hasLotDoc) {
+          final lot = ParkingLotModel.fromFirestore(lotSnap);
+          if (!lot.isActive) {
+            throw StateError('Parking lot $lotId is currently inactive.');
+          }
+          if (lot.availableSlots <= 0) {
+            throw StateError(
+              'Parking lot $lotId has no remaining available slots.',
+            );
+          }
+          currentAvailableSlots = lot.availableSlots;
+          resolvedPricePerHour = pricePerHour ?? lot.pricePerHour;
+        }
+
+        final resolvedTotalPrice = totalPrice ??
+            _calculatePrice(
+              startUtc: startUtc,
+              endUtc: endUtc,
+              pricePerHour: resolvedPricePerHour,
+            );
+
+        final bookingRef = _firestore.collection(bookingsCollection).doc();
+        final createdAt = DateTime.now().toUtc();
+        final qrCode = _buildQrPayload(
+          bookingId: bookingRef.id,
+          lotId: lotId,
+          slotId: slotId,
+          startUtc: startUtc,
+        );
+
+        final booking = BookingModel(
+          bookingId: bookingRef.id,
+          userId: userId,
+          lotId: lotId,
+          slotId: slotId,
+          startTime: startUtc,
+          endTime: endUtc,
+          totalPrice: resolvedTotalPrice,
+          paymentStatus: paymentStatus,
+          bookingStatus: BookingStatus.active,
+          qrCode: qrCode,
+          createdAt: createdAt,
+        );
+
+        transaction.set(bookingRef, booking.toMap());
+        transaction.set(lockRef, <String, dynamic>{
+          'lotId': lotId,
+          'slotId': slotId,
+          'activeBookingId': booking.bookingId,
+          'status': BookingStatus.active.value,
+          'startTime': Timestamp.fromDate(startUtc),
+          'endTime': Timestamp.fromDate(endUtc),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        if (hasLotDoc) {
+          transaction.update(lotRef, <String, dynamic>{
+            'availableSlots': currentAvailableSlots - 1,
+          });
+        }
+
+        return booking;
+      },
+    );
+
+    await _setSlotStatusInRtdb(
+      lotId: lotId,
+      slotId: slotId,
+      status: SlotStatus.reserved,
+    );
+
+    return createdBooking;
+  }
+
+  /// Cancels an active booking atomically and resets the slot in Realtime
+  /// Database back to `available` if it is currently marked `reserved`.
+  Future<BookingModel> cancelBooking(String bookingId) async {
+    final cancelledBooking = await _firestore.runTransaction<BookingModel>(
+      (transaction) async {
+        final bookingRef =
+            _firestore.collection(bookingsCollection).doc(bookingId);
+        final bookingSnap = await transaction.get(bookingRef);
+        if (!bookingSnap.exists || bookingSnap.data() == null) {
+          throw StateError('Booking $bookingId was not found.');
+        }
+
+        final current = BookingModel.fromFirestore(bookingSnap);
+        if (current.bookingStatus != BookingStatus.active) {
+          throw StateError(
+            'Only active bookings can be cancelled (current status: ${current.bookingStatus.value}).',
+          );
+        }
+
+        final lockRef = _firestore
+            .collection(slotLocksCollection)
+            .doc(_lockDocId(current.lotId, current.slotId));
+        final lockSnap = await transaction.get(lockRef);
+
+        final lotRef =
+            _firestore.collection(parkingLotsCollection).doc(current.lotId);
+        final lotSnap = await transaction.get(lotRef);
+
+        final updatedPaymentStatus = current.paymentStatus == PaymentStatus.paid
+            ? PaymentStatus.refunded
+            : current.paymentStatus;
+
+        final updatedBooking = current.copyWith(
+          bookingStatus: BookingStatus.cancelled,
+          paymentStatus: updatedPaymentStatus,
+        );
+
+        transaction.update(bookingRef, <String, dynamic>{
+          'bookingStatus': BookingStatus.cancelled.value,
+          'paymentStatus': updatedPaymentStatus.value,
+        });
+
+        if (lockSnap.exists) {
+          _releaseLockInTransaction(
+            transaction: transaction,
+            lockRef: lockRef,
+            lockSnap: lockSnap,
+            bookingId: bookingId,
+            targetStatus: BookingStatus.cancelled,
+          );
+        }
+
+        _incrementLotAvailableSlotsInTransaction(
+          transaction: transaction,
+          lotRef: lotRef,
+          lotSnap: lotSnap,
+        );
+
+        return updatedBooking;
+      },
+    );
+
+    await _releaseRtdbSlotIfReserved(
+      lotId: cancelledBooking.lotId,
+      slotId: cancelledBooking.slotId,
+    );
+
+    return cancelledBooking;
+  }
+
+  /// Modifies an active booking's time window and/or assigned slot inside a
+  /// Firestore Transaction and updates Realtime Database slot states accordingly.
+  Future<BookingModel> modifyBooking({
+    required String bookingId,
+    DateTime? newStartTime,
+    DateTime? newEndTime,
+    String? newSlotId,
+    double? newTotalPrice,
+  }) async {
+    final existing = await getBookingById(bookingId);
+    if (existing == null) {
+      throw StateError('Booking $bookingId was not found.');
+    }
+    if (existing.bookingStatus != BookingStatus.active) {
+      throw StateError(
+        'Only active bookings can be modified (current status: ${existing.bookingStatus.value}).',
+      );
+    }
+
+    final targetSlotId =
+        (newSlotId != null && newSlotId.isNotEmpty) ? newSlotId : existing.slotId;
+    final targetStart = (newStartTime ?? existing.startTime).toUtc();
+    final targetEnd = (newEndTime ?? existing.endTime).toUtc();
+    if (!targetEnd.isAfter(targetStart)) {
+      throw ArgumentError.value(
+        newEndTime,
+        'newEndTime',
+        'Modified end time must be after start time.',
+      );
+    }
+
+    final isSlotChanging = targetSlotId != existing.slotId;
+    if (isSlotChanging) {
+      await _ensureRtdbSlotIsAvailable(
+        lotId: existing.lotId,
+        slotId: targetSlotId,
+      );
+      await _ensureNoOverlappingActiveBookings(
+        lotId: existing.lotId,
+        slotId: targetSlotId,
+        startUtc: targetStart,
+        endUtc: targetEnd,
+        excludeBookingId: bookingId,
+      );
+    }
+
+    final updatedBooking = await _firestore.runTransaction<BookingModel>(
+      (transaction) async {
+        final bookingRef =
+            _firestore.collection(bookingsCollection).doc(bookingId);
+        final bookingSnap = await transaction.get(bookingRef);
+        if (!bookingSnap.exists || bookingSnap.data() == null) {
+          throw StateError('Booking $bookingId was not found.');
+        }
+
+        final latest = BookingModel.fromFirestore(bookingSnap);
+        if (latest.bookingStatus != BookingStatus.active) {
+          throw StateError(
+            'Booking $bookingId is no longer active and cannot be modified.',
+          );
+        }
+
+        final oldLockRef = _firestore
+            .collection(slotLocksCollection)
+            .doc(_lockDocId(latest.lotId, latest.slotId));
+        final oldLockSnap = await transaction.get(oldLockRef);
+
+        DocumentReference<Map<String, dynamic>>? newLockRef;
+        DocumentSnapshot<Map<String, dynamic>>? newLockSnap;
+        DocumentSnapshot<Map<String, dynamic>>? conflictingBookingSnap;
+
+        if (targetSlotId != latest.slotId) {
+          newLockRef = _firestore
+              .collection(slotLocksCollection)
+              .doc(_lockDocId(latest.lotId, targetSlotId));
+          newLockSnap = await transaction.get(newLockRef);
+
+          if (newLockSnap.exists && newLockSnap.data() != null) {
+            final activeId =
+                newLockSnap.data()!['activeBookingId']?.toString();
+            if (activeId != null &&
+                activeId.isNotEmpty &&
+                activeId != bookingId) {
+              conflictingBookingSnap = await transaction.get(
+                _firestore.collection(bookingsCollection).doc(activeId),
+              );
+            }
+          }
+        }
+
+        final lotRef =
+            _firestore.collection(parkingLotsCollection).doc(latest.lotId);
+        final lotSnap = await transaction.get(lotRef);
+
+        if (newLockSnap != null) {
+          _validateLockConflict(
+            lotId: latest.lotId,
+            slotId: targetSlotId,
+            startUtc: targetStart,
+            endUtc: targetEnd,
+            lockSnap: newLockSnap,
+            lockedBookingSnap: conflictingBookingSnap,
+            excludeBookingId: bookingId,
+          );
+        }
+
+        double resolvedPrice = latest.totalPrice;
+        if (newTotalPrice != null) {
+          resolvedPrice = newTotalPrice;
+        } else if ((newStartTime != null || newEndTime != null) &&
+            lotSnap.exists &&
+            lotSnap.data() != null) {
+          final lot = ParkingLotModel.fromFirestore(lotSnap);
+          resolvedPrice = _calculatePrice(
+            startUtc: targetStart,
+            endUtc: targetEnd,
+            pricePerHour: lot.pricePerHour,
+          );
+        }
+
+        final updatedQrCode = _buildQrPayload(
+          bookingId: bookingId,
+          lotId: latest.lotId,
+          slotId: targetSlotId,
+          startUtc: targetStart,
+        );
+
+        final modified = latest.copyWith(
+          slotId: targetSlotId,
+          startTime: targetStart,
+          endTime: targetEnd,
+          totalPrice: resolvedPrice,
+          qrCode: updatedQrCode,
+        );
+
+        transaction.update(bookingRef, <String, dynamic>{
+          'slotId': targetSlotId,
+          'startTime': Timestamp.fromDate(targetStart),
+          'endTime': Timestamp.fromDate(targetEnd),
+          'totalPrice': resolvedPrice,
+          'qrCode': updatedQrCode,
+        });
+
+        if (targetSlotId != latest.slotId) {
+          if (oldLockSnap.exists &&
+              oldLockSnap.data()?['activeBookingId']?.toString() == bookingId) {
+            transaction.update(oldLockRef, <String, dynamic>{
+              'status': BookingStatus.cancelled.value,
+              'activeBookingId': null,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+          transaction.set(newLockRef!, <String, dynamic>{
+            'lotId': latest.lotId,
+            'slotId': targetSlotId,
+            'activeBookingId': bookingId,
+            'status': BookingStatus.active.value,
+            'startTime': Timestamp.fromDate(targetStart),
+            'endTime': Timestamp.fromDate(targetEnd),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        } else {
+          transaction.set(oldLockRef, <String, dynamic>{
+            'lotId': latest.lotId,
+            'slotId': targetSlotId,
+            'activeBookingId': bookingId,
+            'status': BookingStatus.active.value,
+            'startTime': Timestamp.fromDate(targetStart),
+            'endTime': Timestamp.fromDate(targetEnd),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+
+        return modified;
+      },
+    );
+
+    if (isSlotChanging) {
+      await _releaseRtdbSlotIfReserved(
+        lotId: existing.lotId,
+        slotId: existing.slotId,
+      );
+      await _setSlotStatusInRtdb(
+        lotId: existing.lotId,
+        slotId: targetSlotId,
+        status: SlotStatus.reserved,
+      );
+    }
+
+    return updatedBooking;
+  }
+
+  /// Completes an active booking (for example, on driver exit) and frees the slot.
+  Future<void> completeBooking(String bookingId) async {
+    final completed = await _firestore.runTransaction<BookingModel>(
+      (transaction) async {
+        final bookingRef =
+            _firestore.collection(bookingsCollection).doc(bookingId);
+        final bookingSnap = await transaction.get(bookingRef);
+        if (!bookingSnap.exists || bookingSnap.data() == null) {
+          throw StateError('Booking $bookingId was not found.');
+        }
+
+        final current = BookingModel.fromFirestore(bookingSnap);
+        if (current.bookingStatus != BookingStatus.active) {
+          throw StateError(
+            'Only active bookings can be completed (current status: ${current.bookingStatus.value}).',
+          );
+        }
+
+        final lockRef = _firestore
+            .collection(slotLocksCollection)
+            .doc(_lockDocId(current.lotId, current.slotId));
+        final lockSnap = await transaction.get(lockRef);
+
+        final lotRef =
+            _firestore.collection(parkingLotsCollection).doc(current.lotId);
+        final lotSnap = await transaction.get(lotRef);
+
+        final nextPaymentStatus =
+            current.paymentStatus == PaymentStatus.refunded
+                ? PaymentStatus.refunded
+                : PaymentStatus.paid;
+
+        transaction.update(bookingRef, <String, dynamic>{
+          'bookingStatus': BookingStatus.completed.value,
+          'paymentStatus': nextPaymentStatus.value,
+        });
+
+        if (lockSnap.exists) {
+          _releaseLockInTransaction(
+            transaction: transaction,
+            lockRef: lockRef,
+            lockSnap: lockSnap,
+            bookingId: bookingId,
+            targetStatus: BookingStatus.completed,
+          );
+        }
+
+        _incrementLotAvailableSlotsInTransaction(
+          transaction: transaction,
+          lotRef: lotRef,
+          lotSnap: lotSnap,
+        );
+
+        return current.copyWith(
+          bookingStatus: BookingStatus.completed,
+          paymentStatus: nextPaymentStatus,
+        );
+      },
+    );
+
+    await _releaseRtdbSlotIfReserved(
+      lotId: completed.lotId,
+      slotId: completed.slotId,
+    );
+  }
+
+  /// Returns `true` when [booking] is still active after the 15-minute grace window.
+  bool isGracePeriodExceeded(
+    BookingModel booking, {
+    Duration graceWindow = gracePeriod,
+    DateTime? now,
+  }) {
+    return booking.isGracePeriodExpired(
+      gracePeriod: graceWindow,
+      referenceTime: now,
+    );
+  }
+
+  /// Expires [bookingId] if its 15-minute grace period has passed and the IoT
+  /// sensor does not report the slot as physically `occupied`.
+  Future<bool> expireBookingIfGracePeriodPassed(
+    String bookingId, {
+    Duration graceWindow = gracePeriod,
+  }) async {
+    final booking = await getBookingById(bookingId);
+    if (booking == null ||
+        !isGracePeriodExceeded(booking, graceWindow: graceWindow)) {
+      return false;
+    }
+
+    final slotSnap = await _database
+        .ref('$liveSlotsPath/${booking.lotId}/${booking.slotId}')
+        .get();
+    if (slotSnap.exists && slotSnap.value is Map<dynamic, dynamic>) {
+      final slot = ParkingSlotModel.fromSnapshot(slotSnap);
+      if (slot.isOccupied) {
+        return false;
+      }
+    }
+
+    final didExpire = await _firestore.runTransaction<bool>(
+      (transaction) async {
+        final bookingRef =
+            _firestore.collection(bookingsCollection).doc(bookingId);
+        final bookingSnap = await transaction.get(bookingRef);
+        if (!bookingSnap.exists || bookingSnap.data() == null) {
+          return false;
+        }
+
+        final latest = BookingModel.fromFirestore(bookingSnap);
+        if (!isGracePeriodExceeded(latest, graceWindow: graceWindow)) {
+          return false;
+        }
+
+        final lockRef = _firestore
+            .collection(slotLocksCollection)
+            .doc(_lockDocId(latest.lotId, latest.slotId));
+        final lockSnap = await transaction.get(lockRef);
+
+        final lotRef =
+            _firestore.collection(parkingLotsCollection).doc(latest.lotId);
+        final lotSnap = await transaction.get(lotRef);
+
+        transaction.update(bookingRef, <String, dynamic>{
+          'bookingStatus': BookingStatus.expired.value,
+        });
+
+        if (lockSnap.exists) {
+          _releaseLockInTransaction(
+            transaction: transaction,
+            lockRef: lockRef,
+            lockSnap: lockSnap,
+            bookingId: bookingId,
+            targetStatus: BookingStatus.expired,
+          );
+        }
+
+        _incrementLotAvailableSlotsInTransaction(
+          transaction: transaction,
+          lotRef: lotRef,
+          lotSnap: lotSnap,
+        );
+
+        return true;
+      },
+    );
+
+    if (didExpire) {
+      await _releaseRtdbSlotIfReserved(
+        lotId: booking.lotId,
+        slotId: booking.slotId,
+      );
+    }
+
+    return didExpire;
+  }
+
+  /// Scans active bookings (optionally scoped to [lotId] or [userId]) and
+  /// expires any booking whose 15-minute grace period has elapsed.
+  Future<List<String>> autoExpireOverdueBookings({
+    String? lotId,
+    String? userId,
+    Duration graceWindow = gracePeriod,
+  }) async {
+    Query<Map<String, dynamic>> query = _firestore
+        .collection(bookingsCollection)
+        .where('bookingStatus', isEqualTo: BookingStatus.active.value);
+
+    if (lotId != null && lotId.isNotEmpty) {
+      query = query.where('lotId', isEqualTo: lotId);
+    }
+    if (userId != null && userId.isNotEmpty) {
+      query = query.where('userId', isEqualTo: userId);
+    }
+
+    final snapshot = await query.get();
+    final expiredIds = <String>[];
+
+    for (final doc in snapshot.docs) {
+      final booking = BookingModel.fromFirestore(doc);
+      if (isGracePeriodExceeded(booking, graceWindow: graceWindow)) {
+        final didExpire = await expireBookingIfGracePeriodPassed(
+          booking.bookingId,
+          graceWindow: graceWindow,
+        );
+        if (didExpire) {
+          expiredIds.add(booking.bookingId);
+        }
+      }
+    }
+
+    return expiredIds;
+  }
+
+  /// Fetches a single booking document by [bookingId], or returns `null`.
+  Future<BookingModel?> getBookingById(String bookingId) async {
+    final doc =
+        await _firestore.collection(bookingsCollection).doc(bookingId).get();
+    if (!doc.exists || doc.data() == null) {
+      return null;
+    }
+    return BookingModel.fromFirestore(doc);
+  }
+
+  /// Streams all bookings belonging to [userId], ordered newest first.
+  Stream<List<BookingModel>> streamUserBookings(String userId) {
+    return _firestore
+        .collection(bookingsCollection)
+        .where('userId', isEqualTo: userId)
+        .snapshots()
+        .map((snapshot) {
+          final bookings =
+              snapshot.docs.map(BookingModel.fromFirestore).toList();
+          bookings.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return bookings;
+        });
+  }
+
+  Future<void> _ensureRtdbSlotIsAvailable({
+    required String lotId,
+    required String slotId,
+  }) async {
+    final slotSnapshot =
+        await _database.ref('$liveSlotsPath/$lotId/$slotId').get();
+    if (!slotSnapshot.exists || slotSnapshot.value is! Map<dynamic, dynamic>) {
+      return;
+    }
+    final slot = ParkingSlotModel.fromSnapshot(slotSnapshot);
+    if (slot.isOccupied || slot.isReserved) {
+      throw StateError(
+        'Slot $slotId in lot $lotId is currently ${slot.status.value} and cannot be booked.',
+      );
+    }
+  }
+
+  Future<void> _ensureNoOverlappingActiveBookings({
+    required String lotId,
+    required String slotId,
+    required DateTime startUtc,
+    required DateTime endUtc,
+    String? excludeBookingId,
+  }) async {
+    final querySnapshot = await _firestore
+        .collection(bookingsCollection)
+        .where('lotId', isEqualTo: lotId)
+        .where('slotId', isEqualTo: slotId)
+        .where('bookingStatus', isEqualTo: BookingStatus.active.value)
+        .get();
+
+    for (final doc in querySnapshot.docs) {
+      final existing = BookingModel.fromFirestore(doc);
+      if (excludeBookingId != null && existing.bookingId == excludeBookingId) {
+        continue;
+      }
+      if (_hasTimeOverlap(
+        existing.startTime,
+        existing.endTime,
+        startUtc,
+        endUtc,
+      )) {
+        throw StateError(
+          'Slot $slotId in lot $lotId already has an active overlapping booking.',
+        );
+      }
+    }
+  }
+
+  void _validateLockConflict({
+    required String lotId,
+    required String slotId,
+    required DateTime startUtc,
+    required DateTime endUtc,
+    required DocumentSnapshot<Map<String, dynamic>> lockSnap,
+    required DocumentSnapshot<Map<String, dynamic>>? lockedBookingSnap,
+    String? excludeBookingId,
+  }) {
+    if (lockedBookingSnap != null &&
+        lockedBookingSnap.exists &&
+        lockedBookingSnap.data() != null) {
+      final lockedBooking = BookingModel.fromFirestore(lockedBookingSnap);
+      if (excludeBookingId != null &&
+          lockedBooking.bookingId == excludeBookingId) {
+        return;
+      }
+      if (lockedBooking.bookingStatus == BookingStatus.active) {
+        final nowUtc = DateTime.now().toUtc();
+        if (_hasTimeOverlap(
+              lockedBooking.startTime,
+              lockedBooking.endTime,
+              startUtc,
+              endUtc,
+            ) ||
+            lockedBooking.endTime.isAfter(nowUtc)) {
+          throw StateError('Slot $slotId in lot $lotId is already booked.');
+        }
+      }
+      return;
+    }
+
+    if (lockSnap.exists && lockSnap.data() != null) {
+      final lockData = lockSnap.data()!;
+      final lockBookingId = lockData['activeBookingId']?.toString();
+      if (excludeBookingId != null && lockBookingId == excludeBookingId) {
+        return;
+      }
+      if (lockData['status']?.toString() == BookingStatus.active.value) {
+        final lockStart = _parseNullableDateTime(lockData['startTime']);
+        final lockEnd = _parseNullableDateTime(lockData['endTime']);
+        if (lockStart != null &&
+            lockEnd != null &&
+            _hasTimeOverlap(lockStart, lockEnd, startUtc, endUtc)) {
+          throw StateError('Slot $slotId in lot $lotId is already reserved.');
+        }
+      }
+    }
+  }
+
+  Future<void> _setSlotStatusInRtdb({
+    required String lotId,
+    required String slotId,
+    required SlotStatus status,
+  }) async {
+    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(
+      <String, dynamic>{
+        'status': status.value,
+        'last_updated': DateTime.now().toUtc().toIso8601String(),
+      },
+    );
+  }
+
+  Future<void> _releaseRtdbSlotIfReserved({
+    required String lotId,
+    required String slotId,
+  }) async {
+    final slotRef = _database.ref('$liveSlotsPath/$lotId/$slotId');
+    final snapshot = await slotRef.get();
+    if (!snapshot.exists || snapshot.value is! Map<dynamic, dynamic>) {
+      return;
+    }
+    final slot = ParkingSlotModel.fromSnapshot(snapshot);
+    if (slot.isReserved) {
+      await slotRef.update(<String, dynamic>{
+        'status': SlotStatus.available.value,
+        'last_updated': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+  }
+
+  void _releaseLockInTransaction({
+    required Transaction transaction,
+    required DocumentReference<Map<String, dynamic>> lockRef,
+    required DocumentSnapshot<Map<String, dynamic>> lockSnap,
+    required String bookingId,
+    required BookingStatus targetStatus,
+  }) {
+    if (lockSnap.data()?['activeBookingId']?.toString() == bookingId) {
+      transaction.update(lockRef, <String, dynamic>{
+        'status': targetStatus.value,
+        'activeBookingId': null,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
+  void _incrementLotAvailableSlotsInTransaction({
+    required Transaction transaction,
+    required DocumentReference<Map<String, dynamic>> lotRef,
+    required DocumentSnapshot<Map<String, dynamic>> lotSnap,
+  }) {
+    if (!lotSnap.exists || lotSnap.data() == null) {
+      return;
+    }
+    final lot = ParkingLotModel.fromFirestore(lotSnap);
+    final nextAvailable = lot.availableSlots < lot.totalSlots
+        ? lot.availableSlots + 1
+        : lot.totalSlots;
+    transaction.update(lotRef, <String, dynamic>{
+      'availableSlots': nextAvailable,
+    });
+  }
+
+  static String _lockDocId(String lotId, String slotId) => '${lotId}_$slotId';
+
+  static String _buildQrPayload({
+    required String bookingId,
+    required String lotId,
+    required String slotId,
+    required DateTime startUtc,
+  }) {
+    return 'SPMS|$bookingId|$lotId|$slotId|${startUtc.millisecondsSinceEpoch}';
+  }
+
+  static double _calculatePrice({
+    required DateTime startUtc,
+    required DateTime endUtc,
+    required double pricePerHour,
+  }) {
+    final durationHours = endUtc.difference(startUtc).inMinutes / 60.0;
+    return double.parse((durationHours * pricePerHour).toStringAsFixed(2));
+  }
+
+  static bool _hasTimeOverlap(
+    DateTime startA,
+    DateTime endA,
+    DateTime startB,
+    DateTime endB,
+  ) {
+    return startA.toUtc().isBefore(endB.toUtc()) &&
+        endA.toUtc().isAfter(startB.toUtc());
+  }
+
+  static DateTime? _parseNullableDateTime(dynamic value) {
+    if (value is DateTime) return value.toUtc();
+    if (value is Timestamp) return value.toDate().toUtc();
+    if (value is int) {
+      return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
+    }
+    if (value is String) return DateTime.tryParse(value)?.toUtc();
+    return null;
+  }
+}
