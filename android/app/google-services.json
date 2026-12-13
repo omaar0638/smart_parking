@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "890232075530",
+    "firebase_url": "https://smart-parking-c3d1b-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "smart-parking-c3d1b",
+    "storage_bucket": "smart-parking-c3d1b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:890232075530:android:ad78c80214e5a7a22e36f3",
+        "android_client_info": {
+          "package_name": "com.PARKET.smart_parking"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCELuEWW9EAxZRoZlpH5xyouYYFbysqL70"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

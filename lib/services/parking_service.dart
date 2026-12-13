@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart' hide Query, Transaction;
 
 import '../models/parking_lot_model.dart';
@@ -13,6 +14,10 @@ class ParkingService {
   /// Firebase Realtime Database root node storing live IoT slot states.
   static const String liveSlotsPath = 'live_slots';
 
+  /// Regional Firebase Realtime Database URL (europe-west1).
+  static const String databaseUrl =
+      'https://smart-parking-c3d1b-default-rtdb.europe-west1.firebasedatabase.app';
+
   final FirebaseFirestore? _injectedFirestore;
   final FirebaseDatabase? _injectedDatabase;
 
@@ -26,7 +31,11 @@ class ParkingService {
   FirebaseFirestore get _firestore =>
       _injectedFirestore ?? FirebaseFirestore.instance;
   FirebaseDatabase get _database =>
-      _injectedDatabase ?? FirebaseDatabase.instance;
+      _injectedDatabase ??
+      FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: databaseUrl,
+      );
 
   /// Streams real-time slot updates from `live_slots/{lotId}` sorted naturally.
   Stream<List<ParkingSlotModel>> streamSlots(String lotId) {

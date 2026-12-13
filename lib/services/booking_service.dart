@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart' hide Query, Transaction;
 
 import '../models/booking_model.dart';
@@ -21,6 +22,10 @@ class BookingService {
   /// Firebase Realtime Database root node storing live slot statuses.
   static const String liveSlotsPath = 'live_slots';
 
+  /// Regional Firebase Realtime Database URL (europe-west1).
+  static const String databaseUrl =
+      'https://smart-parking-c3d1b-default-rtdb.europe-west1.firebasedatabase.app';
+
   /// Default arrival grace period before an unused active booking expires.
   static const Duration gracePeriod = Duration(minutes: 15);
 
@@ -37,7 +42,11 @@ class BookingService {
   FirebaseFirestore get _firestore =>
       _injectedFirestore ?? FirebaseFirestore.instance;
   FirebaseDatabase get _database =>
-      _injectedDatabase ?? FirebaseDatabase.instance;
+      _injectedDatabase ??
+      FirebaseDatabase.instanceFor(
+        app: Firebase.app(),
+        databaseURL: databaseUrl,
+      );
 
   /// Creates a new booking inside a Firestore Transaction to prevent double-booking
   /// and updates the slot status in Realtime Database to `reserved`.

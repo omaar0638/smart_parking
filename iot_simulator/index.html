@@ -426,18 +426,17 @@
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
 
     // =========================================================================
-    // PASTE YOUR FIREBASE WEB CREDENTIALS HERE
-    // From Firebase Console -> Project Settings -> Your apps -> Web app config.
-    // Make sure databaseURL matches your Firebase Realtime Database URL.
+    // Firebase Web App configuration for Smart Parking Management System
     // =========================================================================
     const firebaseConfig = {
-      apiKey: "YOUR_API_KEY",
-      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-      databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com",
-      projectId: "YOUR_PROJECT_ID",
-      storageBucket: "YOUR_PROJECT_ID.firebasestorage.app",
-      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-      appId: "YOUR_APP_ID"
+      apiKey: "AIzaSyDdVI8EBDmiKsf-9lQ1z1kY4yhQ_DDmIRw",
+      authDomain: "smart-parking-c3d1b.firebaseapp.com",
+      databaseURL: "https://smart-parking-c3d1b-default-rtdb.europe-west1.firebasedatabase.app",
+      projectId: "smart-parking-c3d1b",
+      storageBucket: "smart-parking-c3d1b.firebasestorage.app",
+      messagingSenderId: "890232075530",
+      appId: "1:890232075530:web:4894357ea66cb1c92e36f3",
+      measurementId: "G-DPWLYXB0HG"
     };
 
     const LOT_ID = "lot_01";
@@ -737,18 +736,32 @@
 
       try {
         const app = initializeApp(firebaseConfig);
-        db = getDatabase(app);
-        setConnectionStatus("live", "Live Firebase RTDB");
+        db = getDatabase(app, firebaseConfig.databaseURL);
+        let hasListenerError = false;
+        setConnectionStatus("preview", "Connecting to Firebase RTDB...");
         addLogEntry(
           "sync",
-          "Firebase Connected",
-          `Listening for real-time updates on ${LOT_PATH}.`
+          "Firebase Initialized",
+          `Connecting to ${firebaseConfig.databaseURL} (${LOT_PATH}).`
         );
+
+        onValue(ref(db, ".info/connected"), (connectedSnapshot) => {
+          if (hasListenerError) {
+            return;
+          }
+          if (connectedSnapshot.val() === true) {
+            setConnectionStatus("live", "Live Firebase RTDB");
+          } else {
+            setConnectionStatus("preview", "Connecting to Firebase RTDB...");
+          }
+        });
 
         const lotRef = ref(db, LOT_PATH);
         onValue(
           lotRef,
           (snapshot) => {
+            hasListenerError = false;
+            setConnectionStatus("live", "Live Firebase RTDB");
             const remoteData = snapshot.val();
             if (!remoteData) {
               currentSlots = {};
@@ -777,6 +790,7 @@
             }
           },
           (error) => {
+            hasListenerError = true;
             setConnectionStatus("error", "RTDB Listener Error");
             addLogEntry("error", "RTDB Error", error.message);
           }
