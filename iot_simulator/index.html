@@ -3,23 +3,31 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Parking IoT Sensor Simulator — lot_01</title>
+  <title>Smart Parking System — IoT Sensor Control &amp; Facility Dashboard</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #111827;
-      --surface-elevated: #1e293b;
-      --border: #334155;
-      --text: #f8fafc;
-      --text-muted: #94a3b8;
-      --available: #10b981;
-      --available-bg: rgba(16, 185, 129, 0.14);
+      --bg: #0f141d;
+      --panel: #161d29;
+      --panel-alt: #1b2433;
+      --panel-inset: #0c1118;
+      --border: #263142;
+      --border-bright: #36465e;
+      --asphalt: #181f2a;
+      --cad-bg: #101722;
+      --lane-yellow: #eab308;
+      --text: #e2e8f0;
+      --text-strong: #f8fafc;
+      --text-muted: #8a9ab0;
+      --available: #22c55e;
+      --available-dim: rgba(34, 197, 94, 0.14);
       --occupied: #ef4444;
-      --occupied-bg: rgba(239, 68, 68, 0.14);
+      --occupied-dim: rgba(239, 68, 68, 0.14);
       --reserved: #f59e0b;
-      --reserved-bg: rgba(245, 158, 11, 0.14);
-      --accent: #38bdf8;
-      --accent-hover: #0ea5e9;
+      --reserved-dim: rgba(245, 158, 11, 0.14);
+      --accent: #3b82f6;
+      --cyan: #38bdf8;
+      --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "Fira Code", Consolas, "Courier New", monospace;
     }
 
     * {
@@ -29,55 +37,80 @@
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 52%);
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 18% 0%, rgba(37, 99, 235, 0.08), transparent 45%),
+        radial-gradient(circle at 82% 100%, rgba(56, 189, 248, 0.05), transparent 45%);
       color: var(--text);
       min-height: 100vh;
-      line-height: 1.5;
-      padding: 24px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .container {
-      max-width: 1240px;
+    .dashboard-shell {
+      max-width: 1680px;
       margin: 0 auto;
+      padding: 14px 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 20px;
+      gap: 14px;
+      min-height: 100vh;
     }
 
-    .header {
-      background: var(--surface);
+    /* ==================== TOP HEADER BAR ==================== */
+    .top-header {
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 20px 24px;
+      border-radius: 8px;
+      padding: 12px 18px;
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
     }
 
-    .header-title h1 {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 14px;
     }
 
-    .header-subtitle {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      margin-top: 4px;
-    }
-
-    .header-subtitle code {
-      background: var(--surface-elevated);
-      color: var(--accent);
-      padding: 2px 6px;
+    .facility-badge-p {
+      width: 38px;
+      height: 38px;
       border-radius: 6px;
-      font-size: 0.85rem;
+      background: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      border: 1px solid #60a5fa;
+      box-shadow: 0 0 14px rgba(37, 99, 235, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.2rem;
+      color: #ffffff;
+      flex-shrink: 0;
     }
 
-    .header-actions {
+    .brand-text h1 {
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-strong);
+      text-transform: uppercase;
+    }
+
+    .brand-subtitle {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      margin-top: 2px;
+      text-transform: uppercase;
+    }
+
+    .header-status-cluster {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -88,329 +121,1495 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 8px 14px;
-      border-radius: 999px;
-      font-size: 0.82rem;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel-alt);
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
       font-weight: 600;
-      border: 1px solid var(--border);
-      background: var(--surface-elevated);
+      letter-spacing: 0.04em;
+      color: var(--text);
+    }
+
+    .connection-badge.live {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.09);
+      color: #bbf7d0;
+    }
+
+    .connection-badge.error {
+      border-color: rgba(239, 68, 68, 0.5);
+      background: rgba(239, 68, 68, 0.1);
+      color: #fecaca;
     }
 
     .connection-dot {
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--reserved);
+      flex-shrink: 0;
     }
 
     .connection-badge.live .connection-dot {
       background: var(--available);
-      box-shadow: 0 0 10px var(--available);
+      box-shadow: 0 0 8px var(--available);
     }
 
     .connection-badge.error .connection-dot {
       background: var(--occupied);
+      box-shadow: 0 0 8px var(--occupied);
     }
 
-    button {
-      font: inherit;
-      cursor: pointer;
-      border: 1px solid transparent;
-      border-radius: 10px;
-      padding: 10px 16px;
-      font-size: 0.88rem;
-      font-weight: 600;
-      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+    .telemetry-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.08);
+      color: var(--cyan);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
     }
 
-    button:active {
-      transform: scale(0.98);
+    .telemetry-pill svg {
+      width: 14px;
+      height: 14px;
     }
 
-    .btn-primary {
-      background: var(--accent);
-      color: #082f49;
-    }
-
-    .btn-primary:hover {
-      background: var(--accent-hover);
-    }
-
-    .btn-primary.active {
-      background: var(--occupied);
-      color: #fff;
-    }
-
-    .btn-secondary {
-      background: var(--surface-elevated);
-      color: var(--text);
-      border-color: var(--border);
-    }
-
-    .btn-secondary:hover {
-      border-color: var(--accent);
-    }
-
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 14px;
-    }
-
-    .stat-card {
-      background: var(--surface);
+    .facility-clock {
+      padding: 6px 12px;
+      border-radius: 6px;
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px 18px;
+      background: var(--panel-inset);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-strong);
+      letter-spacing: 0.04em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ==================== KPI SUMMARY STRIP ==================== */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 900px) {
+      .kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 520px) {
+      .kpi-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .kpi-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px 12px;
+      position: relative;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
 
-    .stat-label {
-      color: var(--text-muted);
-      font-size: 0.82rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--accent);
     }
 
-    .stat-value {
-      font-size: 1.75rem;
+    .kpi-card.kpi-available::before { background: var(--available); }
+    .kpi-card.kpi-occupied::before { background: var(--occupied); }
+    .kpi-card.kpi-reserved::before { background: var(--reserved); }
+
+    .kpi-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .kpi-label {
+      font-size: 0.72rem;
       font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
     }
 
-    .stat-value.available { color: var(--available); }
-    .stat-value.occupied { color: var(--occupied); }
-    .stat-value.reserved { color: var(--reserved); }
+    .kpi-share {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
 
+    .kpi-bottom {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .kpi-value {
+      font-family: var(--font-mono);
+      font-size: 1.85rem;
+      font-weight: 700;
+      line-height: 1;
+      color: var(--text-strong);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-value.available { color: var(--available); }
+    .kpi-value.occupied { color: var(--occupied); }
+    .kpi-value.reserved { color: var(--reserved); }
+
+    .kpi-sub {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .kpi-meter {
+      height: 3px;
+      width: 100%;
+      background: var(--panel-inset);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .kpi-meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    .kpi-available .kpi-meter-fill { background: var(--available); }
+    .kpi-occupied .kpi-meter-fill { background: var(--occupied); }
+    .kpi-reserved .kpi-meter-fill { background: var(--reserved); }
+
+    /* ==================== 3-COLUMN WORKSPACE ==================== */
     .workspace {
       display: grid;
-      grid-template-columns: 1.7fr 1fr;
-      gap: 20px;
-      align-items: start;
+      grid-template-columns: 310px minmax(0, 1fr) 320px;
+      gap: 14px;
+      align-items: stretch;
+      flex: 1;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 1280px) {
+      .workspace {
+        grid-template-columns: 1fr 1fr;
+      }
+      .center-cad-panel {
+        grid-column: 1 / -1;
+        order: -1;
+      }
+    }
+
+    @media (max-width: 780px) {
       .workspace {
         grid-template-columns: 1fr;
       }
     }
 
-    .panel {
-      background: var(--surface);
+    .scada-panel {
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 20px;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
     }
 
-    .panel-header {
+    .scada-panel-header {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.015);
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 16px;
-      gap: 12px;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
-    .panel-title {
-      font-size: 1.05rem;
-      font-weight: 600;
+    .scada-panel-title {
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-strong);
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
-    .panel-hint {
-      font-size: 0.82rem;
+    .scada-panel-title::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 1px;
+      background: var(--cyan);
+      display: inline-block;
+    }
+
+    .scada-panel-subtitle {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
       color: var(--text-muted);
+      letter-spacing: 0.04em;
     }
 
-    .slots-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-      gap: 14px;
-    }
-
-    .slot-card {
-      background: var(--surface-elevated);
-      border: 2px solid var(--border);
-      border-radius: 14px;
+    .scada-panel-body {
       padding: 14px;
-      text-align: left;
-      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .subcard {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
       gap: 10px;
-      transition: transform 0.14s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .slot-card:hover {
-      transform: translateY(-2px);
-    }
-
-    .slot-card.status-available {
-      border-color: var(--available);
-      background: linear-gradient(180deg, var(--available-bg), var(--surface-elevated));
-    }
-
-    .slot-card.status-occupied {
-      border-color: var(--occupied);
-      background: linear-gradient(180deg, var(--occupied-bg), var(--surface-elevated));
-    }
-
-    .slot-card.status-reserved {
-      border-color: var(--reserved);
-      background: linear-gradient(180deg, var(--reserved-bg), var(--surface-elevated));
-    }
-
-    .slot-top {
+    .subcard-heading {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
       display: flex;
       justify-content: space-between;
       align-items: center;
+    }
+
+    /* ==================== LEFT PANEL CONTROLS & LOG ==================== */
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+    }
+
+    .switch-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .switch-label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-strong);
+    }
+
+    .switch-meta {
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--text-muted);
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      border-radius: 999px;
+      background: #0f172a;
+      border: 1px solid var(--border-bright);
+      cursor: pointer;
+      padding: 0;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .toggle-switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #94a3b8;
+      transition: transform 0.2s ease, background-color 0.2s ease;
+    }
+
+    .toggle-switch.on,
+    .toggle-switch.active {
+      background: rgba(34, 197, 94, 0.22);
+      border-color: var(--available);
+    }
+
+    .toggle-switch.on::after,
+    .toggle-switch.active::after {
+      transform: translateX(20px);
+      background: var(--available);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+    }
+
+    .btn-industrial {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel);
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-industrial:hover {
+      border-color: var(--cyan);
+      background: #1f293a;
+      color: #ffffff;
+    }
+
+    .btn-industrial:active {
+      transform: translateY(1px);
+    }
+
+    .btn-industrial.btn-primary-action {
+      background: linear-gradient(180deg, #2563eb, #1d4ed8);
+      border-color: #60a5fa;
+      color: #ffffff;
+      padding: 11px 14px;
+      font-size: 0.78rem;
       width: 100%;
     }
 
-    .slot-id {
-      font-size: 1.25rem;
-      font-weight: 700;
+    .btn-industrial.btn-primary-action:hover {
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
     }
 
-    .slot-type {
-      font-size: 0.72rem;
-      font-weight: 600;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
-      color: #cbd5e1;
+    .btn-industrial.btn-compact {
+      padding: 4px 8px;
+      font-size: 0.66rem;
+    }
+
+    .log-console-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 220px;
+      max-height: 330px;
+      gap: 8px;
+    }
+
+    .log-console {
+      flex: 1;
+      background: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      line-height: 1.48;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .log-entry {
+      padding: 4px 6px;
+      border-radius: 4px;
+      border-left: 2px solid var(--border-bright);
+      background: rgba(255, 255, 255, 0.015);
+      word-break: break-word;
+    }
+
+    .log-entry.manual { border-left-color: var(--cyan); }
+    .log-entry.auto { border-left-color: var(--available); }
+    .log-entry.sync { border-left-color: var(--accent); }
+    .log-entry.error { border-left-color: var(--occupied); background: rgba(239, 68, 68, 0.08); }
+
+    .log-ts { color: #64748b; }
+    .log-src { color: #93c5fd; font-weight: 600; }
+    .log-msg { color: #cbd5e1; }
+    .log-state-available { color: var(--available); font-weight: 700; }
+    .log-state-occupied { color: var(--occupied); font-weight: 700; }
+    .log-state-reserved { color: var(--reserved); font-weight: 700; }
+
+    .rtdb-status-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 6px 12px;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+    }
+
+    .rtdb-key {
+      color: var(--text-muted);
       text-transform: uppercase;
+    }
+
+    .rtdb-val {
+      color: var(--text-strong);
+      text-align: right;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .rtdb-val.ok { color: var(--available); font-weight: 700; }
+    .rtdb-val.warn { color: var(--reserved); font-weight: 700; }
+    .rtdb-val.err { color: var(--occupied); font-weight: 700; }
+
+    /* ==================== CENTER CAD FLOORPLAN ==================== */
+    .cad-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      color: var(--text-muted);
+    }
+
+    .cad-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .led-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .led-dot.available { background: var(--available); box-shadow: 0 0 6px var(--available); }
+    .led-dot.occupied { background: var(--occupied); box-shadow: 0 0 6px var(--occupied); }
+    .led-dot.reserved { background: var(--reserved); box-shadow: 0 0 6px var(--reserved); }
+
+    .cad-viewport {
+      flex: 1;
+      padding: 14px;
+      background-color: var(--cad-bg);
+      background-image:
+        linear-gradient(to right, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+        linear-gradient(to right, rgba(56, 189, 248, 0.085) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(56, 189, 248, 0.085) 1px, transparent 1px);
+      background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+      overflow-x: auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .cad-blueprint-frame {
+      min-width: 760px;
+      border: 1.5px solid #36465e;
+      background: rgba(15, 20, 29, 0.72);
+      border-radius: 4px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      position: relative;
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .cad-ruler-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      color: #64748b;
+      letter-spacing: 0.08em;
+      padding: 0 4px 6px;
+      user-select: none;
+    }
+
+    .cad-facility-shell {
+      border: 2px solid rgba(148, 163, 184, 0.55);
+      background: var(--asphalt);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Horizontal Top / Bottom Perimeter Rows */
+    .cad-zone-horizontal {
+      display: grid;
+      grid-template-columns: 112px repeat(var(--h-cols, 6), minmax(0, 1fr)) 136px;
+      background: #141a24;
+    }
+
+    .cad-corner-block {
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(148, 163, 184, 0.07),
+        rgba(148, 163, 184, 0.07) 4px,
+        transparent 4px,
+        transparent 10px
+      );
+      border-right: 1px solid rgba(148, 163, 184, 0.25);
+      border-left: 1px solid rgba(148, 163, 184, 0.25);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      color: #64748b;
+      letter-spacing: 0.08em;
+      text-align: center;
+      padding: 4px;
+      user-select: none;
+    }
+
+    .cad-corner-block.gate-portal {
+      background: rgba(15, 23, 42, 0.9);
+      color: #94a3b8;
+      border-color: rgba(56, 189, 248, 0.28);
+    }
+
+    /* Driving Lanes */
+    .cad-lane-h {
+      height: 62px;
+      background: var(--asphalt);
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    .cad-lane-centerline-h {
+      position: absolute;
+      left: 120px;
+      right: 120px;
+      top: 50%;
+      height: 3px;
+      transform: translateY(-50%);
+      background: repeating-linear-gradient(90deg, var(--lane-yellow) 0 22px, transparent 22px 38px);
+      opacity: 0.9;
+      pointer-events: none;
+    }
+
+    .lane-gate-mark {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: #f8fafc;
+      background: rgba(15, 20, 29, 0.78);
+      border: 1px solid rgba(226, 232, 240, 0.35);
+      padding: 4px 10px;
+      border-radius: 4px;
+      user-select: none;
+    }
+
+    .lane-gate-mark.entry { border-color: rgba(34, 197, 94, 0.55); color: #86efac; }
+    .lane-gate-mark.exit { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+
+    .lane-flow-arrows {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 44px;
+      color: rgba(248, 250, 252, 0.65);
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      font-weight: 700;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    /* Middle Architectural Band */
+    .cad-middle-band {
+      display: grid;
+      grid-template-columns: 112px 58px minmax(0, 1fr) 58px 136px;
+      align-items: stretch;
+      background: var(--asphalt);
+    }
+
+    .cad-zone-left-ada {
+      display: grid;
+      grid-template-rows: repeat(2, 1fr);
+      gap: 10px;
+      padding: 10px 0 10px 6px;
+      background: #141a24;
+      border-right: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .cad-zone-right {
+      display: grid;
+      grid-template-rows: repeat(4, 1fr);
+      background: #141a24;
+      border-left: 1px solid rgba(226, 232, 240, 0.22);
+    }
+
+    .cad-lane-v {
+      background: var(--asphalt);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-around;
+      padding: 16px 0;
+    }
+
+    .cad-lane-centerline-v {
+      position: absolute;
+      top: 10px;
+      bottom: 10px;
+      left: 50%;
+      width: 3px;
+      transform: translateX(-50%);
+      background: repeating-linear-gradient(180deg, var(--lane-yellow) 0 18px, transparent 18px 32px);
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    .lane-v-arrow {
+      position: relative;
+      z-index: 2;
+      color: rgba(248, 250, 252, 0.62);
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      font-weight: 700;
+      background: var(--asphalt);
+      padding: 3px 4px;
+      user-select: none;
+    }
+
+    /* Central Double-Sided Island */
+    .cad-central-island {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      margin: 12px 0;
+      border: 1.5px solid rgba(148, 163, 184, 0.48);
+      border-radius: 4px;
+      background: #131923;
+      overflow: hidden;
+    }
+
+    .cad-island-row {
+      display: grid;
+      grid-template-columns: repeat(var(--island-cols, 3), minmax(0, 1fr));
+    }
+
+    .cad-ev-spine {
+      height: 28px;
+      background: linear-gradient(90deg, rgba(15, 23, 42, 0.95), rgba(22, 34, 52, 0.95), rgba(15, 23, 42, 0.95));
+      border-top: 1px solid rgba(56, 189, 248, 0.35);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--cyan);
+      user-select: none;
+    }
+
+    .ev-node {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .ev-node-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 6px var(--cyan);
+    }
+
+    /* ==================== INDIVIDUAL CAD PARKING BAY ==================== */
+    .cad-bay {
+      position: relative;
+      background: rgba(16, 23, 34, 0.72);
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 5px;
+      transition: background-color 0.18s ease, box-shadow 0.18s ease;
+      overflow: hidden;
+    }
+
+    .cad-bay.orient-south,
+    .cad-bay.orient-north {
+      min-height: 118px;
+      border-left: 1.5px solid rgba(226, 232, 240, 0.68);
+      border-right: 1.5px solid rgba(226, 232, 240, 0.68);
+    }
+
+    .cad-bay.orient-south {
+      border-top: 2px solid rgba(226, 232, 240, 0.78);
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.25);
+    }
+
+    .cad-bay.orient-north {
+      border-bottom: 2px solid rgba(226, 232, 240, 0.78);
+      border-top: 1px dashed rgba(148, 163, 184, 0.25);
+      flex-direction: column-reverse;
+    }
+
+    .cad-bay.orient-east,
+    .cad-bay.orient-west {
+      min-height: 66px;
+      flex-direction: row;
+      padding: 5px 7px;
+      border-top: 1.5px solid rgba(226, 232, 240, 0.68);
+      border-bottom: 1.5px solid rgba(226, 232, 240, 0.68);
+    }
+
+    .cad-bay.orient-east {
+      border-left: 2px solid rgba(56, 189, 248, 0.75);
+      border-right: 1px dashed rgba(148, 163, 184, 0.25);
+    }
+
+    .cad-bay.orient-west {
+      border-right: 2px solid rgba(226, 232, 240, 0.78);
+      border-left: 1px dashed rgba(148, 163, 184, 0.25);
+      flex-direction: row-reverse;
+    }
+
+    .cad-bay:hover {
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    .cad-bay:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: -2px;
+      z-index: 5;
+    }
+
+    .cad-bay.selected {
+      background: rgba(59, 130, 246, 0.14);
+      box-shadow: inset 0 0 0 2px var(--cyan), 0 0 12px rgba(56, 189, 248, 0.28);
+      z-index: 4;
+    }
+
+    .cad-bay.status-reserved::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border: 1px dashed rgba(245, 158, 11, 0.55);
+      pointer-events: none;
+    }
+
+    .cad-buffer-cell {
+      min-height: 66px;
+      background: repeating-linear-gradient(
+        -45deg,
+        rgba(148, 163, 184, 0.06),
+        rgba(148, 163, 184, 0.06) 4px,
+        transparent 4px,
+        transparent 10px
+      );
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 0.58rem;
+      color: #475569;
+      letter-spacing: 0.08em;
+      user-select: none;
+    }
+
+    .bay-head-strip {
+      position: relative;
+      z-index: 3;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .cad-bay.orient-east .bay-head-strip,
+    .cad-bay.orient-west .bay-head-strip {
+      width: auto;
+      flex-direction: column;
+      align-items: flex-start;
+      height: 100%;
+      justify-content: space-between;
+    }
+
+    .cad-bay.orient-west .bay-head-strip {
+      align-items: flex-end;
+    }
+
+    .bay-sensor-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .bay-led {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .cad-bay.status-available .bay-led {
+      background: var(--available);
+      box-shadow: 0 0 7px var(--available);
+    }
+
+    .cad-bay.status-occupied .bay-led {
+      background: var(--occupied);
+      box-shadow: 0 0 7px var(--occupied);
+    }
+
+    .cad-bay.status-reserved .bay-led {
+      background: var(--reserved);
+      box-shadow: 0 0 7px var(--reserved);
+    }
+
+    .bay-code {
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text-strong);
+    }
+
+    .bay-type-icon {
+      width: 13px;
+      height: 13px;
+      color: var(--cyan);
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+
+    .bay-type-icon.disabled {
+      color: #60a5fa;
+    }
+
+    .bay-quick-toggle {
+      background: rgba(15, 20, 29, 0.85);
+      border: 1px solid var(--border-bright);
+      color: var(--text-muted);
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0.72;
+      transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .cad-bay:hover .bay-quick-toggle,
+    .cad-bay.selected .bay-quick-toggle {
+      opacity: 1;
+    }
+
+    .bay-quick-toggle:hover {
+      border-color: var(--cyan);
+      color: #ffffff;
+    }
+
+    .bay-foot-strip {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+
+    .bay-status-tag {
+      font-family: var(--font-mono);
+      font-size: 0.58rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 1px 5px;
+      border-radius: 3px;
+      text-transform: uppercase;
+      background: rgba(15, 20, 29, 0.88);
+      border: 1px solid transparent;
+    }
+
+    .cad-bay.status-available .bay-status-tag {
+      color: var(--available);
+      border-color: rgba(34, 197, 94, 0.35);
+    }
+
+    .cad-bay.status-occupied .bay-status-tag {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.4);
+    }
+
+    .cad-bay.status-reserved .bay-status-tag {
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    /* Wireframe / CAD Top-Down Vehicle Silhouette */
+    .bay-vehicle-layer {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 2;
+      opacity: 0;
+      transition: opacity 0.3s ease, transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .cad-bay.orient-south .bay-vehicle-layer { transform: translateY(18px) scale(0.92); }
+    .cad-bay.orient-north .bay-vehicle-layer { transform: translateY(-18px) scale(0.92); }
+    .cad-bay.orient-east .bay-vehicle-layer { transform: translateX(18px) scale(0.92); }
+    .cad-bay.orient-west .bay-vehicle-layer { transform: translateX(-18px) scale(0.92); }
+
+    .cad-bay.has-car .bay-vehicle-layer {
+      opacity: 1;
+      transform: translate(0, 0) scale(1);
+    }
+
+    .cad-vehicle-svg {
+      width: 44px;
+      height: 78px;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+    }
+
+    .cad-bay.orient-north .cad-vehicle-svg { transform: rotate(180deg); }
+    .cad-bay.orient-east .cad-vehicle-svg { transform: rotate(-90deg); width: 34px; height: 60px; }
+    .cad-bay.orient-west .cad-vehicle-svg { transform: rotate(90deg); width: 34px; height: 60px; }
+
+    .cad-vehicle-svg .veh-chassis {
+      fill: rgba(15, 23, 42, 0.86);
+      stroke: #94a3b8;
+      stroke-width: 2;
+    }
+
+    .cad-vehicle-svg .veh-glass {
+      fill: rgba(56, 189, 248, 0.14);
+      stroke: #64748b;
+      stroke-width: 1.4;
+    }
+
+    .cad-vehicle-svg .veh-line {
+      stroke: #64748b;
+      stroke-width: 1.2;
+    }
+
+    .cad-vehicle-svg .veh-headlight {
+      fill: #e2e8f0;
+    }
+
+    .cad-vehicle-svg .veh-taillight {
+      fill: #ef4444;
+    }
+
+    .cad-bay.status-reserved .cad-vehicle-svg .veh-chassis {
+      stroke: var(--reserved);
+      stroke-dasharray: 4 2;
+    }
+
+    .cad-bay.status-reserved .cad-vehicle-svg .veh-glass {
+      fill: rgba(245, 158, 11, 0.14);
+      stroke: rgba(245, 158, 11, 0.7);
+    }
+
+    /* ==================== RIGHT INSPECTOR PANEL ==================== */
+    .inspector-hero {
+      background: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .inspector-bay-title {
+      font-family: var(--font-mono);
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: var(--text-strong);
       letter-spacing: 0.04em;
     }
 
-    .slot-type.ev_charging {
-      background: rgba(56, 189, 248, 0.18);
-      color: #7dd3fc;
+    .inspector-bay-zone {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      text-transform: uppercase;
     }
 
-    .slot-type.disabled {
-      background: rgba(168, 85, 247, 0.2);
-      color: #d8b4fe;
+    .inspector-status-badge {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      padding: 5px 10px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      border: 1px solid transparent;
     }
 
-    .slot-status-pill {
+    .inspector-status-badge.available {
+      color: var(--available);
+      background: var(--available-dim);
+      border-color: rgba(34, 197, 94, 0.45);
+    }
+
+    .inspector-status-badge.occupied {
+      color: #fca5a5;
+      background: var(--occupied-dim);
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
+    .inspector-status-badge.reserved {
+      color: #fcd34d;
+      background: var(--reserved-dim);
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    .diag-table {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      background: var(--panel-inset);
+    }
+
+    .diag-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+
+    .diag-row:last-child {
+      border-bottom: none;
+    }
+
+    .diag-label {
+      color: var(--text-muted);
+      font-size: 0.74rem;
+    }
+
+    .diag-value {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-strong);
+      text-align: right;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .signal-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 11px;
+    }
+
+    .signal-bars span {
+      width: 3px;
+      background: var(--available);
+      border-radius: 1px;
+    }
+
+    .signal-bars span:nth-child(1) { height: 4px; }
+    .signal-bars span:nth-child(2) { height: 6px; }
+    .signal-bars span:nth-child(3) { height: 8px; }
+    .signal-bars span:nth-child(4) { height: 11px; }
+
+    .direct-state-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .btn-state-direct {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
       font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 7px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel);
+      color: var(--text-muted);
+      cursor: pointer;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
     }
 
-    .slot-status-pill.available { color: var(--available); }
-    .slot-status-pill.occupied { color: var(--occupied); }
-    .slot-status-pill.reserved { color: var(--reserved); }
-
-    .slot-updated {
-      font-size: 0.74rem;
-      color: var(--text-muted);
+    .btn-state-direct:hover {
+      color: var(--text-strong);
+      border-color: var(--cyan);
     }
 
-    .log-panel {
-      display: flex;
-      flex-direction: column;
-      height: 500px;
+    .btn-state-direct.active-available {
+      color: var(--available);
+      border-color: rgba(34, 197, 94, 0.55);
+      background: var(--available-dim);
     }
 
-    .log-list {
-      flex: 1;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding-right: 4px;
+    .btn-state-direct.active-occupied {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.55);
+      background: var(--occupied-dim);
     }
 
-    .log-item {
-      background: var(--surface-elevated);
-      border-left: 3px solid var(--accent);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 0.84rem;
-    }
-
-    .log-item.manual { border-left-color: var(--accent); }
-    .log-item.auto { border-left-color: var(--available); }
-    .log-item.sync { border-left-color: var(--reserved); }
-    .log-item.error { border-left-color: var(--occupied); }
-
-    .log-meta {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.74rem;
-      color: var(--text-muted);
-      margin-bottom: 3px;
+    .btn-state-direct.active-reserved {
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.55);
+      background: var(--reserved-dim);
     }
 
     .empty-state {
       color: var(--text-muted);
-      font-size: 0.88rem;
-      padding: 20px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      padding: 28px 18px;
       text-align: center;
-      border: 1px dashed var(--border);
-      border-radius: 12px;
+      border: 1px dashed var(--border-bright);
+      border-radius: 6px;
+      background: rgba(15, 20, 29, 0.75);
     }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <div class="header-title">
-        <h1>Smart Parking IoT Sensor Simulator</h1>
-        <p class="header-subtitle">
-          Target Realtime Database node: <code>live_slots/lot_01</code> &middot; Click any slot to cycle
-          <code>available &rarr; occupied &rarr; reserved</code>
-        </p>
+  <div class="dashboard-shell">
+    <!-- TOP HEADER BAR -->
+    <header class="top-header">
+      <div class="brand-cluster">
+        <div class="facility-badge-p" aria-hidden="true">P</div>
+        <div class="brand-text">
+          <h1>SMART PARKING SYSTEM — IOT SENSOR CONTROL &amp; FACILITY DASHBOARD</h1>
+          <div class="brand-subtitle">LOT-01 • CENTRAL PARKING FACILITY</div>
+        </div>
       </div>
-      <div class="header-actions">
+      <div class="header-status-cluster">
         <div id="connectionBadge" class="connection-badge">
           <span class="connection-dot"></span>
-          <span id="connectionText">Initializing...</span>
+          <span id="connectionText">CONNECTING TO FIREBASE (EUROPE-WEST1)...</span>
         </div>
-        <button id="seedBtn" class="btn-secondary" type="button">Seed / Reset lot_01</button>
-        <button id="autoSimBtn" class="btn-primary" type="button">Start Auto-Simulation</button>
+        <div class="telemetry-pill" title="Real-time RTDB Telemetry Active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+          <span>TELEMETRY</span>
+        </div>
+        <div id="facilityClock" class="facility-clock" aria-label="Facility local clock">--.--.---- --:--:--</div>
       </div>
     </header>
 
-    <section class="stats-grid" aria-label="Parking lot summary">
-      <div class="stat-card">
-        <span class="stat-label">Total Slots</span>
-        <span id="statTotal" class="stat-value">0</span>
+    <!-- KPI SUMMARY STRIP -->
+    <section class="kpi-strip" aria-label="Facility capacity KPIs">
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">TOTAL CAPACITY</span>
+          <span class="kpi-share">100%</span>
+        </div>
+        <div class="kpi-bottom">
+          <span id="statTotal" class="kpi-value">0</span>
+          <span class="kpi-sub">ACTIVE IOT SENSOR BAYS</span>
+        </div>
+        <div class="kpi-meter"><div class="kpi-meter-fill" style="width: 100%"></div></div>
       </div>
-      <div class="stat-card">
-        <span class="stat-label">Available</span>
-        <span id="statAvailable" class="stat-value available">0</span>
+
+      <div class="kpi-card kpi-available">
+        <div class="kpi-top">
+          <span class="kpi-label">AVAILABLE</span>
+          <span id="statAvailablePct" class="kpi-share">0%</span>
+        </div>
+        <div class="kpi-bottom">
+          <span id="statAvailable" class="kpi-value available">0</span>
+          <span class="kpi-sub">VACANT STALLS</span>
+        </div>
+        <div class="kpi-meter"><div id="meterAvailable" class="kpi-meter-fill"></div></div>
       </div>
-      <div class="stat-card">
-        <span class="stat-label">Occupied</span>
-        <span id="statOccupied" class="stat-value occupied">0</span>
+
+      <div class="kpi-card kpi-occupied">
+        <div class="kpi-top">
+          <span class="kpi-label">OCCUPIED</span>
+          <span id="statOccupiedPct" class="kpi-share">0%</span>
+        </div>
+        <div class="kpi-bottom">
+          <span id="statOccupied" class="kpi-value occupied">0</span>
+          <span class="kpi-sub">ULTRASONIC DETECTED</span>
+        </div>
+        <div class="kpi-meter"><div id="meterOccupied" class="kpi-meter-fill"></div></div>
       </div>
-      <div class="stat-card">
-        <span class="stat-label">Reserved</span>
-        <span id="statReserved" class="stat-value reserved">0</span>
+
+      <div class="kpi-card kpi-reserved">
+        <div class="kpi-top">
+          <span class="kpi-label">RESERVED</span>
+          <span id="statReservedPct" class="kpi-share">0%</span>
+        </div>
+        <div class="kpi-bottom">
+          <span id="statReserved" class="kpi-value reserved">0</span>
+          <span class="kpi-sub">ACTIVE BOOKING HOLDS</span>
+        </div>
+        <div class="kpi-meter"><div id="meterReserved" class="kpi-meter-fill"></div></div>
       </div>
     </section>
 
+    <!-- 3-COLUMN MAIN WORKSPACE -->
     <main class="workspace">
-      <section class="panel" aria-label="Parking slot sensor grid">
-        <div class="panel-header">
-          <h2 class="panel-title">Parking Lot Grid (lot_01 &middot; A1 to A10)</h2>
-          <span class="panel-hint">Click any slot tile to toggle sensor state</span>
+      <!-- LEFT COLUMN: SYSTEM TELEMETRY & CONTROLS -->
+      <section class="scada-panel" aria-label="System telemetry and controls">
+        <div class="scada-panel-header">
+          <h2 class="scada-panel-title">SYSTEM TELEMETRY &amp; CONTROLS</h2>
+          <span class="scada-panel-subtitle">NODE: LOT-01</span>
         </div>
-        <div id="slotsGrid" class="slots-grid"></div>
+        <div class="scada-panel-body">
+          <div class="subcard">
+            <div class="subcard-heading">
+              <span>SIMULATION MODE</span>
+              <span>RTDB SYNC</span>
+            </div>
+
+            <div class="switch-row">
+              <div class="switch-info">
+                <span class="switch-label">Manual Overrides</span>
+                <span id="manualOverrideHint" class="switch-meta">ENABLED • CLICK TOGGLE</span>
+              </div>
+              <button
+                id="manualOverrideToggle"
+                class="toggle-switch on"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-label="Toggle manual overrides"
+              ></button>
+            </div>
+
+            <div class="switch-row">
+              <div class="switch-info">
+                <span class="switch-label">Autonomous Sensor Cycle</span>
+                <span id="autoSimHint" class="switch-meta">STANDBY • 5.0S INTERVAL</span>
+              </div>
+              <button
+                id="autoSimBtn"
+                class="toggle-switch"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                aria-label="Toggle autonomous sensor cycle"
+              ></button>
+            </div>
+
+            <button id="seedBtn" class="btn-industrial" type="button">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span>Reset All Bays</span>
+            </button>
+          </div>
+
+          <div class="subcard log-console-wrap">
+            <div class="subcard-heading">
+              <span>REAL-TIME EVENT LOG</span>
+              <button id="clearLogBtn" class="btn-industrial btn-compact" type="button">CLEAR</button>
+            </div>
+            <div id="logList" class="log-console" aria-live="polite"></div>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-heading">
+              <span>FIREBASE REALTIME DATABASE</span>
+              <span class="led-dot available" id="rtdbDot"></span>
+            </div>
+            <div class="rtdb-status-grid">
+              <span class="rtdb-key">REGION</span>
+              <span class="rtdb-val">europe-west1</span>
+              <span class="rtdb-key">NODE PATH</span>
+              <span class="rtdb-val">live_slots/lot_01</span>
+              <span class="rtdb-key">STREAM</span>
+              <span id="rtdbStreamState" class="rtdb-val warn">CONNECTING</span>
+              <span class="rtdb-key">LATENCY</span>
+              <span id="rtdbLatency" class="rtdb-val">— ms</span>
+              <span class="rtdb-key">LAST SYNC</span>
+              <span id="rtdbLastSync" class="rtdb-val">—</span>
+            </div>
+          </div>
+        </div>
       </section>
 
-      <aside class="panel log-panel" aria-label="Live sensor activity log">
-        <div class="panel-header">
-          <h2 class="panel-title">Live Activity Log</h2>
-          <button id="clearLogBtn" class="btn-secondary" type="button">Clear Log</button>
+      <!-- CENTER COLUMN: 2D ARCHITECTURAL CAD FLOORPLAN -->
+      <section class="scada-panel center-cad-panel" aria-label="2D Architectural CAD Parking Floorplan">
+        <div class="scada-panel-header">
+          <div>
+            <h2 class="scada-panel-title">ARCHITECTURAL CAD FLOORPLAN — LOT-01</h2>
+            <div class="scada-panel-subtitle">SINGLE-CLICK BAY TO INSPECT • DOUBLE-CLICK OR ⟳ TO OVERRIDE IN FIREBASE</div>
+          </div>
+          <div class="cad-legend" aria-label="Floorplan legend">
+            <span class="cad-legend-item"><span class="led-dot available"></span>VACANT</span>
+            <span class="cad-legend-item"><span class="led-dot occupied"></span>OCCUPIED</span>
+            <span class="cad-legend-item"><span class="led-dot reserved"></span>RESERVED</span>
+            <span class="cad-legend-item">⚡ EV 22KW</span>
+            <span class="cad-legend-item">♿ ADA</span>
+            <span class="cad-legend-item">SCALE 1:200</span>
+          </div>
         </div>
-        <div id="logList" class="log-list"></div>
+
+        <div class="cad-viewport">
+          <div class="cad-blueprint-frame">
+            <div class="cad-ruler-bar">
+              <span>SEC-A // PERIMETER + CENTRAL ISLAND LOOP</span>
+              <span>0.0m ———————— 30.0m ———————— 60.0m</span>
+              <span>N ↑</span>
+            </div>
+            <div id="slotsGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: SELECTED BAY INSPECTOR & DIAGNOSTICS -->
+      <aside class="scada-panel" aria-label="Selected bay inspector and diagnostics">
+        <div class="scada-panel-header">
+          <h2 class="scada-panel-title">SELECTED BAY INSPECTOR &amp; DIAGNOSTICS</h2>
+        </div>
+        <div class="scada-panel-body">
+          <div class="inspector-hero">
+            <div>
+              <div id="inspBayTitle" class="inspector-bay-title">BAY —</div>
+              <div id="inspBayZone" class="inspector-bay-zone">SELECT A BAY ON FLOORPLAN</div>
+            </div>
+            <span id="inspStatusBadge" class="inspector-status-badge available">VACANT</span>
+          </div>
+
+          <div class="diag-table">
+            <div class="diag-row">
+              <span class="diag-label">Bay ID</span>
+              <span id="inspBayId" class="diag-value">—</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Sensor Hardware</span>
+              <span id="inspSensorId" class="diag-value">—</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Sensor Status</span>
+              <span id="inspSensorStatus" class="diag-value">
+                <span class="led-dot available"></span>
+                <span>Active</span>
+              </span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Signal</span>
+              <span id="inspSignal" class="diag-value">
+                <span>98%</span>
+                <span class="signal-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></span>
+              </span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Bay Classification</span>
+              <span id="inspType" class="diag-value">—</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Occupancy Duration</span>
+              <span id="inspDuration" class="diag-value">00:00:00</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">License Plate</span>
+              <span id="inspPlate" class="diag-value">—</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Reservation ID</span>
+              <span id="inspReservation" class="diag-value">—</span>
+            </div>
+            <div class="diag-row">
+              <span class="diag-label">Last RTDB Sync</span>
+              <span id="inspUpdated" class="diag-value">—</span>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-heading">
+              <span>REMOTE ACTUATION</span>
+              <span>RTDB WRITE</span>
+            </div>
+            <button id="overrideSensorBtn" class="btn-industrial btn-primary-action" type="button">
+              Override Sensor State
+            </button>
+            <div class="direct-state-grid" aria-label="Direct bay state controls">
+              <button id="btnForceAvailable" class="btn-state-direct" type="button" data-force-status="available">VACANT</button>
+              <button id="btnForceOccupied" class="btn-state-direct" type="button" data-force-status="occupied">OCCUPIED</button>
+              <button id="btnForceReserved" class="btn-state-direct" type="button" data-force-status="reserved">RESERVED</button>
+            </div>
+          </div>
+        </div>
       </aside>
     </main>
   </div>
@@ -450,24 +1649,48 @@
       disabled: "Disabled"
     };
 
+    const STATUS_DISPLAY_LABELS = {
+      available: "VACANT",
+      occupied: "OCCUPIED",
+      reserved: "RESERVED"
+    };
+
     const DEFAULT_SLOTS = {
-      A1: { slot_id: "A1", status: "available", type: "disabled", last_updated: new Date().toISOString() },
-      A2: { slot_id: "A2", status: "occupied", type: "disabled", last_updated: new Date().toISOString() },
-      A3: { slot_id: "A3", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
-      A4: { slot_id: "A4", status: "reserved", type: "ev_charging", last_updated: new Date().toISOString() },
-      A5: { slot_id: "A5", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
-      A6: { slot_id: "A6", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A7: { slot_id: "A7", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      A8: { slot_id: "A8", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A9: { slot_id: "A9", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A10: { slot_id: "A10", status: "occupied", type: "standard", last_updated: new Date().toISOString() }
+      A01: { slot_id: "A01", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A02: { slot_id: "A02", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      A03: { slot_id: "A03", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A04: { slot_id: "A04", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      A05: { slot_id: "A05", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A06: { slot_id: "A06", status: "reserved", type: "standard", last_updated: new Date().toISOString() },
+      A07: { slot_id: "A07", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A08: { slot_id: "A08", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      A09: { slot_id: "A09", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      A10: { slot_id: "A10", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      A11: { slot_id: "A11", status: "available", type: "disabled", last_updated: new Date().toISOString() },
+      A12: { slot_id: "A12", status: "occupied", type: "disabled", last_updated: new Date().toISOString() },
+      B01: { slot_id: "B01", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
+      B02: { slot_id: "B02", status: "reserved", type: "ev_charging", last_updated: new Date().toISOString() },
+      B03: { slot_id: "B03", status: "occupied", type: "ev_charging", last_updated: new Date().toISOString() },
+      B04: { slot_id: "B04", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
+      B05: { slot_id: "B05", status: "occupied", type: "ev_charging", last_updated: new Date().toISOString() },
+      B06: { slot_id: "B06", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
+      B07: { slot_id: "B07", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
+      B08: { slot_id: "B08", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      B09: { slot_id: "B09", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      B10: { slot_id: "B10", status: "reserved", type: "standard", last_updated: new Date().toISOString() },
+      B11: { slot_id: "B11", status: "available", type: "standard", last_updated: new Date().toISOString() },
+      B12: { slot_id: "B12", status: "occupied", type: "standard", last_updated: new Date().toISOString() }
     };
 
     const slotsGrid = document.getElementById("slotsGrid");
     const logList = document.getElementById("logList");
     const connectionBadge = document.getElementById("connectionBadge");
     const connectionText = document.getElementById("connectionText");
+    const facilityClock = document.getElementById("facilityClock");
+    const manualOverrideToggle = document.getElementById("manualOverrideToggle");
+    const manualOverrideHint = document.getElementById("manualOverrideHint");
     const autoSimBtn = document.getElementById("autoSimBtn");
+    const autoSimHint = document.getElementById("autoSimHint");
     const seedBtn = document.getElementById("seedBtn");
     const clearLogBtn = document.getElementById("clearLogBtn");
 
@@ -475,12 +1698,44 @@
     const statAvailable = document.getElementById("statAvailable");
     const statOccupied = document.getElementById("statOccupied");
     const statReserved = document.getElementById("statReserved");
+    const statAvailablePct = document.getElementById("statAvailablePct");
+    const statOccupiedPct = document.getElementById("statOccupiedPct");
+    const statReservedPct = document.getElementById("statReservedPct");
+    const meterAvailable = document.getElementById("meterAvailable");
+    const meterOccupied = document.getElementById("meterOccupied");
+    const meterReserved = document.getElementById("meterReserved");
+
+    const rtdbStreamState = document.getElementById("rtdbStreamState");
+    const rtdbLatency = document.getElementById("rtdbLatency");
+    const rtdbLastSync = document.getElementById("rtdbLastSync");
+    const rtdbDot = document.getElementById("rtdbDot");
+
+    const inspBayTitle = document.getElementById("inspBayTitle");
+    const inspBayZone = document.getElementById("inspBayZone");
+    const inspStatusBadge = document.getElementById("inspStatusBadge");
+    const inspBayId = document.getElementById("inspBayId");
+    const inspSensorId = document.getElementById("inspSensorId");
+    const inspSensorStatus = document.getElementById("inspSensorStatus");
+    const inspSignal = document.getElementById("inspSignal");
+    const inspType = document.getElementById("inspType");
+    const inspDuration = document.getElementById("inspDuration");
+    const inspPlate = document.getElementById("inspPlate");
+    const inspReservation = document.getElementById("inspReservation");
+    const inspUpdated = document.getElementById("inspUpdated");
+    const overrideSensorBtn = document.getElementById("overrideSensorBtn");
+    const directStateButtons = document.querySelectorAll("[data-force-status]");
 
     let currentSlots = structuredClone(DEFAULT_SLOTS);
     let autoSimTimer = null;
+    let manualOverridesEnabled = true;
     let db = null;
     let isFirebaseConfigured = false;
     let isInitialRemoteSync = true;
+    let renderedLayoutSignature = "";
+    let selectedSlotId = null;
+    const bayElements = new Map();
+    const bayZoneNames = new Map();
+    const recentLocalWrites = new Map();
 
     function hasValidFirebaseConfig(config) {
       return (
@@ -494,14 +1749,28 @@
     function setConnectionStatus(mode, label) {
       connectionBadge.className = `connection-badge ${mode}`;
       connectionText.textContent = label;
+
+      if (mode === "live") {
+        rtdbStreamState.textContent = "LIVE SYNC";
+        rtdbStreamState.className = "rtdb-val ok";
+        rtdbDot.className = "led-dot available";
+      } else if (mode === "error") {
+        rtdbStreamState.textContent = "ERROR";
+        rtdbStreamState.className = "rtdb-val err";
+        rtdbDot.className = "led-dot occupied";
+      } else {
+        rtdbStreamState.textContent = "CONNECTING";
+        rtdbStreamState.className = "rtdb-val warn";
+        rtdbDot.className = "led-dot reserved";
+      }
     }
 
     function formatTime(isoString) {
       const date = new Date(isoString);
       if (Number.isNaN(date.getTime())) {
-        return "Just now";
+        return "--:--:--";
       }
-      return date.toLocaleTimeString("en-US", {
+      return date.toLocaleTimeString("en-GB", {
         hour12: false,
         hour: "2-digit",
         minute: "2-digit",
@@ -509,30 +1778,64 @@
       });
     }
 
-    function addLogEntry(category, sourceLabel, message) {
+    function formatDigitalClock(date) {
+      const dd = String(date.getDate()).padStart(2, "0");
+      const mm = String(date.getMonth() + 1).padStart(2, "0");
+      const yyyy = date.getFullYear();
+      const hh = String(date.getHours()).padStart(2, "0");
+      const min = String(date.getMinutes()).padStart(2, "0");
+      const ss = String(date.getSeconds()).padStart(2, "0");
+      return `${dd}.${mm}.${yyyy} ${hh}:${min}:${ss}`;
+    }
+
+    function updateFacilityClock() {
+      facilityClock.textContent = formatDigitalClock(new Date());
+      updateInspectorDuration();
+    }
+
+    function formatDurationElapsed(isoString) {
+      const start = new Date(isoString).getTime();
+      if (Number.isNaN(start)) return "00:00:00";
+      const diffSec = Math.max(0, Math.floor((Date.now() - start) / 1000));
+      const hrs = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+      const mins = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+      const secs = String(diffSec % 60).padStart(2, "0");
+      return `${hrs}:${mins}:${secs}`;
+    }
+
+    function addLogEntry(category, sourceLabel, message, statusHint = null) {
       const emptyNotice = logList.querySelector(".empty-state");
       if (emptyNotice) {
         emptyNotice.remove();
       }
 
       const item = document.createElement("div");
-      item.className = `log-item ${category}`;
+      item.className = `log-entry ${category}`;
 
-      const meta = document.createElement("div");
-      meta.className = "log-meta";
-      const sourceSpan = document.createElement("span");
-      sourceSpan.textContent = sourceLabel;
-      const timeSpan = document.createElement("span");
-      timeSpan.textContent = formatTime(new Date().toISOString());
-      meta.append(sourceSpan, timeSpan);
+      const tsSpan = document.createElement("span");
+      tsSpan.className = "log-ts";
+      tsSpan.textContent = `[${formatTime(new Date().toISOString())}] `;
 
-      const body = document.createElement("div");
-      body.textContent = message;
+      const srcSpan = document.createElement("span");
+      srcSpan.className = "log-src";
+      srcSpan.textContent = `${sourceLabel}: `;
 
-      item.append(meta, body);
+      const msgSpan = document.createElement("span");
+      msgSpan.className = "log-msg";
+      if (statusHint && STATUS_DISPLAY_LABELS[statusHint]) {
+        const prefix = document.createTextNode("State \u2192 ");
+        const stateSpan = document.createElement("span");
+        stateSpan.className = `log-state-${statusHint}`;
+        stateSpan.textContent = STATUS_DISPLAY_LABELS[statusHint];
+        msgSpan.append(prefix, stateSpan);
+      } else {
+        msgSpan.textContent = message;
+      }
+
+      item.append(tsSpan, srcSpan, msgSpan);
       logList.prepend(item);
 
-      while (logList.children.length > 80) {
+      while (logList.children.length > 90) {
         logList.lastElementChild.remove();
       }
     }
@@ -543,74 +1846,560 @@
       );
     }
 
+    function createWireframeVehicleSvg() {
+      return `
+        <svg class="cad-vehicle-svg" viewBox="0 0 100 180" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="8" y="48" width="8" height="14" rx="2" class="veh-chassis" />
+          <rect x="84" y="48" width="8" height="14" rx="2" class="veh-chassis" />
+          <rect x="14" y="8" width="72" height="164" rx="20" class="veh-chassis" />
+          <path d="M22 44 C32 34, 68 34, 78 44 L73 70 C62 66, 38 66, 27 70 Z" class="veh-glass" />
+          <rect x="24" y="70" width="52" height="54" rx="8" class="veh-line" fill="rgba(30, 41, 59, 0.55)" />
+          <path d="M27 124 C38 128, 62 128, 73 124 L77 146 C67 154, 33 154, 23 146 Z" class="veh-glass" />
+          <line x1="25" y1="26" x2="75" y2="26" class="veh-line" />
+          <line x1="50" y1="12" x2="50" y2="40" class="veh-line" stroke-dasharray="2 3" />
+          <ellipse cx="28" cy="14" rx="7" ry="3.5" class="veh-headlight" />
+          <ellipse cx="72" cy="14" rx="7" ry="3.5" class="veh-headlight" />
+          <rect x="22" y="164" width="16" height="4" rx="2" class="veh-taillight" />
+          <rect x="62" y="164" width="16" height="4" rx="2" class="veh-taillight" />
+        </svg>
+      `;
+    }
+
+    function createBayTypeIconHtml(type) {
+      if (type === "ev_charging") {
+        return `
+          <svg class="bay-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 4 14h7l-1 8 10-12h-7z" />
+          </svg>
+        `;
+      }
+      if (type === "disabled") {
+        return `
+          <svg class="bay-type-icon disabled" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="10.5" cy="4.5" r="1.8" fill="currentColor" />
+            <path d="M10.5 8v5.5h5l2 4.5" />
+            <path d="M13.5 11H9.5" />
+            <path d="M7.5 11.5a4.5 4.5 0 1 0 6.8 5.2" />
+          </svg>
+        `;
+      }
+      return "";
+    }
+
+    function assignSlotsToZones(keys, slotsMap) {
+      const zones = {
+        top: [],
+        rightCol: [],
+        leftAda: [],
+        islandNorth: [],
+        islandSouth: [],
+        bottom: []
+      };
+
+      const remaining = new Set(keys);
+
+      // 1. Place ADA (disabled) slots into left ADA column (capacity 2)
+      for (const k of keys) {
+        if (zones.leftAda.length >= 2) break;
+        if (slotsMap[k]?.type === "disabled") {
+          zones.leftAda.push(k);
+          remaining.delete(k);
+        }
+      }
+
+      // 2. Place EV charging slots into central double-sided island (capacity 3 + 3)
+      for (const k of keys) {
+        if (zones.islandNorth.length + zones.islandSouth.length >= 6) break;
+        if (remaining.has(k) && slotsMap[k]?.type === "ev_charging") {
+          if (zones.islandNorth.length < 3) {
+            zones.islandNorth.push(k);
+          } else {
+            zones.islandSouth.push(k);
+          }
+          remaining.delete(k);
+        }
+      }
+
+      // 3. Distribute remaining slots sequentially across perimeter + any open central bays
+      const rest = sortSlotKeys([...remaining]);
+      for (const k of rest) {
+        if (zones.top.length < 6) {
+          zones.top.push(k);
+        } else if (zones.rightCol.length < 4) {
+          zones.rightCol.push(k);
+        } else if (zones.leftAda.length < 2) {
+          zones.leftAda.push(k);
+        } else if (zones.islandNorth.length < 3) {
+          zones.islandNorth.push(k);
+        } else if (zones.islandSouth.length < 3) {
+          zones.islandSouth.push(k);
+        } else if (zones.bottom.length < 6) {
+          zones.bottom.push(k);
+        } else {
+          // Overflow beyond 24 bays balances cleanly across top/bottom rows
+          if (zones.top.length <= zones.bottom.length) {
+            zones.top.push(k);
+          } else {
+            zones.bottom.push(k);
+          }
+        }
+      }
+
+      return zones;
+    }
+
+    function createCadBayElement(slotKey, orient, zoneLabel) {
+      const bay = document.createElement("div");
+      bay.setAttribute("role", "button");
+      bay.tabIndex = 0;
+      bay.className = `cad-bay orient-${orient} status-available`;
+      bay.dataset.slotId = slotKey;
+      bay.dataset.orient = orient;
+      bayZoneNames.set(slotKey, zoneLabel);
+
+      const headStrip = document.createElement("div");
+      headStrip.className = "bay-head-strip";
+
+      const sensorChip = document.createElement("div");
+      sensorChip.className = "bay-sensor-chip";
+      const led = document.createElement("span");
+      led.className = "bay-led";
+      const code = document.createElement("span");
+      code.className = "bay-code";
+      code.textContent = slotKey;
+      const typeSlot = document.createElement("span");
+      typeSlot.className = "bay-type-holder";
+      sensorChip.append(led, code, typeSlot);
+
+      const quickToggle = document.createElement("button");
+      quickToggle.type = "button";
+      quickToggle.className = "bay-quick-toggle";
+      quickToggle.title = "Override bay sensor state";
+      quickToggle.setAttribute("aria-label", `Override bay ${slotKey} state`);
+      quickToggle.textContent = "\u27F3";
+      quickToggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        setSelectedBay(slotKey);
+        attemptManualOverride(slotKey);
+      });
+
+      headStrip.append(sensorChip, quickToggle);
+
+      const vehicleLayer = document.createElement("div");
+      vehicleLayer.className = "bay-vehicle-layer";
+      vehicleLayer.innerHTML = createWireframeVehicleSvg();
+
+      const footStrip = document.createElement("div");
+      footStrip.className = "bay-foot-strip";
+      const statusTag = document.createElement("span");
+      statusTag.className = "bay-status-tag";
+      statusTag.textContent = "VACANT";
+      footStrip.appendChild(statusTag);
+
+      bay.append(headStrip, vehicleLayer, footStrip);
+
+      bay.addEventListener("click", () => {
+        setSelectedBay(slotKey);
+      });
+
+      bay.addEventListener("dblclick", () => {
+        setSelectedBay(slotKey);
+        attemptManualOverride(slotKey);
+      });
+
+      bay.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          setSelectedBay(slotKey);
+          attemptManualOverride(slotKey);
+        }
+      });
+
+      bay._refs = {
+        code,
+        typeSlot,
+        statusTag
+      };
+
+      return bay;
+    }
+
+    function createBufferCell(label) {
+      const cell = document.createElement("div");
+      cell.className = "cad-buffer-cell";
+      cell.textContent = label;
+      return cell;
+    }
+
+    function updateCadBayElement(bayEl, slotKey, slot) {
+      const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
+      const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
+      const orient = bayEl.dataset.orient || "south";
+      const hasCar = status === "occupied" || status === "reserved";
+      const isSelected = selectedSlotId === slotKey;
+
+      bayEl.className = `cad-bay orient-${orient} status-${status} type-${type}${hasCar ? " has-car" : ""}${isSelected ? " selected" : ""}`;
+      bayEl.setAttribute(
+        "aria-label",
+        `Bay ${slotKey}, ${TYPE_LABELS[type]}, ${STATUS_DISPLAY_LABELS[status]}. Click to inspect, double-click to override.`
+      );
+
+      if (bayEl.dataset.slotType !== type) {
+        bayEl.dataset.slotType = type;
+        bayEl._refs.typeSlot.innerHTML = createBayTypeIconHtml(type);
+      }
+
+      bayEl._refs.code.textContent = slot.slot_id || slotKey;
+      bayEl._refs.statusTag.textContent = STATUS_DISPLAY_LABELS[status] || "VACANT";
+    }
+
+    function createDrivingLaneHorizontal(gateType) {
+      const lane = document.createElement("div");
+      lane.className = "cad-lane-h";
+
+      const gate = document.createElement("div");
+      gate.className = `lane-gate-mark ${gateType}`;
+      gate.textContent = gateType === "entry" ? "\u2192 ENTRY" : "\u2190 EXIT";
+
+      const centerLine = document.createElement("div");
+      centerLine.className = "cad-lane-centerline-h";
+
+      const arrows = document.createElement("div");
+      arrows.className = "lane-flow-arrows";
+      const glyph = gateType === "entry" ? "\u2192" : "\u2190";
+      arrows.innerHTML = `<span>${glyph}</span><span>${glyph}</span><span>${glyph}</span>`;
+
+      const spacer = document.createElement("div");
+      spacer.style.width = "64px";
+
+      lane.append(gate, centerLine, arrows, spacer);
+      return lane;
+    }
+
+    function createDrivingLaneVertical(arrowGlyph) {
+      const lane = document.createElement("div");
+      lane.className = "cad-lane-v";
+      const line = document.createElement("div");
+      line.className = "cad-lane-centerline-v";
+      const a1 = document.createElement("span");
+      a1.className = "lane-v-arrow";
+      a1.textContent = arrowGlyph;
+      const a2 = document.createElement("span");
+      a2.className = "lane-v-arrow";
+      a2.textContent = arrowGlyph;
+      lane.append(line, a1, a2);
+      return lane;
+    }
+
     function renderSlots() {
       const keys = sortSlotKeys(Object.keys(currentSlots));
-      slotsGrid.innerHTML = "";
 
       if (keys.length === 0) {
+        slotsGrid.innerHTML = "";
+        renderedLayoutSignature = "";
+        bayElements.clear();
+        bayZoneNames.clear();
+        selectedSlotId = null;
         const empty = document.createElement("div");
         empty.className = "empty-state";
-        empty.textContent = "No slots found in live_slots/lot_01. Click 'Seed / Reset lot_01' to initialize A1-A10.";
+        empty.textContent = "No bays detected in live_slots/lot_01. Click 'Reset All Bays' to initialize facility telemetry.";
         slotsGrid.appendChild(empty);
         updateStats([]);
+        renderInspector();
         return;
+      }
+
+      if (!selectedSlotId || !currentSlots[selectedSlotId]) {
+        selectedSlotId = keys[0];
       }
 
       const slotValues = keys.map((key) => currentSlots[key]);
       updateStats(slotValues);
 
-      for (const slotKey of keys) {
-        const slot = currentSlots[slotKey];
-        const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
-        const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
+      const zones = assignSlotsToZones(keys, currentSlots);
+      const layoutSignature = [
+        zones.top.join(","),
+        zones.rightCol.join(","),
+        zones.leftAda.join(","),
+        zones.islandNorth.join(","),
+        zones.islandSouth.join(","),
+        zones.bottom.join(",")
+      ].join("|");
 
-        const card = document.createElement("button");
-        card.type = "button";
-        card.className = `slot-card status-${status}`;
-        card.dataset.slotId = slotKey;
-        card.setAttribute(
-          "aria-label",
-          `Slot ${slotKey}, ${TYPE_LABELS[type]}, status ${status}. Click to toggle.`
-        );
+      if (layoutSignature !== renderedLayoutSignature) {
+        slotsGrid.innerHTML = "";
+        bayElements.clear();
+        bayZoneNames.clear();
 
+        const topCols = Math.max(6, zones.top.length, zones.bottom.length);
+        const islandCols = Math.max(3, zones.islandNorth.length, zones.islandSouth.length);
+
+        const shell = document.createElement("div");
+        shell.className = "cad-facility-shell";
+
+        // 1. Top perimeter zone
         const topRow = document.createElement("div");
-        topRow.className = "slot-top";
+        topRow.className = "cad-zone-horizontal";
+        topRow.style.setProperty("--h-cols", String(topCols));
+        const nwPortal = document.createElement("div");
+        nwPortal.className = "cad-corner-block gate-portal";
+        nwPortal.innerHTML = "<span>GATE IN</span><span>SEC-NW</span>";
+        topRow.appendChild(nwPortal);
+        for (let i = 0; i < topCols; i += 1) {
+          const k = zones.top[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "south", "North Perimeter");
+            bayElements.set(k, bayEl);
+            topRow.appendChild(bayEl);
+          } else {
+            topRow.appendChild(createBufferCell("CURB"));
+          }
+        }
+        const neCorner = document.createElement("div");
+        neCorner.className = "cad-corner-block";
+        neCorner.innerHTML = "<span>CONTROL</span><span>NE-01</span>";
+        topRow.appendChild(neCorner);
 
-        const idLabel = document.createElement("span");
-        idLabel.className = "slot-id";
-        idLabel.textContent = slot.slot_id || slotKey;
+        // 2. North driving lane (ENTRY)
+        const northLane = createDrivingLaneHorizontal("entry");
 
-        const typeBadge = document.createElement("span");
-        typeBadge.className = `slot-type ${type}`;
-        typeBadge.textContent = TYPE_LABELS[type];
+        // 3. Middle band: Left ADA | West Lane | Central Island | East Lane | Right Column
+        const middleBand = document.createElement("div");
+        middleBand.className = "cad-middle-band";
 
-        topRow.append(idLabel, typeBadge);
+        const leftAdaCol = document.createElement("div");
+        leftAdaCol.className = "cad-zone-left-ada";
+        for (let i = 0; i < 2; i += 1) {
+          const k = zones.leftAda[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "east", "West ADA Zone");
+            bayElements.set(k, bayEl);
+            leftAdaCol.appendChild(bayEl);
+          } else {
+            leftAdaCol.appendChild(createBufferCell("ADA AISLE"));
+          }
+        }
 
-        const statusPill = document.createElement("div");
-        statusPill.className = `slot-status-pill ${status}`;
-        statusPill.textContent = status.toUpperCase();
+        const westLane = createDrivingLaneVertical("\u2191");
 
-        const updatedLabel = document.createElement("div");
-        updatedLabel.className = "slot-updated";
-        updatedLabel.textContent = `Updated: ${formatTime(slot.last_updated)}`;
+        const centralIsland = document.createElement("div");
+        centralIsland.className = "cad-central-island";
 
-        card.append(topRow, statusPill, updatedLabel);
-        card.addEventListener("click", () => handleManualToggle(slotKey));
-        slotsGrid.appendChild(card);
+        const islandNorthRow = document.createElement("div");
+        islandNorthRow.className = "cad-island-row";
+        islandNorthRow.style.setProperty("--island-cols", String(islandCols));
+        for (let i = 0; i < islandCols; i += 1) {
+          const k = zones.islandNorth[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "north", "Central Island North");
+            bayElements.set(k, bayEl);
+            islandNorthRow.appendChild(bayEl);
+          } else {
+            islandNorthRow.appendChild(createBufferCell("ISLAND"));
+          }
+        }
+
+        const evSpine = document.createElement("div");
+        evSpine.className = "cad-ev-spine";
+        evSpine.innerHTML = `
+          <span class="ev-node"><span class="ev-node-dot"></span>EV CHARGING CONDUIT</span>
+          <span>22KW SMART LOAD BALANCING</span>
+          <span class="ev-node">DUAL ISLAND<span class="ev-node-dot"></span></span>
+        `;
+
+        const islandSouthRow = document.createElement("div");
+        islandSouthRow.className = "cad-island-row";
+        islandSouthRow.style.setProperty("--island-cols", String(islandCols));
+        for (let i = 0; i < islandCols; i += 1) {
+          const k = zones.islandSouth[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "south", "Central Island South");
+            bayElements.set(k, bayEl);
+            islandSouthRow.appendChild(bayEl);
+          } else {
+            islandSouthRow.appendChild(createBufferCell("ISLAND"));
+          }
+        }
+
+        centralIsland.append(islandNorthRow, evSpine, islandSouthRow);
+
+        const eastLane = createDrivingLaneVertical("\u2193");
+
+        const rightCol = document.createElement("div");
+        rightCol.className = "cad-zone-right";
+        for (let i = 0; i < 4; i += 1) {
+          const k = zones.rightCol[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "west", "East Perimeter");
+            bayElements.set(k, bayEl);
+            rightCol.appendChild(bayEl);
+          } else {
+            rightCol.appendChild(createBufferCell("WALL"));
+          }
+        }
+
+        middleBand.append(leftAdaCol, westLane, centralIsland, eastLane, rightCol);
+
+        // 4. South driving lane (EXIT)
+        const southLane = createDrivingLaneHorizontal("exit");
+
+        // 5. Bottom perimeter zone
+        const bottomRow = document.createElement("div");
+        bottomRow.className = "cad-zone-horizontal";
+        bottomRow.style.setProperty("--h-cols", String(topCols));
+        const swPortal = document.createElement("div");
+        swPortal.className = "cad-corner-block gate-portal";
+        swPortal.innerHTML = "<span>GATE OUT</span><span>SEC-SW</span>";
+        bottomRow.appendChild(swPortal);
+        for (let i = 0; i < topCols; i += 1) {
+          const k = zones.bottom[i];
+          if (k) {
+            const bayEl = createCadBayElement(k, "north", "South Perimeter");
+            bayElements.set(k, bayEl);
+            bottomRow.appendChild(bayEl);
+          } else {
+            bottomRow.appendChild(createBufferCell("CURB"));
+          }
+        }
+        const seCorner = document.createElement("div");
+        seCorner.className = "cad-corner-block";
+        seCorner.innerHTML = "<span>UTILITY</span><span>SE-02</span>";
+        bottomRow.appendChild(seCorner);
+
+        shell.append(topRow, northLane, middleBand, southLane, bottomRow);
+        slotsGrid.appendChild(shell);
+        renderedLayoutSignature = layoutSignature;
+
+        for (const slotKey of keys) {
+          const bayEl = bayElements.get(slotKey);
+          if (bayEl) {
+            updateCadBayElement(bayEl, slotKey, { ...currentSlots[slotKey], status: "available" });
+          }
+        }
+
+        requestAnimationFrame(() => {
+          for (const slotKey of keys) {
+            const bayEl = bayElements.get(slotKey);
+            if (bayEl && currentSlots[slotKey]) {
+              updateCadBayElement(bayEl, slotKey, currentSlots[slotKey]);
+            }
+          }
+        });
+
+        renderInspector();
+        return;
+      }
+
+      for (const slotKey of keys) {
+        const bayEl = bayElements.get(slotKey);
+        if (bayEl) {
+          updateCadBayElement(bayEl, slotKey, currentSlots[slotKey]);
+        }
+      }
+
+      renderInspector();
+    }
+
+    function setSelectedBay(slotKey) {
+      if (!currentSlots[slotKey]) return;
+      const prevKey = selectedSlotId;
+      selectedSlotId = slotKey;
+
+      if (prevKey && bayElements.has(prevKey)) {
+        bayElements.get(prevKey).classList.remove("selected");
+      }
+      if (bayElements.has(slotKey)) {
+        bayElements.get(slotKey).classList.add("selected");
+      }
+      renderInspector();
+    }
+
+    function updateInspectorDuration() {
+      if (!selectedSlotId || !currentSlots[selectedSlotId]) {
+        inspDuration.textContent = "00:00:00";
+        return;
+      }
+      const slot = currentSlots[selectedSlotId];
+      if (slot.status === "occupied" || slot.status === "reserved") {
+        inspDuration.textContent = formatDurationElapsed(slot.last_updated);
+      } else {
+        inspDuration.textContent = "00:00:00 (Vacant)";
       }
     }
 
+    function renderInspector() {
+      const slot = selectedSlotId ? currentSlots[selectedSlotId] : null;
+      if (!slot) {
+        inspBayTitle.textContent = "BAY —";
+        inspBayZone.textContent = "NO ACTIVE BAY SELECTED";
+        inspStatusBadge.className = "inspector-status-badge available";
+        inspStatusBadge.textContent = "VACANT";
+        inspBayId.textContent = "—";
+        inspSensorId.textContent = "—";
+        inspType.textContent = "—";
+        inspDuration.textContent = "00:00:00";
+        inspPlate.textContent = "—";
+        inspReservation.textContent = "—";
+        inspUpdated.textContent = "—";
+        overrideSensorBtn.disabled = true;
+        return;
+      }
+
+      const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
+      const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
+      const displayId = slot.slot_id || selectedSlotId;
+      const zoneLabel = bayZoneNames.get(selectedSlotId) || "LOT-01";
+      const plate = slot.license_plate || slot.plate_number || slot.plateNumber || "—";
+      const reservationId = slot.reservation_id || slot.booking_id || slot.bookingId || "—";
+
+      inspBayTitle.textContent = `BAY ${displayId}`;
+      inspBayZone.textContent = `${zoneLabel} • ${TYPE_LABELS[type].toUpperCase()}`;
+      inspStatusBadge.className = `inspector-status-badge ${status}`;
+      inspStatusBadge.textContent = STATUS_DISPLAY_LABELS[status] || "VACANT";
+
+      inspBayId.textContent = displayId;
+      inspSensorId.textContent = `US-SENSOR-${displayId}`;
+      inspSensorStatus.innerHTML = `<span class="led-dot ${status}"></span><span>Active</span>`;
+      inspSignal.innerHTML = `<span>98%</span><span class="signal-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></span>`;
+      inspType.textContent =
+        type === "ev_charging"
+          ? "EV Charging (22kW)"
+          : type === "disabled"
+            ? "ADA Accessible"
+            : "Standard Stall";
+      inspPlate.textContent = plate;
+      inspReservation.textContent = reservationId;
+      inspUpdated.textContent = formatTime(slot.last_updated);
+      overrideSensorBtn.disabled = false;
+
+      directStateButtons.forEach((btn) => {
+        const target = btn.dataset.forceStatus;
+        btn.className = `btn-state-direct${target === status ? ` active-${status}` : ""}`;
+      });
+
+      updateInspectorDuration();
+    }
+
     function updateStats(slots) {
-      statTotal.textContent = String(slots.length);
-      statAvailable.textContent = String(
-        slots.filter((slot) => slot.status === "available").length
-      );
-      statOccupied.textContent = String(
-        slots.filter((slot) => slot.status === "occupied").length
-      );
-      statReserved.textContent = String(
-        slots.filter((slot) => slot.status === "reserved").length
-      );
+      const total = slots.length;
+      const avail = slots.filter((slot) => slot.status === "available").length;
+      const occ = slots.filter((slot) => slot.status === "occupied").length;
+      const res = slots.filter((slot) => slot.status === "reserved").length;
+
+      const pct = (count) => (total > 0 ? Math.round((count / total) * 100) : 0);
+
+      statTotal.textContent = String(total);
+      statAvailable.textContent = String(avail);
+      statOccupied.textContent = String(occ);
+      statReserved.textContent = String(res);
+
+      statAvailablePct.textContent = `${pct(avail)}%`;
+      statOccupiedPct.textContent = `${pct(occ)}%`;
+      statReservedPct.textContent = `${pct(res)}%`;
+
+      meterAvailable.style.width = `${pct(avail)}%`;
+      meterOccupied.style.width = `${pct(occ)}%`;
+      meterReserved.style.width = `${pct(res)}%`;
     }
 
     async function persistSlotStatus(slotId, nextStatus, reasonCategory, reasonText) {
@@ -627,24 +2416,37 @@
         last_updated: timestamp
       };
 
+      recentLocalWrites.set(slotId, { status: nextStatus, ts: Date.now() });
       renderSlots();
-      addLogEntry(reasonCategory, slotId, reasonText);
+      addLogEntry(reasonCategory, `US-SENSOR-${slotId}`, reasonText, nextStatus);
 
       if (isFirebaseConfigured && db) {
+        const startedAt = performance.now();
         try {
           await update(ref(db, `${LOT_PATH}/${slotId}`), {
             status: nextStatus,
             last_updated: timestamp
           });
+          const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+          rtdbLatency.textContent = `${elapsed} ms`;
+          rtdbLastSync.textContent = formatTime(new Date().toISOString());
         } catch (error) {
-          setConnectionStatus("error", "Firebase Write Error");
+          setConnectionStatus("error", "FIREBASE WRITE ERROR (EUROPE-WEST1)");
           addLogEntry(
             "error",
-            "Firebase Error",
+            "FIREBASE",
             `Failed to update ${slotId}: ${error.message}`
           );
         }
       }
+    }
+
+    function attemptManualOverride(slotId) {
+      if (!manualOverridesEnabled) {
+        addLogEntry("sync", "CONTROL", `Manual overrides locked. Enable 'Manual Overrides' to modify ${slotId}.`);
+        return;
+      }
+      handleManualToggle(slotId);
     }
 
     function handleManualToggle(slotId) {
@@ -657,7 +2459,7 @@
         slotId,
         nextStatus,
         "manual",
-        `Manual toggle: ${current.status} -> ${nextStatus}`
+        `State -> ${STATUS_DISPLAY_LABELS[nextStatus]}`
       );
     }
 
@@ -668,31 +2470,30 @@
       const randomKey = keys[Math.floor(Math.random() * keys.length)];
       const slot = currentSlots[randomKey];
       const nextStatus = slot.status === "occupied" ? "available" : "occupied";
-      const eventDescription =
-        nextStatus === "occupied"
-          ? `Car entered slot (${slot.status} -> occupied)`
-          : "Car exited slot (occupied -> available)";
 
-      persistSlotStatus(randomKey, nextStatus, "auto", `Auto-Simulation: ${eventDescription}`);
+      persistSlotStatus(
+        randomKey,
+        nextStatus,
+        "auto",
+        `State -> ${STATUS_DISPLAY_LABELS[nextStatus]}`
+      );
     }
 
     function toggleAutoSimulation() {
       if (autoSimTimer !== null) {
         clearInterval(autoSimTimer);
         autoSimTimer = null;
-        autoSimBtn.textContent = "Start Auto-Simulation";
         autoSimBtn.classList.remove("active");
-        addLogEntry("sync", "Simulator", "Auto-Simulation Mode stopped.");
+        autoSimBtn.setAttribute("aria-checked", "false");
+        autoSimHint.textContent = "STANDBY • 5.0S INTERVAL";
+        addLogEntry("sync", "SIMULATOR", "Autonomous sensor cycle stopped.");
         return;
       }
 
-      autoSimBtn.textContent = "Stop Auto-Simulation";
       autoSimBtn.classList.add("active");
-      addLogEntry(
-        "auto",
-        "Simulator",
-        "Auto-Simulation Mode started (simulating car arrival/exit every 5s)."
-      );
+      autoSimBtn.setAttribute("aria-checked", "true");
+      autoSimHint.textContent = "ACTIVE • 5.0S CYCLE";
+      addLogEntry("auto", "SIMULATOR", "Autonomous sensor cycle started (5.0s interval).");
       runAutoSimulationTick();
       autoSimTimer = setInterval(runAutoSimulationTick, AUTO_SIMULATION_INTERVAL_MS);
     }
@@ -702,21 +2503,43 @@
       const freshSeed = {};
       for (const [slotId, template] of Object.entries(DEFAULT_SLOTS)) {
         freshSeed[slotId] = { ...template, last_updated: now };
+        recentLocalWrites.set(slotId, { status: template.status, ts: Date.now() });
       }
 
       currentSlots = freshSeed;
+      selectedSlotId = "A01";
       renderSlots();
 
       if (isFirebaseConfigured && db) {
+        const startedAt = performance.now();
         try {
           await set(ref(db, LOT_PATH), freshSeed);
-          addLogEntry("sync", "Database Seed", "Uploaded default A1-A10 slots to live_slots/lot_01.");
+          const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+          rtdbLatency.textContent = `${elapsed} ms`;
+          rtdbLastSync.textContent = formatTime(new Date().toISOString());
+          addLogEntry("sync", "DATABASE", `Reset ${Object.keys(freshSeed).length} bays on ${LOT_PATH}.`);
         } catch (error) {
-          setConnectionStatus("error", "Firebase Seed Error");
-          addLogEntry("error", "Firebase Error", `Failed to seed lot_01: ${error.message}`);
+          setConnectionStatus("error", "FIREBASE SEED ERROR (EUROPE-WEST1)");
+          addLogEntry("error", "FIREBASE", `Failed to seed lot_01: ${error.message}`);
         }
       } else {
-        addLogEntry("sync", "Local Preview", "Reset local A1-A10 slots to seed defaults.");
+        addLogEntry("sync", "LOCAL", `Reset ${Object.keys(freshSeed).length} local preview bays.`);
+      }
+    }
+
+    function logRemoteTransitions(previousSlots, nextSlots) {
+      const nowMs = Date.now();
+      for (const [slotId, nextSlot] of Object.entries(nextSlots)) {
+        const prevSlot = previousSlots[slotId];
+        if (!prevSlot || prevSlot.status !== nextSlot.status) {
+          const recent = recentLocalWrites.get(slotId);
+          if (recent && recent.status === nextSlot.status && nowMs - recent.ts < 2500) {
+            recentLocalWrites.delete(slotId);
+            continue;
+          }
+          const normalized = STATUS_CYCLE.includes(nextSlot.status) ? nextSlot.status : "available";
+          addLogEntry("sync", `US-SENSOR-${slotId}`, `State -> ${STATUS_DISPLAY_LABELS[normalized]}`, normalized);
+        }
       }
     }
 
@@ -724,12 +2547,12 @@
       isFirebaseConfigured = hasValidFirebaseConfig(firebaseConfig);
 
       if (!isFirebaseConfigured) {
-        setConnectionStatus("preview", "Local Preview Mode");
+        setConnectionStatus("preview", "LOCAL PREVIEW MODE");
         renderSlots();
         addLogEntry(
           "sync",
-          "Simulator Ready",
-          "Running in Local Preview Mode. Paste your Firebase credentials into firebaseConfig to sync live with Realtime Database."
+          "SYSTEM",
+          "Running in Local Preview Mode. Configure firebaseConfig for live RTDB telemetry."
         );
         return;
       }
@@ -738,21 +2561,19 @@
         const app = initializeApp(firebaseConfig);
         db = getDatabase(app, firebaseConfig.databaseURL);
         let hasListenerError = false;
-        setConnectionStatus("preview", "Connecting to Firebase RTDB...");
-        addLogEntry(
-          "sync",
-          "Firebase Initialized",
-          `Connecting to ${firebaseConfig.databaseURL} (${LOT_PATH}).`
-        );
+        const initStartedAt = performance.now();
+
+        setConnectionStatus("preview", "CONNECTING TO FIREBASE (EUROPE-WEST1)...");
+        addLogEntry("sync", "FIREBASE", `Initializing RTDB stream on ${LOT_PATH}`);
 
         onValue(ref(db, ".info/connected"), (connectedSnapshot) => {
           if (hasListenerError) {
             return;
           }
           if (connectedSnapshot.val() === true) {
-            setConnectionStatus("live", "Live Firebase RTDB");
+            setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
           } else {
-            setConnectionStatus("preview", "Connecting to Firebase RTDB...");
+            setConnectionStatus("preview", "CONNECTING TO FIREBASE (EUROPE-WEST1)...");
           }
         });
 
@@ -761,7 +2582,13 @@
           lotRef,
           (snapshot) => {
             hasListenerError = false;
-            setConnectionStatus("live", "Live Firebase RTDB");
+            setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
+            rtdbLastSync.textContent = formatTime(new Date().toISOString());
+            if (isInitialRemoteSync) {
+              const initLatency = Math.max(1, Math.round(performance.now() - initStartedAt));
+              rtdbLatency.textContent = `${initLatency} ms`;
+            }
+
             const remoteData = snapshot.val();
             if (!remoteData) {
               currentSlots = {};
@@ -769,45 +2596,88 @@
               if (isInitialRemoteSync) {
                 addLogEntry(
                   "sync",
-                  "RTDB Sync",
-                  "live_slots/lot_01 is empty. Click 'Seed / Reset lot_01' or import firebase_seed.json."
+                  "RTDB",
+                  "live_slots/lot_01 is empty. Click 'Reset All Bays' to seed A01-B12."
                 );
               }
               isInitialRemoteSync = false;
               return;
             }
 
+            const previousSlots = currentSlots;
             currentSlots = remoteData;
             renderSlots();
 
             if (isInitialRemoteSync) {
               addLogEntry(
                 "sync",
-                "RTDB Sync",
-                `Loaded ${Object.keys(remoteData).length} slots from Firebase Realtime Database.`
+                "RTDB",
+                `Synced ${Object.keys(remoteData).length} active sensor bays from ${LOT_PATH}.`
               );
               isInitialRemoteSync = false;
+            } else {
+              logRemoteTransitions(previousSlots, remoteData);
             }
           },
           (error) => {
             hasListenerError = true;
-            setConnectionStatus("error", "RTDB Listener Error");
-            addLogEntry("error", "RTDB Error", error.message);
+            setConnectionStatus("error", "FIREBASE RTDB LISTENER ERROR");
+            addLogEntry("error", "RTDB", error.message);
           }
         );
       } catch (error) {
-        setConnectionStatus("error", "Initialization Failed");
+        setConnectionStatus("error", "FIREBASE INITIALIZATION FAILED");
         renderSlots();
-        addLogEntry("error", "Firebase Error", error.message);
+        addLogEntry("error", "FIREBASE", error.message);
       }
     }
+
+    manualOverrideToggle.addEventListener("click", () => {
+      manualOverridesEnabled = !manualOverridesEnabled;
+      manualOverrideToggle.classList.toggle("on", manualOverridesEnabled);
+      manualOverrideToggle.setAttribute("aria-checked", String(manualOverridesEnabled));
+      manualOverrideHint.textContent = manualOverridesEnabled
+        ? "ENABLED • CLICK TOGGLE"
+        : "LOCKED • VIEW ONLY";
+      addLogEntry(
+        "sync",
+        "CONTROL",
+        manualOverridesEnabled ? "Manual overrides enabled." : "Manual overrides locked."
+      );
+    });
 
     autoSimBtn.addEventListener("click", toggleAutoSimulation);
     seedBtn.addEventListener("click", seedDefaultSlots);
     clearLogBtn.addEventListener("click", () => {
-      logList.innerHTML = '<div class="empty-state">Activity log cleared.</div>';
+      logList.innerHTML = '<div class="empty-state">Telemetry log buffer cleared.</div>';
     });
 
+    overrideSensorBtn.addEventListener("click", () => {
+      if (selectedSlotId) {
+        attemptManualOverride(selectedSlotId);
+      }
+    });
+
+    directStateButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (!selectedSlotId || !currentSlots[selectedSlotId]) return;
+        if (!manualOverridesEnabled) {
+          addLogEntry("sync", "CONTROL", `Manual overrides locked. Enable 'Manual Overrides' to modify ${selectedSlotId}.`);
+          return;
+        }
+        const targetStatus = btn.dataset.forceStatus;
+        if (!STATUS_CYCLE.includes(targetStatus)) return;
+        persistSlotStatus(
+          selectedSlotId,
+          targetStatus,
+          "manual",
+          `State -> ${STATUS_DISPLAY_LABELS[targetStatus]}`
+        );
+      });
+    });
+
+    updateFacilityClock();
+    setInterval(updateFacilityClock, 1000);
     initializeSimulator();
   </script>
 </body>
