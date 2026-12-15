@@ -1,5 +1,14 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+
+import 'core/app_state_controller.dart';
+import 'firebase_options.dart';
+import 'models/user_model.dart';
+import 'screens/auth/login_screen.dart';
+import 'screens/home/main_shell_screen.dart';
+import 'services/auth_service.dart';
+import 'widgets/app_theme.dart';
 
 /// Entry point of the Smart Parking Management System Flutter application.
 Future<void> main() async {
@@ -9,117 +18,204 @@ Future<void> main() async {
   String? initializationError;
 
   try {
-    await Firebase.initializeApp();
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    }
     firebaseInitialized = true;
   } catch (error) {
-    initializationError = error.toString();
+    if (Firebase.apps.isNotEmpty) {
+      firebaseInitialized = true;
+    } else {
+      initializationError = error.toString();
+    }
   }
 
   runApp(
     SmartParkingApp(
       firebaseInitialized: firebaseInitialized,
       initializationError: initializationError,
+      persistPreferences: true,
     ),
   );
 }
 
-/// Root application widget configured with a placeholder home screen for UI integration.
-class SmartParkingApp extends StatelessWidget {
+/// Root application widget routing users between authentication and the parking map.
+class SmartParkingApp extends StatefulWidget {
   /// Indicates whether Firebase initialized successfully at startup.
   final bool firebaseInitialized;
 
   /// Optional startup error message when native Firebase config files are missing.
   final String? initializationError;
 
+  /// Optional flag passed down to [MapScreen] for test environments without native platform views.
+  final bool enableNativeMapView;
+
+  /// Whether theme and user preferences persist to local storage.
+  final bool persistPreferences;
+
   /// Creates the root [SmartParkingApp] widget.
   const SmartParkingApp({
     super.key,
     this.firebaseInitialized = false,
     this.initializationError,
+    this.enableNativeMapView = true,
+    this.persistPreferences = false,
   });
 
   @override
+  State<SmartParkingApp> createState() => _SmartParkingAppState();
+}
+
+class _SmartParkingAppState extends State<SmartParkingApp> {
+  late final AppStateController _appStateController;
+
+  @override
+  void initState() {
+    super.initState();
+    _appStateController = AppStateController(
+      persistToStorage: widget.persistPreferences,
+    );
+  }
+
+  @override
+  void dispose() {
+    _appStateController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Smart Parking Management System',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
-      ),
-      home: PlaceholderHomeScreen(
-        firebaseInitialized: firebaseInitialized,
-        initializationError: initializationError,
+    final hasActiveFirebaseApp =
+        widget.firebaseInitialized && Firebase.apps.isNotEmpty;
+
+    return AppStateScope(
+      controller: _appStateController,
+      child: ListenableBuilder(
+        listenable: _appStateController,
+        builder: (context, _) {
+          return MaterialApp(
+            title: 'Smart Parking Management System',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: _appStateController.themeMode,
+            home: AuthRoutingGate(
+              firebaseAvailable: hasActiveFirebaseApp,
+              enableNativeMapView: widget.enableNativeMapView,
+            ),
+          );
+        },
       ),
     );
   }
 }
 
-/// Minimal placeholder screen where the UI team can plug in their navigation and screens.
-class PlaceholderHomeScreen extends StatelessWidget {
-  /// Indicates whether Firebase is ready for use.
-  final bool firebaseInitialized;
+/// Listens to Firebase Authentication state changes or manages a local preview session
+/// when native Firebase configuration is not present yet.
+class AuthRoutingGate extends StatefulWidget {
+  /// Whether a live [FirebaseApp] instance is initialized.
+  final bool firebaseAvailable;
 
-  /// Optional error details captured during [Firebase.initializeApp].
-  final String? initializationError;
+  /// Optional injected [AuthService] instance.
+  final AuthService? authService;
 
-  /// Creates a [PlaceholderHomeScreen] instance.
-  const PlaceholderHomeScreen({
+  /// Whether [MapScreen] should mount the native [GoogleMap] platform widget.
+  final bool enableNativeMapView;
+
+  /// Creates an [AuthRoutingGate].
+  const AuthRoutingGate({
     super.key,
-    required this.firebaseInitialized,
-    this.initializationError,
+    required this.firebaseAvailable,
+    this.authService,
+    this.enableNativeMapView = true,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final statusLabel = firebaseInitialized
-        ? 'Firebase Status: Connected'
-        : 'Firebase Status: Awaiting platform configuration (google-services.json)';
+  State<AuthRoutingGate> createState() => _AuthRoutingGateState();
+}
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Smart Parking Management System'),
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                firebaseInitialized ? Icons.cloud_done : Icons.local_parking,
-                size: 56,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Smart Parking Backend Ready',
-                style: Theme.of(context).textTheme.headlineSmall,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                statusLabel,
-                style: Theme.of(context).textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              if (!firebaseInitialized && initializationError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  initializationError!,
-                  style: Theme.of(context).textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-              const SizedBox(height: 16),
-              const Text(
-                'Replace PlaceholderHomeScreen in lib/main.dart with the UI module root screen.',
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      ),
+class _AuthRoutingGateState extends State<AuthRoutingGate> {
+  UserModel? _previewSessionUser;
+
+  AuthService get _authService => widget.authService ?? AuthService();
+
+  UserModel _defaultPreviewUser() {
+    return UserModel(
+      uid: 'preview_driver_01',
+      fullName: 'Preview Driver',
+      email: 'driver.preview@smartparking.app',
+      phone: '+1 555 0142',
+      plateNumber: '34SPM101',
+      role: UserRole.driver,
+      createdAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_previewSessionUser != null) {
+      return MainShellScreen(
+        firebaseAvailable: widget.firebaseAvailable,
+        currentUserProfile: _previewSessionUser,
+        enableNativeMapView: widget.enableNativeMapView,
+        onSignedOut: () {
+          setState(() {
+            _previewSessionUser = null;
+          });
+        },
+      );
+    }
+
+    if (!widget.firebaseAvailable) {
+      return LoginScreen(
+        firebaseAvailable: false,
+        onSignedIn: (previewUser) {
+          setState(() {
+            _previewSessionUser = previewUser ?? _defaultPreviewUser();
+          });
+        },
+      );
+    }
+
+    return StreamBuilder<User?>(
+      stream: _authService.authStateChanges,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            _authService.currentUser == null) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        final firebaseUser = snapshot.data;
+        if (firebaseUser == null) {
+          return LoginScreen(
+            authService: _authService,
+            firebaseAvailable: true,
+            onSignedIn: (user) {
+              if (user != null && user.uid == 'preview_driver_01') {
+                setState(() {
+                  _previewSessionUser = user;
+                });
+              }
+            },
+          );
+        }
+
+        return FutureBuilder<UserModel?>(
+          future: _authService.getUserProfile(firebaseUser.uid),
+          builder: (context, profileSnapshot) {
+            return MainShellScreen(
+              authService: _authService,
+              firebaseAvailable: true,
+              currentUserProfile: profileSnapshot.data,
+              enableNativeMapView: widget.enableNativeMapView,
+            );
+          },
+        );
+      },
     );
   }
 }

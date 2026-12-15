@@ -1,0 +1,1220 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/app_state_controller.dart';
+import '../../services/auth_service.dart';
+import '../../widgets/app_theme.dart';
+
+/// Account & Settings hub managing driver profile, saved vehicles, payment
+/// methods, app-wide [ThemeMode], notification/language preferences, and sign-out.
+class SettingsScreen extends StatefulWidget {
+  /// Optional injected [AuthService] used when signing out of Firebase Auth.
+  final AuthService? authService;
+
+  /// Whether Firebase is initialized and available on this device.
+  final bool firebaseAvailable;
+
+  /// Callback invoked after the user confirms logging out.
+  final VoidCallback? onSignedOut;
+
+  /// Creates a [SettingsScreen].
+  const SettingsScreen({
+    super.key,
+    this.authService,
+    this.firebaseAvailable = true,
+    this.onSignedOut,
+  });
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  void _showSnackBar(String message) {
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _openEditProfileDialog(AppStateController appState) async {
+    final result = await showDialog<({String name, String phone, String plate})>(
+      context: context,
+      builder: (_) => _EditProfileDialog(
+        initialName: appState.fullName,
+        initialPhone: appState.phone,
+        initialPlate: appState.defaultPlateNumber,
+      ),
+    );
+
+    if (result != null && mounted) {
+      appState.updateProfile(
+        fullName: result.name,
+        phone: result.phone,
+        defaultPlateNumber: result.plate,
+      );
+      _showSnackBar('Profile updated.');
+    }
+  }
+
+  Future<void> _openVehicleDialog(
+    AppStateController appState, {
+    SavedVehicle? existing,
+  }) async {
+    final result = await showDialog<({String plate, String label, bool isDefault})>(
+      context: context,
+      builder: (_) => _VehicleEditorDialog(existing: existing),
+    );
+
+    if (result != null && mounted) {
+      if (existing == null) {
+        appState.addVehicle(
+          plateNumber: result.plate,
+          label: result.label,
+          setAsDefault: result.isDefault,
+        );
+        _showSnackBar('Vehicle added.');
+      } else {
+        appState.updateVehicle(
+          id: existing.id,
+          plateNumber: result.plate,
+          label: result.label,
+        );
+        _showSnackBar('Vehicle updated.');
+      }
+    }
+  }
+
+  Future<void> _openAddCardDialog(AppStateController appState) async {
+    final result = await showDialog<
+        ({String brand, String number, String expiry, bool setAsDefault})>(
+      context: context,
+      builder: (_) => const _AddPaymentCardDialog(),
+    );
+
+    if (result != null && mounted) {
+      appState.addMockCard(
+        brand: result.brand,
+        cardNumberOrLast4: result.number,
+        expiry: result.expiry,
+        setAsDefault: result.setAsDefault,
+      );
+      _showSnackBar('Payment card added.');
+    }
+  }
+
+  void _openHelpAboutDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('About Smart Parking'),
+        content: const SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Smart Parking Management System (v1.0.0)',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              SizedBox(height: 10),
+              Text(
+                '• Live LOT-01 Architectural CAD floorplan synced via Firebase Realtime Database.',
+              ),
+              SizedBox(height: 6),
+              Text(
+                '• 15-minute arrival grace period included on every active bay reservation.',
+              ),
+              SizedBox(height: 6),
+              Text(
+                '• Support hours: 24/7 Gate Control Desk (SEC-NW) & EV 22kW monitoring.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLogOut() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log Out'),
+        content: const Text(
+          'Are you sure you want to log out of your Smart Parking session?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('confirm_logout_button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.occupiedColor,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    if (widget.firebaseAvailable && Firebase.apps.isNotEmpty) {
+      try {
+        await (widget.authService ?? AuthService()).signOut();
+      } catch (_) {
+        // Continue invoking local sign-out callback cleanly.
+      }
+    }
+    widget.onSignedOut?.call();
+  }
+
+  String _initials(String name) {
+    final parts =
+        name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) {
+      return 'D';
+    }
+    if (parts.length == 1) {
+      return parts.first[0].toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = AppStateScope.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Account & Settings'),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              children: [
+                // 1. Profile Card
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 28,
+                              backgroundColor: colorScheme.primaryContainer,
+                              child: Text(
+                                _initials(appState.fullName),
+                                style: TextStyle(
+                                  color: colorScheme.onPrimaryContainer,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 18,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    appState.fullName,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    appState.email,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    appState.phone,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colorScheme.secondaryContainer,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'Default Plate: ${appState.defaultPlateNumber}',
+                                style: TextStyle(
+                                  color: colorScheme.onSecondaryContainer,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  fontFamily: 'monospace',
+                                ),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: const Key('edit_profile_button'),
+                              onPressed: () => _openEditProfileDialog(appState),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: const Text('Edit Profile'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 2. My Vehicles Card
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SectionHeader(
+                          title: 'My Vehicles',
+                          icon: Icons.directions_car_filled_outlined,
+                          action: TextButton.icon(
+                            key: const Key('add_vehicle_button'),
+                            onPressed: () => _openVehicleDialog(appState),
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Add Vehicle'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (appState.vehicles.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              'No saved vehicles yet. Add a license plate for faster booking.',
+                              style: textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          )
+                        else
+                          ...appState.vehicles.map(
+                            (vehicle) => _VehicleRow(
+                              vehicle: vehicle,
+                              onSetDefault: () =>
+                                  appState.setDefaultVehicle(vehicle.id),
+                              onEdit: () => _openVehicleDialog(
+                                appState,
+                                existing: vehicle,
+                              ),
+                              onDelete: () =>
+                                  appState.deleteVehicle(vehicle.id),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 3. Payment Methods Card
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _SectionHeader(
+                          title: 'Payment Methods',
+                          icon: Icons.account_balance_wallet_outlined,
+                          action: TextButton.icon(
+                            key: const Key('add_payment_card_button'),
+                            onPressed: () => _openAddCardDialog(appState),
+                            icon: const Icon(Icons.add_card_rounded, size: 18),
+                            label: const Text('Add Card'),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ...appState.paymentMethods.map(
+                          (method) => _PaymentMethodRow(
+                            method: method,
+                            canRemove: appState.paymentMethods.length > 1,
+                            onSetDefault: () =>
+                                appState.setDefaultPaymentMethod(method.id),
+                            onRemove: () =>
+                                appState.removePaymentMethod(method.id),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 4. Theme Mode Card (Light / Dark / System)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _SectionHeader(
+                          title: 'Theme Mode',
+                          icon: Icons.palette_outlined,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Switch appearance immediately across maps, bookings, and settings.',
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ThemeOptionButton(
+                                key: const Key('theme_mode_light'),
+                                label: 'Light',
+                                icon: Icons.light_mode_outlined,
+                                selected: appState.themeMode == ThemeMode.light,
+                                onTap: () =>
+                                    appState.setThemeMode(ThemeMode.light),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _ThemeOptionButton(
+                                key: const Key('theme_mode_dark'),
+                                label: 'Dark',
+                                icon: Icons.dark_mode_outlined,
+                                selected: appState.themeMode == ThemeMode.dark,
+                                onTap: () =>
+                                    appState.setThemeMode(ThemeMode.dark),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _ThemeOptionButton(
+                                key: const Key('theme_mode_system'),
+                                label: 'System',
+                                icon: Icons.brightness_auto_outlined,
+                                selected:
+                                    appState.themeMode == ThemeMode.system,
+                                onTap: () =>
+                                    appState.setThemeMode(ThemeMode.system),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 5. Preferences & Support Card
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                          child: _SectionHeader(
+                            title: 'Preferences',
+                            icon: Icons.tune_rounded,
+                          ),
+                        ),
+                        SwitchListTile(
+                          key: const Key('pref_booking_reminders'),
+                          value: appState.bookingRemindersEnabled,
+                          onChanged: appState.setBookingRemindersEnabled,
+                          title: const Text('Booking Reminders'),
+                          subtitle: const Text(
+                            'Notify before reservation start and end times',
+                          ),
+                        ),
+                        SwitchListTile(
+                          key: const Key('pref_grace_alerts'),
+                          value: appState.gracePeriodAlertsEnabled,
+                          onChanged: appState.setGracePeriodAlertsEnabled,
+                          title: const Text('15-Min Grace Period Alerts'),
+                          subtitle: const Text(
+                            'Warn when arrival grace window is almost over',
+                          ),
+                        ),
+                        SwitchListTile(
+                          key: const Key('pref_ev_updates'),
+                          value: appState.evChargingUpdatesEnabled,
+                          onChanged: appState.setEvChargingUpdatesEnabled,
+                          title: const Text('EV Charging Updates'),
+                          subtitle: const Text(
+                            'Status alerts for 22kW EV charging bays',
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.translate_rounded, size: 20),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Text(
+                                  'Language',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              ),
+                              Wrap(
+                                spacing: 8,
+                                children: [
+                                  ChoiceChip(
+                                    key: const Key('language_en'),
+                                    label: const Text('English'),
+                                    selected:
+                                        appState.selectedLanguage == 'English',
+                                    onSelected: (_) =>
+                                        appState.setSelectedLanguage('English'),
+                                  ),
+                                  ChoiceChip(
+                                    key: const Key('language_ar'),
+                                    label: const Text('العربية'),
+                                    selected:
+                                        appState.selectedLanguage == 'العربية',
+                                    onSelected: (_) =>
+                                        appState.setSelectedLanguage('العربية'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 12),
+                        ListTile(
+                          key: const Key('help_about_tile'),
+                          leading: const Icon(Icons.help_outline_rounded),
+                          title: const Text('Help & About'),
+                          subtitle: const Text(
+                            'Support info, LOT-01 guide, and app version',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: _openHelpAboutDialog,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // 6. Log Out Button
+                OutlinedButton.icon(
+                  key: const Key('logout_button'),
+                  onPressed: _confirmLogOut,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppTheme.occupiedColor,
+                    side: const BorderSide(color: AppTheme.occupiedColor),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  icon: const Icon(Icons.logout_rounded),
+                  label: const Text('Log Out'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Widget? action;
+
+  const _SectionHeader({
+    required this.title,
+    required this.icon,
+    this.action,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+        ),
+        ?action,
+      ],
+    );
+  }
+}
+
+class _VehicleRow extends StatelessWidget {
+  final SavedVehicle vehicle;
+  final VoidCallback onSetDefault;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  const _VehicleRow({
+    required this.vehicle,
+    required this.onSetDefault,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: vehicle.isDefault
+            ? colorScheme.primaryContainer.withAlpha(85)
+            : colorScheme.surfaceContainerHighest.withAlpha(75),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: vehicle.isDefault
+              ? colorScheme.primary
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: vehicle.isDefault ? null : onSetDefault,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          vehicle.plateNumber,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                      if (vehicle.isDefault) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Default',
+                            style: TextStyle(
+                              color: colorScheme.onPrimary,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    vehicle.label,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!vehicle.isDefault)
+            TextButton(
+              key: Key('set_default_vehicle_${vehicle.id}'),
+              onPressed: onSetDefault,
+              child: const Text('Use'),
+            ),
+          IconButton(
+            key: Key('edit_vehicle_${vehicle.id}'),
+            tooltip: 'Edit vehicle',
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 19),
+            visualDensity: VisualDensity.compact,
+          ),
+          IconButton(
+            key: Key('delete_vehicle_${vehicle.id}'),
+            tooltip: 'Delete vehicle',
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline_rounded, size: 19),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentMethodRow extends StatelessWidget {
+  final SavedPaymentMethod method;
+  final bool canRemove;
+  final VoidCallback onSetDefault;
+  final VoidCallback onRemove;
+
+  const _PaymentMethodRow({
+    required this.method,
+    required this.canRemove,
+    required this.onSetDefault,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final icon = method.kind == PaymentMethodKind.wallet
+        ? Icons.account_balance_wallet_rounded
+        : Icons.credit_card_rounded;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: method.isDefault
+            ? colorScheme.primaryContainer.withAlpha(85)
+            : colorScheme.surfaceContainerHighest.withAlpha(75),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: method.isDefault
+              ? colorScheme.primary
+              : colorScheme.outlineVariant,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: InkWell(
+              onTap: method.isDefault ? null : onSetDefault,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          method.displayName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      if (method.isDefault) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Default',
+                            style: TextStyle(
+                              color: colorScheme.onPrimary,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    method.kind == PaymentMethodKind.wallet
+                        ? method.expiry
+                        : 'Expires ${method.expiry}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (!method.isDefault)
+            TextButton(
+              key: Key('set_default_payment_${method.id}'),
+              onPressed: onSetDefault,
+              child: const Text('Default'),
+            ),
+          if (canRemove)
+            IconButton(
+              key: Key('remove_payment_${method.id}'),
+              tooltip: 'Remove payment method',
+              onPressed: onRemove,
+              icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              visualDensity: VisualDensity.compact,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ThemeOptionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _ThemeOptionButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? colorScheme.primaryContainer
+              : colorScheme.surfaceContainerHighest.withAlpha(80),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? colorScheme.primary : colorScheme.outlineVariant,
+            width: selected ? 1.6 : 1.0,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 20,
+              color: selected
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final String initialName;
+  final String initialPhone;
+  final String initialPlate;
+
+  const _EditProfileDialog({
+    required this.initialName,
+    required this.initialPhone,
+    required this.initialPlate,
+  });
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nameController;
+  late final TextEditingController _phoneController;
+  late final TextEditingController _plateController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+    _phoneController = TextEditingController(text: widget.initialPhone);
+    _plateController = TextEditingController(text: widget.initialPlate);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    _plateController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit Profile'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const Key('edit_profile_name_field'),
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Full Name',
+                  prefixIcon: Icon(Icons.person_outline_rounded),
+                ),
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'Please enter your name.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('edit_profile_phone_field'),
+                controller: _phoneController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Phone Number',
+                  prefixIcon: Icon(Icons.phone_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('edit_profile_plate_field'),
+                controller: _plateController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Default Vehicle Plate',
+                  prefixIcon: Icon(Icons.directions_car_outlined),
+                ),
+                validator: (value) {
+                  final trimmed = (value ?? '').trim();
+                  if (trimmed.isNotEmpty && trimmed.length < 3) {
+                    return 'Plate must be at least 3 characters.';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('save_profile_button'),
+          onPressed: () {
+            if (_formKey.currentState?.validate() == true) {
+              Navigator.of(context).pop((
+                name: _nameController.text,
+                phone: _phoneController.text,
+                plate: _plateController.text,
+              ));
+            }
+          },
+          child: const Text('Save Changes'),
+        ),
+      ],
+    );
+  }
+}
+
+class _VehicleEditorDialog extends StatefulWidget {
+  final SavedVehicle? existing;
+
+  const _VehicleEditorDialog({this.existing});
+
+  @override
+  State<_VehicleEditorDialog> createState() => _VehicleEditorDialogState();
+}
+
+class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _plateController;
+  late final TextEditingController _labelController;
+  late bool _setAsDefault;
+
+  @override
+  void initState() {
+    super.initState();
+    _plateController =
+        TextEditingController(text: widget.existing?.plateNumber ?? '');
+    _labelController = TextEditingController(text: widget.existing?.label ?? '');
+    _setAsDefault = widget.existing?.isDefault ?? false;
+  }
+
+  @override
+  void dispose() {
+    _plateController.dispose();
+    _labelController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isCreate = widget.existing == null;
+    return AlertDialog(
+      title: Text(isCreate ? 'Add Vehicle' : 'Edit Vehicle'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                key: const Key('vehicle_dialog_plate_field'),
+                controller: _plateController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'License Plate',
+                  hintText: 'e.g. 06 ANK 550',
+                  prefixIcon: Icon(Icons.pin_outlined),
+                ),
+                validator: (value) {
+                  final trimmed = (value ?? '').trim();
+                  if (trimmed.length < 3) {
+                    return 'Enter at least 3 characters.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('vehicle_dialog_label_field'),
+                controller: _labelController,
+                decoration: const InputDecoration(
+                  labelText: 'Vehicle Label',
+                  hintText: 'e.g. Family SUV',
+                  prefixIcon: Icon(Icons.directions_car_outlined),
+                ),
+              ),
+              if (isCreate) ...[
+                const SizedBox(height: 8),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _setAsDefault,
+                  title: const Text('Set as default vehicle'),
+                  onChanged: (value) =>
+                      setState(() => _setAsDefault = value ?? false),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirm_save_vehicle_button'),
+          onPressed: () {
+            if (_formKey.currentState?.validate() == true) {
+              Navigator.of(context).pop((
+                plate: _plateController.text,
+                label: _labelController.text,
+                isDefault: _setAsDefault,
+              ));
+            }
+          },
+          child: const Text('Save Vehicle'),
+        ),
+      ],
+    );
+  }
+}
+
+class _AddPaymentCardDialog extends StatefulWidget {
+  const _AddPaymentCardDialog();
+
+  @override
+  State<_AddPaymentCardDialog> createState() => _AddPaymentCardDialogState();
+}
+
+class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _numberController = TextEditingController();
+  final TextEditingController _expiryController =
+      TextEditingController(text: '10/29');
+  String _selectedBrand = 'Visa';
+  bool _setAsDefault = true;
+
+  @override
+  void dispose() {
+    _numberController.dispose();
+    _expiryController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Add Payment Card'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: _selectedBrand,
+                decoration: const InputDecoration(
+                  labelText: 'Card Network',
+                  prefixIcon: Icon(Icons.credit_card_rounded),
+                ),
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem(value: 'Visa', child: Text('Visa')),
+                  DropdownMenuItem(
+                    value: 'Mastercard',
+                    child: Text('Mastercard'),
+                  ),
+                  DropdownMenuItem(value: 'Troy', child: Text('Troy')),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedBrand = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('card_number_input'),
+                controller: _numberController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Card Number or Last 4 Digits',
+                  hintText: 'e.g. 5512',
+                  prefixIcon: Icon(Icons.numbers_rounded),
+                ),
+                validator: (value) {
+                  final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
+                  if (digits.length < 4) {
+                    return 'Enter at least 4 digits.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('card_expiry_input'),
+                controller: _expiryController,
+                decoration: const InputDecoration(
+                  labelText: 'Expiry (MM/YY)',
+                  prefixIcon: Icon(Icons.date_range_rounded),
+                ),
+              ),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _setAsDefault,
+                title: const Text('Use as default payment method'),
+                onChanged: (value) =>
+                    setState(() => _setAsDefault = value ?? true),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('confirm_add_card_button'),
+          onPressed: () {
+            if (_formKey.currentState?.validate() == true) {
+              Navigator.of(context).pop((
+                brand: _selectedBrand,
+                number: _numberController.text,
+                expiry: _expiryController.text,
+                setAsDefault: _setAsDefault,
+              ));
+            }
+          },
+          child: const Text('Save Card'),
+        ),
+      ],
+    );
+  }
+}
