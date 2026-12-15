@@ -1,121 +1,226 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../models/parking_slot_model.dart';
 
-/// Centralized Material 3 theme and semantic color tokens for the Smart Parking app.
+/// Human-crafted Material 3 theme, layered tonal surfaces, and `IBM Plex Sans Arabic`
+/// typography for **Parq**.
 class AppTheme {
   AppTheme._();
 
-  /// Primary brand seed color.
-  static const Color seedColor = Color(0xFF00796B);
+  // ---------------------------------------------------------------------------
+  // Dark Mode Palette
+  // ---------------------------------------------------------------------------
 
-  /// Semantic foreground color for available parking slots (Green).
-  static const Color availableColor = Color(0xFF2E7D32);
+  /// Matte obsidian dark background (`#090D16`).
+  static const Color darkBackground = Color(0xFF090D16);
 
-  /// Semantic background tint for available parking slots.
-  static const Color availableBackground = Color(0xFFE8F5E9);
+  /// Primary dark surface (`#111827`).
+  static const Color darkSurface = Color(0xFF111827);
 
-  /// Semantic border color for available parking slots.
-  static const Color availableBorder = Color(0xFF66BB6A);
+  /// Elevated dark tonal card (`#1E293B`).
+  static const Color darkElevatedCard = Color(0xFF1E293B);
 
-  /// Semantic foreground color for occupied parking slots (Red).
-  static const Color occupiedColor = Color(0xFFC62828);
+  /// Primary dark accent blue (`#3B82F6`).
+  static const Color darkPrimaryAccent = Color(0xFF3B82F6);
 
-  /// Semantic background tint for occupied parking slots.
-  static const Color occupiedBackground = Color(0xFFFFEBEE);
+  /// Primary high-contrast dark text (`#F8FAFC`).
+  static const Color darkTextPrimary = Color(0xFFF8FAFC);
 
-  /// Semantic border color for occupied parking slots.
-  static const Color occupiedBorder = Color(0xFFEF5350);
+  /// Secondary muted dark text (`#94A3B8`).
+  static const Color darkTextSecondary = Color(0xFF94A3B8);
 
-  /// Semantic foreground color for reserved parking slots (Yellow / Amber).
-  static const Color reservedColor = Color(0xFF9E6B00);
+  // ---------------------------------------------------------------------------
+  // Light Mode Palette
+  // ---------------------------------------------------------------------------
 
-  /// Semantic badge accent color for reserved parking slots (Yellow).
-  static const Color reservedBadgeColor = Color(0xFFF9A825);
+  /// Crisp slate-white light background (`#F8FAFC`).
+  static const Color lightBackground = Color(0xFFF8FAFC);
 
-  /// Semantic background tint for reserved parking slots.
-  static const Color reservedBackground = Color(0xFFFFF8E1);
+  /// Pure white primary light surface (`#FFFFFF`).
+  static const Color lightSurface = Color(0xFFFFFFFF);
 
-  /// Semantic border color for reserved parking slots.
-  static const Color reservedBorder = Color(0xFFFFCA28);
+  /// Elevated light tonal surface (`#F1F5F9`).
+  static const Color lightElevatedCard = Color(0xFFF1F5F9);
 
-  /// Light Material 3 theme configuration.
+  /// Primary light accent blue (`#2563EB`).
+  static const Color lightPrimaryAccent = Color(0xFF2563EB);
+
+  /// Primary deep-slate light text (`#0F172A`).
+  static const Color lightTextPrimary = Color(0xFF0F172A);
+
+  /// Secondary muted slate light text (`#64748B`).
+  static const Color lightTextSecondary = Color(0xFF64748B);
+
+  /// Brand seed color aligned with Parq cobalt accent.
+  static const Color seedColor = lightPrimaryAccent;
+
+  // ---------------------------------------------------------------------------
+  // Semantic Status Tokens
+  // ---------------------------------------------------------------------------
+
+  /// Emerald green vacant indicator (`#10B981`).
+  static const Color availableColor = Color(0xFF10B981);
+
+  /// Soft translucent vacant tint.
+  static const Color availableBackground = Color(0x1F10B981);
+
+  /// Subtle vacant ring accent.
+  static const Color availableBorder = Color(0x6610B981);
+
+  /// Coral red occupied indicator (`#EF4444`).
+  static const Color occupiedColor = Color(0xFFEF4444);
+
+  /// Soft translucent occupied tint.
+  static const Color occupiedBackground = Color(0x1FEF4444);
+
+  /// Subtle occupied ring accent.
+  static const Color occupiedBorder = Color(0x66EF4444);
+
+  /// Amber yellow reserved indicator (`#F59E0B`).
+  static const Color reservedColor = Color(0xFFF59E0B);
+
+  /// Semantic badge accent for reserved slots (`#F59E0B`).
+  static const Color reservedBadgeColor = Color(0xFFF59E0B);
+
+  /// Soft translucent reserved tint.
+  static const Color reservedBackground = Color(0x1FF59E0B);
+
+  /// Subtle reserved ring accent.
+  static const Color reservedBorder = Color(0x66F59E0B);
+
+  /// Tabular numeric OpenType feature (`tnum`) for bay numbers, prices, and timers.
+  static const List<FontFeature> tabularFigures = <FontFeature>[
+    FontFeature.tabularFigures(),
+  ];
+
+  /// Light Material 3 theme configuration for **Parq**.
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
 
-  /// Dark Material 3 theme configuration.
+  /// Dark Material 3 theme configuration for **Parq**.
   static ThemeData get darkTheme => _buildTheme(Brightness.dark);
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
+    final primaryAccent = isDark ? darkPrimaryAccent : lightPrimaryAccent;
+    final scaffoldBg = isDark ? darkBackground : lightBackground;
+    final primarySurface = isDark ? darkSurface : lightSurface;
+    final elevatedSurface = isDark ? darkElevatedCard : lightElevatedCard;
+    final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
+    final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
+
+    final baseScheme = ColorScheme.fromSeed(
+      seedColor: primaryAccent,
       brightness: brightness,
     );
-    final scaffoldBackground =
-        isDark ? const Color(0xFF0B111E) : const Color(0xFFF6F9F8);
-    final surfaceColor =
-        isDark ? const Color(0xFF111827) : colorScheme.surface;
-    final borderColor =
-        isDark ? const Color(0xFF1E293B) : colorScheme.outlineVariant.withAlpha(140);
+    final colorScheme = baseScheme.copyWith(
+      primary: primaryAccent,
+      onPrimary: Colors.white,
+      primaryContainer:
+          isDark ? primaryAccent.withAlpha(42) : const Color(0xFFDBEAFE),
+      onPrimaryContainer:
+          isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E3A8A),
+      secondary: availableColor,
+      secondaryContainer:
+          isDark ? availableColor.withAlpha(36) : const Color(0xFFD1FAE5),
+      onSecondaryContainer:
+          isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46),
+      error: occupiedColor,
+      surface: primarySurface,
+      onSurface: textPrimary,
+      onSurfaceVariant: textSecondary,
+      surfaceContainerHighest: elevatedSurface,
+      outlineVariant:
+          isDark ? Colors.white.withAlpha(18) : const Color(0xFFE2E8F0),
+    );
 
-    return ThemeData(
+    final baseTheme = ThemeData(
       useMaterial3: true,
       brightness: brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: scaffoldBackground,
+    );
+
+    final textTheme = GoogleFonts.ibmPlexSansArabicTextTheme(
+      baseTheme.textTheme,
+    ).apply(
+      bodyColor: textPrimary,
+      displayColor: textPrimary,
+    );
+
+    return baseTheme.copyWith(
+      scaffoldBackgroundColor: scaffoldBg,
+      textTheme: textTheme,
       appBarTheme: AppBarTheme(
         centerTitle: false,
         elevation: 0,
-        scrolledUnderElevation: 1,
-        backgroundColor: surfaceColor,
-        foregroundColor: colorScheme.onSurface,
-        titleTextStyle: TextStyle(
-          color: colorScheme.onSurface,
-          fontSize: 19,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        backgroundColor: scaffoldBg,
+        foregroundColor: textPrimary,
+        titleTextStyle: GoogleFonts.ibmPlexSansArabic(
+          color: textPrimary,
+          fontSize: 20,
           fontWeight: FontWeight.w700,
+          letterSpacing: -0.2,
         ),
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        color: surfaceColor,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        color: isDark ? darkSurface : lightSurface,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide.none,
         ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: isDark ? Colors.white.withAlpha(16) : const Color(0xFFF1F5F9),
+        thickness: 1,
+        space: 20,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? const Color(0xFF0C1118) : colorScheme.surface,
+        fillColor: elevatedSurface,
+        hintStyle: TextStyle(color: textSecondary),
+        labelStyle: TextStyle(color: textSecondary),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: 18,
+          vertical: 15,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: borderColor),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colorScheme.primary, width: 1.8),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(color: primaryAccent, width: 1.8),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colorScheme.error),
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: occupiedColor, width: 1.4),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: occupiedColor, width: 1.8),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          elevation: 0,
+          backgroundColor: primaryAccent,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
           ),
-          textStyle: const TextStyle(
+          textStyle: GoogleFonts.ibmPlexSansArabic(
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
@@ -123,43 +228,79 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+          minimumSize: const Size(0, 50),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          side: BorderSide(
+            color: isDark ? Colors.white.withAlpha(26) : const Color(0xFFCBD5E1),
           ),
-          textStyle: const TextStyle(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          textStyle: GoogleFonts.ibmPlexSansArabic(
             fontSize: 15,
             fontWeight: FontWeight.w600,
           ),
         ),
       ),
       chipTheme: ChipThemeData(
+        backgroundColor: elevatedSurface,
+        selectedColor: colorScheme.primaryContainer,
+        side: BorderSide.none,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        labelStyle: GoogleFonts.ibmPlexSansArabic(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: textPrimary,
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: isDark ? darkSurface : lightSurface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: isDark ? darkSurface : lightSurface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surfaceColor,
+        height: 70,
+        elevation: 0,
+        backgroundColor: primarySurface,
         indicatorColor: colorScheme.primaryContainer,
         surfaceTintColor: Colors.transparent,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
-          (states) => TextStyle(
+          (states) => GoogleFonts.ibmPlexSansArabic(
             fontSize: 12,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
+                ? primaryAccent
+                : textSecondary,
           ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        elevation: 0,
+        backgroundColor: isDark ? darkElevatedCard : lightTextPrimary,
+        contentTextStyle: GoogleFonts.ibmPlexSansArabic(
+          color: Colors.white,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/state_views.dart';
+import '../splash_screen.dart';
 
 /// Material 3 registration screen creating a Firebase Auth user and Firestore profile.
 class RegisterScreen extends StatefulWidget {
@@ -138,8 +139,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const Center(
+                    child: ParqEmblem(
+                      size: 68,
+                      borderRadius: 20,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   Text(
-                    'Join Smart Parking',
+                    'Join Parq',
+                    textAlign: TextAlign.center,
                     style: textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
@@ -147,6 +156,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'Register your driver profile and vehicle license plate for quick gate access.',
+                    textAlign: TextAlign.center,
                     style: textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
                     ),

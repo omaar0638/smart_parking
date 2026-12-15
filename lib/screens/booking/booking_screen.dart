@@ -1027,6 +1027,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                     fontSize: 22,
                                     fontWeight: FontWeight.w800,
                                     fontFamily: 'monospace',
+                                    fontFeatures: AppTheme.tabularFigures,
                                   ),
                                 ),
                               ],

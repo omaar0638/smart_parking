@@ -101,8 +101,22 @@ class SavedPaymentMethod {
     this.isDefault = false,
   });
 
-  /// Display label combining [brand] and [maskedLabel].
-  String get displayName => '$brand $maskedLabel';
+  /// Display label combining [brand] and [maskedLabel] without duplicating "Wallet".
+  String get displayName {
+    if (kind == PaymentMethodKind.wallet) {
+      final cleaned = maskedLabel
+          .replaceFirst(
+            RegExp(r'^Wallet\s*(?:•|-|:)?\s*', caseSensitive: false),
+            '',
+          )
+          .trim();
+      if (cleaned.isEmpty) {
+        return brand;
+      }
+      return '$brand • $cleaned';
+    }
+    return '$brand $maskedLabel';
+  }
 
   /// Returns a copy of this [SavedPaymentMethod] with updated fields.
   SavedPaymentMethod copyWith({
@@ -271,7 +285,7 @@ class AppStateController extends ChangeNotifier {
       id: 'pm_wallet',
       kind: PaymentMethodKind.wallet,
       brand: 'SmartPark Wallet',
-      maskedLabel: 'Wallet • \$48.50',
+      maskedLabel: 'Balance \$48.50',
       expiry: 'Instant Pay',
       isDefault: false,
     ),
@@ -748,6 +762,19 @@ class AppStateController extends ChangeNotifier {
   bool get gracePeriodAlertsEnabled => _gracePeriodAlertsEnabled;
   bool get evChargingUpdatesEnabled => _evChargingUpdatesEnabled;
   String get selectedLanguage => _selectedLanguage;
+
+  /// Active ISO language code (`ar` when Arabic is selected, `en` otherwise).
+  String get languageCode => _selectedLanguage == 'العربية' ? 'ar' : 'en';
+
+  /// Whether Arabic (`ar`) is currently active.
+  bool get isArabic => languageCode == 'ar';
+
+  /// Active [Locale] bound to [MaterialApp.locale].
+  Locale get locale => Locale(languageCode);
+
+  /// Active [TextDirection] (`rtl` for Arabic, `ltr` for English).
+  TextDirection get textDirection =>
+      isArabic ? TextDirection.rtl : TextDirection.ltr;
 
   void setBookingRemindersEnabled(bool value) {
     _bookingRemindersEnabled = value;

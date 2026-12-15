@@ -2,11 +2,13 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'core/app_localizations.dart';
 import 'core/app_state_controller.dart';
 import 'firebase_options.dart';
 import 'models/user_model.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/main_shell_screen.dart';
+import 'screens/splash_screen.dart';
 import 'services/auth_service.dart';
 import 'widgets/app_theme.dart';
 
@@ -95,15 +97,27 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
       child: ListenableBuilder(
         listenable: _appStateController,
         builder: (context, _) {
+          final l10n = AppLocalizations(_appStateController.languageCode);
           return MaterialApp(
-            title: 'Smart Parking Management System',
+            title: l10n.t('appTitle'),
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: _appStateController.themeMode,
-            home: AuthRoutingGate(
-              firebaseAvailable: hasActiveFirebaseApp,
-              enableNativeMapView: widget.enableNativeMapView,
+            locale: _appStateController.locale,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            builder: (context, child) {
+              return Directionality(
+                textDirection: _appStateController.textDirection,
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
+            home: SplashScreen(
+              nextScreen: AuthRoutingGate(
+                firebaseAvailable: hasActiveFirebaseApp,
+                enableNativeMapView: widget.enableNativeMapView,
+              ),
             ),
           );
         },

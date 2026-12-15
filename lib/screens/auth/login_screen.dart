@@ -1,9 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/state_views.dart';
+import '../splash_screen.dart';
 import 'register_screen.dart';
 
 /// Material 3 authentication screen for signing in existing Smart Parking users.
@@ -136,21 +138,30 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
-                    child: Container(
-                      width: 72,
-                      height: 72,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(22),
-                      ),
-                      child: Icon(
-                        Icons.local_parking_rounded,
-                        size: 40,
-                        color: colorScheme.onPrimaryContainer,
-                      ),
+                    child: Column(
+                      children: [
+                        const ParqEmblem(
+                          size: 80,
+                          borderRadius: 20,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Parq',
+                          style: textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
+                        ),
+                        Text(
+                          AppLocalizations.of(context).t('appTagline'),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   Text(
                     'Welcome Back',
                     style: textTheme.headlineMedium?.copyWith(

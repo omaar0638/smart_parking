@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_slot_model.dart';
@@ -277,7 +278,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 const SizedBox(height: 14),
                 FilledButton(
                   onPressed: () => Navigator.of(sheetContext).pop(),
-                  child: const Text('Close'),
+                  child: Text(AppLocalizations.of(sheetContext).t('close')),
                 ),
               ],
             ),
@@ -290,6 +291,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
+    final l10n = AppLocalizations.of(context);
     final active = appState.activeBookings;
     final past = appState.pastBookings;
     final colorScheme = Theme.of(context).colorScheme;
@@ -301,10 +303,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Bookings'),
+        title: Text(l10n.t('bookingsTitle')),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsetsDirectional.only(end: 12),
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -316,7 +318,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  '${active.length} Active',
+                  l10n.activeCountBadge(active.length),
                   style: TextStyle(
                     color: colorScheme.onPrimaryContainer,
                     fontSize: 12,
@@ -342,21 +344,21 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   children: [
                     ChoiceChip(
                       key: const Key('bookings_filter_all'),
-                      label: Text('All (${active.length + past.length})'),
+                      label: Text(l10n.allCountChip(active.length + past.length)),
                       selected: _filter == BookingsFilter.all,
                       onSelected: (_) =>
                           setState(() => _filter = BookingsFilter.all),
                     ),
                     ChoiceChip(
                       key: const Key('bookings_filter_active'),
-                      label: Text('Active (${active.length})'),
+                      label: Text(l10n.activeCountChip(active.length)),
                       selected: _filter == BookingsFilter.active,
                       onSelected: (_) =>
                           setState(() => _filter = BookingsFilter.active),
                     ),
                     ChoiceChip(
                       key: const Key('bookings_filter_past'),
-                      label: Text('Past (${past.length})'),
+                      label: Text(l10n.pastCountChip(past.length)),
                       selected: _filter == BookingsFilter.past,
                       onSelected: (_) =>
                           setState(() => _filter = BookingsFilter.past),
@@ -367,7 +369,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
                 if (showActive) ...[
                   Text(
-                    'Active Reservations',
+                    l10n.t('activeReservations'),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
@@ -376,11 +378,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   if (active.isEmpty)
                     _EmptyBookingsCard(
                       icon: Icons.local_parking_rounded,
-                      title: 'No active reservations',
-                      subtitle:
-                          'Select a vacant bay on the live LOT-01 CAD floorplan to reserve your spot.',
+                      title: l10n.t('noActive'),
+                      subtitle: l10n.t('noActiveSubtitle'),
                       actionLabel: widget.onBrowseParking != null
-                          ? 'Find Parking Slot'
+                          ? l10n.t('findParkingSlot')
                           : null,
                       onAction: widget.onBrowseParking,
                     )
@@ -408,18 +409,17 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
                 if (showPast) ...[
                   Text(
-                    'Past Reservations',
+                    l10n.t('pastReservations'),
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
                   ),
                   const SizedBox(height: 10),
                   if (past.isEmpty)
-                    const _EmptyBookingsCard(
+                    _EmptyBookingsCard(
                       icon: Icons.history_rounded,
-                      title: 'No past reservations yet',
-                      subtitle:
-                          'Completed or cancelled parking sessions will appear here.',
+                      title: l10n.t('noPast'),
+                      subtitle: l10n.t('noPastSubtitle'),
                     )
                   else
                     ...past.map(
@@ -553,6 +553,7 @@ class _BookingCard extends StatelessWidget {
                       style: TextStyle(
                         color: statusColor,
                         fontFamily: 'monospace',
+                        fontFeatures: AppTheme.tabularFigures,
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                       ),
@@ -610,6 +611,7 @@ class _BookingCard extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                             fontFamily: 'monospace',
+                            fontFeatures: AppTheme.tabularFigures,
                           ),
                     ),
                   ],
@@ -638,29 +640,39 @@ class _BookingCard extends StatelessWidget {
             ),
             if (isActive) ...[
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: isCancelling ? null : onShowGatePass,
-                      icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                      label: const Text('Gate Pass'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: Key('cancel_booking_${booking.bookingId}'),
-                      onPressed: isCancelling ? null : onCancel,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.occupiedColor,
-                        side: const BorderSide(color: AppTheme.occupiedColor),
+              Builder(
+                builder: (context) {
+                  final l10n = AppLocalizations.of(context);
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: isCancelling ? null : onShowGatePass,
+                          icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                          label: Text(l10n.t('gatePass')),
+                        ),
                       ),
-                      icon: const Icon(Icons.cancel_outlined, size: 18),
-                      label: Text(isCancelling ? 'Cancelling...' : 'Cancel'),
-                    ),
-                  ),
-                ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: Key('cancel_booking_${booking.bookingId}'),
+                          onPressed: isCancelling ? null : onCancel,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.occupiedColor,
+                            side:
+                                const BorderSide(color: AppTheme.occupiedColor),
+                          ),
+                          icon: const Icon(Icons.cancel_outlined, size: 18),
+                          label: Text(
+                            isCancelling
+                                ? l10n.t('cancelling')
+                                : l10n.t('cancel'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ],
           ],

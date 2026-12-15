@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/parking_slot_model.dart';
 
-/// Dark Architectural CAD palette matching `iot_simulator/index.html` ("LOT-01").
+/// Dark Architectural CAD palette for **Parq** ("LOT-01").
 class CadColors {
   CadColors._();
 
-  static const Color scaffoldBg = Color(0xFF0B111E);
+  static const Color scaffoldBg = Color(0xFF090D16);
   static const Color panelBg = Color(0xFF111827);
-  static const Color panelInset = Color(0xFF0C1118);
-  static const Color asphalt = Color(0xFF181F2A);
-  static const Color zoneSurface = Color(0xFF141A24);
-  static const Color bayBg = Color(0xFF101722);
+  static const Color panelInset = Color(0xFF0B101B);
+  static const Color asphalt = Color(0xFF131A26);
+  static const Color zoneSurface = Color(0xFF101622);
+  static const Color bayBg = Color(0xFF0E1521);
   static const Color borderSubtle = Color(0xFF1E293B);
-  static const Color borderBright = Color(0xFF36465E);
+  static const Color borderBright = Color(0xFF334155);
 
   static const Color vacant = Color(0xFF10B981);
   static const Color occupied = Color(0xFFEF4444);
@@ -25,7 +26,7 @@ class CadColors {
   static const Color laneYellow = Color(0xFFEAB308);
 
   static const Color textStrong = Color(0xFFF8FAFC);
-  static const Color textMuted = Color(0xFF8A9AB0);
+  static const Color textMuted = Color(0xFF94A3B8);
 }
 
 /// Physical facing direction of an architectural parking stall relative to its driving lane.
@@ -384,6 +385,7 @@ class CadBayTile extends StatelessWidget {
           slot.slotId,
           style: const TextStyle(
             fontFamily: 'monospace',
+            fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
             fontSize: 10.5,
             fontWeight: FontWeight.w800,
             letterSpacing: 0.4,
@@ -434,23 +436,51 @@ class CadBayTile extends StatelessWidget {
       ),
     );
 
-    final Widget bayBody = Container(
+    final Widget bayBody = AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: isSelected
-            ? CadColors.accentBlue.withAlpha(46)
-            : CadColors.bayBg.withAlpha(220),
+            ? CadColors.accentBlue.withAlpha(48)
+            : CadColors.bayBg.withAlpha(228),
         border: _resolveBayBorder(),
         boxShadow: isSelected
             ? [
                 BoxShadow(
-                  color: CadColors.cyan.withAlpha(90),
-                  blurRadius: 10,
+                  color: CadColors.accentBlue.withAlpha(110),
+                  blurRadius: 12,
+                  spreadRadius: 1,
                 ),
               ]
             : null,
       ),
       child: Stack(
         children: [
+          if (isSelected)
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.all(2),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: CadColors.cyan.withAlpha(185),
+                      width: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          if (hasCar)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _OccupiedHatchPainter(
+                  color: isReserved
+                      ? CadColors.reserved.withAlpha(32)
+                      : CadColors.occupied.withAlpha(26),
+                ),
+              ),
+            ),
           if (isReserved)
             Positioned.fill(
               child: Padding(
@@ -508,13 +538,23 @@ class CadBayTile extends StatelessWidget {
       ),
     );
 
-    Widget interactive = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: isVacant ? onTap : null,
-        splashColor: CadColors.cyan.withAlpha(50),
-        highlightColor: CadColors.cyan.withAlpha(26),
-        child: bayBody,
+    Widget interactive = AnimatedScale(
+      scale: isSelected ? 1.032 : 1.0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: isVacant
+              ? () {
+                  HapticFeedback.selectionClick();
+                  onTap?.call();
+                }
+              : null,
+          splashColor: CadColors.accentBlue.withAlpha(52),
+          highlightColor: CadColors.accentBlue.withAlpha(26),
+          child: bayBody,
+        ),
       ),
     );
 
@@ -530,12 +570,12 @@ class CadBayTile extends StatelessWidget {
 
   Border _resolveBayBorder() {
     if (isSelected) {
-      return Border.all(color: CadColors.cyan, width: 2.2);
+      return Border.all(color: CadColors.accentBlue, width: 2.2);
     }
 
     final sideWall = BorderSide(
-      color: CadColors.textStrong.withAlpha(140),
-      width: 1.3,
+      color: CadColors.textStrong.withAlpha(125),
+      width: 1.2,
     );
     final backWall = BorderSide(
       color: orientation == BayOrientation.east
@@ -1009,6 +1049,35 @@ class _HatchPatternPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HatchPatternPainter oldDelegate) => false;
+}
+
+class _OccupiedHatchPainter extends CustomPainter {
+  final Color color;
+
+  const _OccupiedHatchPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.2;
+
+    const step = 9.0;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    for (double d = -size.height; d < size.width + size.height; d += step) {
+      canvas.drawLine(
+        Offset(d, size.height),
+        Offset(d + size.height, 0),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _OccupiedHatchPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _HorizontalDrivingLane extends StatelessWidget {

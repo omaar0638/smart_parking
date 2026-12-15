@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 
 import '../models/parking_lot_model.dart';
 import 'parking_seed_data.dart';
@@ -41,7 +41,11 @@ class NominatimPlace {
   });
 
   /// Parses a [NominatimPlace] from a Nominatim JSON object, or returns `null` if invalid.
-  static NominatimPlace? tryFromJson(Map<String, dynamic> json) {
+  static NominatimPlace? tryFromJson(
+    Map<String, dynamic> json, {
+    double? referenceLat,
+    double? referenceLng,
+  }) {
     final lat = double.tryParse(json['lat']?.toString() ?? '');
     final lng = double.tryParse(json['lon']?.toString() ?? '');
     if (lat == null || lng == null) {
@@ -81,8 +85,8 @@ class NominatimPlace {
         '${lat.toStringAsFixed(4)}_${lng.toStringAsFixed(4)}';
 
     final distanceFromCenter = ParkingSeedData.distanceInKm(
-      fromLat: NominatimSearchHelper.ankaraCenterLat,
-      fromLng: NominatimSearchHelper.ankaraCenterLng,
+      fromLat: referenceLat ?? NominatimSearchHelper.ankaraCenterLat,
+      fromLng: referenceLng ?? NominatimSearchHelper.ankaraCenterLng,
       toLat: lat,
       toLng: lng,
     );
@@ -168,21 +172,21 @@ class DrivingRouteResult {
   });
 }
 
-/// Provides Ankara-bounded OpenStreetMap Nominatim place search and real nearby
-/// parking lot discovery via the OpenStreetMap Overpass API.
+/// Provides global OpenStreetMap Nominatim place search (with soft proximity
+/// bias) and real nearby parking discovery via OpenStreetMap Overpass & OSRM.
 class NominatimSearchHelper {
-  /// Ankara city-center latitude (`39.9334`).
-  static const double ankaraCenterLat = 39.9334;
+  /// Default fallback Ankara latitude (`39.9412`).
+  static const double ankaraCenterLat = 39.9412;
 
-  /// Ankara city-center longitude (`32.8597`).
-  static const double ankaraCenterLng = 32.8597;
+  /// Default fallback Ankara longitude (`32.8543`).
+  static const double ankaraCenterLng = 32.8543;
 
-  /// Bounding box covering the Greater Ankara metropolitan area (`left,top,right,bottom`).
-  static const String ankaraViewbox = '32.55,40.12,33.15,39.75';
+  /// Default soft viewbox around Ankara (`left,top,right,bottom`).
+  static const String ankaraViewbox = '32.5043,40.2412,33.2043,39.6412';
 
-  /// Descriptive User-Agent string identifying this application per OSM usage policy.
+  /// Descriptive User-Agent string identifying **Parq** per OSM usage policy.
   static const String userAgent =
-      'SmartParkingManagementSystem/1.0 (https://github.com/omaar0638/smart_parking)';
+      'ParqSmartParking/1.0 (https://github.com/omaar0638/smart_parking)';
 
   final http.Client? _injectedClient;
 
@@ -190,30 +194,36 @@ class NominatimSearchHelper {
   const NominatimSearchHelper({http.Client? client})
       : _injectedClient = client;
 
-  /// Searches OpenStreetMap Nominatim strictly bounded to Ankara (`viewbox` + `bounded=1`),
-  /// appending `, Ankara` if needed and sorting results by distance from Ankara center.
-  Future<NominatimSearchResult> searchPlaces(String query) async {
+  /// Searches OpenStreetMap Nominatim globally in Arabic/English (`bounded=0`)
+  /// with soft proximity bias around `([biasLat], [biasLng])` or Ankara fallback.
+  Future<NominatimSearchResult> searchPlaces(
+    String query, {
+    double? biasLat,
+    double? biasLng,
+    String languageCode = 'en',
+  }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) {
       return const NominatimSearchResult(places: <NominatimPlace>[]);
     }
 
-    final normalized = normalizeTurkishText(trimmed);
-    final effectiveQuery =
-        normalized.contains('ankara') ? trimmed : '$trimmed, Ankara';
+    final refLat = biasLat ?? ankaraCenterLat;
+    final refLng = biasLng ?? ankaraCenterLng;
+    final viewbox =
+        '${(refLng - 0.35).toStringAsFixed(4)},${(refLat + 0.30).toStringAsFixed(4)},'
+        '${(refLng + 0.35).toStringAsFixed(4)},${(refLat - 0.30).toStringAsFixed(4)}';
 
     final uri = Uri.https(
       'nominatim.openstreetmap.org',
       '/search',
       <String, String>{
         'format': 'json',
-        'q': effectiveQuery,
-        'viewbox': ankaraViewbox,
-        'bounded': '1',
-        'countrycodes': 'tr',
+        'q': trimmed,
+        'viewbox': viewbox,
+        'bounded': '0',
         'addressdetails': '1',
-        'limit': '6',
-        'accept-language': 'en',
+        'limit': '8',
+        'accept-language': languageCode == 'ar' ? 'ar,en' : 'en',
       },
     );
 
@@ -236,7 +246,7 @@ class NominatimSearchHelper {
           places: fallback,
           usedOfflineFallback: fallback.isNotEmpty,
           errorMessage: fallback.isNotEmpty
-              ? 'Live address search returned HTTP ${response.statusCode}. Showing Ankara district matches.'
+              ? 'Live address search returned HTTP ${response.statusCode}. Showing local matches.'
               : 'Address search service returned HTTP ${response.statusCode}. Please try again.',
         );
       }
@@ -249,25 +259,37 @@ class NominatimSearchHelper {
       final places = <NominatimPlace>[];
       for (final item in decoded) {
         if (item is Map<String, dynamic>) {
-          final parsed = NominatimPlace.tryFromJson(item);
-          if (parsed != null && _isWithinAnkaraRegion(parsed.lat, parsed.lng)) {
+          final parsed = NominatimPlace.tryFromJson(
+            item,
+            referenceLat: refLat,
+            referenceLng: refLng,
+          );
+          if (parsed != null) {
             places.add(parsed);
           }
         }
       }
 
-      places.sort(
-        (a, b) => a.distanceFromAnkaraKm.compareTo(b.distanceFromAnkaraKm),
-      );
+      // Rank nearby metro matches (<80 km) by proximity first, then global hits in Nominatim order.
+      final localHits =
+          places.where((p) => p.distanceFromAnkaraKm <= 80.0).toList()
+            ..sort(
+              (a, b) =>
+                  a.distanceFromAnkaraKm.compareTo(b.distanceFromAnkaraKm),
+            );
+      final globalHits =
+          places.where((p) => p.distanceFromAnkaraKm > 80.0).toList();
 
-      return NominatimSearchResult(places: places);
+      return NominatimSearchResult(
+        places: <NominatimPlace>[...localHits, ...globalHits],
+      );
     } catch (_) {
       final fallback = _offlineAnkaraMatches(trimmed);
       return NominatimSearchResult(
         places: fallback,
         usedOfflineFallback: fallback.isNotEmpty,
         errorMessage: fallback.isNotEmpty
-            ? 'Network unavailable for live geocoding. Showing built-in Ankara locations.'
+            ? 'Network unavailable for live geocoding. Showing built-in locations.'
             : 'Unable to reach OpenStreetMap search. Check your internet connection and try again.',
       );
     } finally {
@@ -616,11 +638,6 @@ class NominatimSearchHelper {
       usedFallback: true,
       noticeMessage: reason,
     );
-  }
-
-  static bool _isWithinAnkaraRegion(double lat, double lng) {
-    // Generous guard around Ankara Province so results outside Central Anatolia never leak in.
-    return lat >= 39.20 && lat <= 40.65 && lng >= 31.80 && lng <= 33.80;
   }
 
   /// Queries the free OSRM public routing service for a driving route between
