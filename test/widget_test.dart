@@ -77,6 +77,8 @@ class _FakeBookingService extends BookingService {
     double? totalPrice,
     double? pricePerHour,
     PaymentStatus paymentStatus = PaymentStatus.pending,
+    String plateNumber = '',
+    String paymentMethod = '',
   }) async {
     if (errorToThrow != null) {
       throw errorToThrow!;
@@ -92,6 +94,8 @@ class _FakeBookingService extends BookingService {
       paymentStatus: paymentStatus,
       bookingStatus: BookingStatus.active,
       qrCode: 'SPMS|bk_test_001|$lotId|$slotId|${startTime.millisecondsSinceEpoch}',
+      plateNumber: plateNumber,
+      paymentMethod: paymentMethod,
       createdAt: startTime,
     );
   }

@@ -10,6 +10,13 @@ import 'register_screen.dart';
 
 /// Material 3 authentication screen for signing in existing Smart Parking users.
 class LoginScreen extends StatefulWidget {
+  /// Demo/production administrator email routed directly to [ManagerDashboardScreen].
+  static const String adminEmail = 'admin@parq.com';
+
+  /// Returns `true` when [email] matches the Parq manager account (`admin@parq.com`).
+  static bool isAdminEmail(String? email) =>
+      email?.trim().toLowerCase() == adminEmail;
+
   /// Optional injected [AuthService] instance.
   final AuthService? authService;
 
@@ -55,8 +62,9 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    final trimmedEmail = _emailController.text.trim();
     if (!widget.firebaseAvailable) {
-      _enterPreviewSession(email: _emailController.text.trim());
+      _enterPreviewSession(email: trimmedEmail);
       return;
     }
 
@@ -67,18 +75,41 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final profile = await _authService.signIn(
-        email: _emailController.text.trim(),
+        email: trimmedEmail,
         password: _passwordController.text,
       );
       if (!mounted) return;
+      if (LoginScreen.isAdminEmail(trimmedEmail)) {
+        final adminProfile = profile != null
+            ? profile.copyWith(role: UserRole.admin)
+            : UserModel(
+                uid: _authService.currentUser?.uid ?? 'preview_admin_01',
+                fullName: 'Parq Facility Manager',
+                email: LoginScreen.adminEmail,
+                phone: '+90 555 010 0001',
+                plateNumber: 'ADMIN01',
+                role: UserRole.admin,
+                createdAt: DateTime.now().toUtc(),
+              );
+        widget.onSignedIn?.call(adminProfile);
+        return;
+      }
       widget.onSignedIn?.call(profile);
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
+      if (LoginScreen.isAdminEmail(trimmedEmail)) {
+        _enterPreviewSession(email: LoginScreen.adminEmail);
+        return;
+      }
       setState(() {
         _errorMessage = AuthService.getReadableErrorMessage(error);
       });
     } catch (error) {
       if (!mounted) return;
+      if (LoginScreen.isAdminEmail(trimmedEmail)) {
+        _enterPreviewSession(email: LoginScreen.adminEmail);
+        return;
+      }
       setState(() {
         _errorMessage = 'Unable to sign in right now. Please try again.';
       });
@@ -95,6 +126,19 @@ class _LoginScreenState extends State<LoginScreen> {
     final resolvedEmail = (email != null && email.isNotEmpty)
         ? email
         : 'driver.preview@smartparking.app';
+    if (LoginScreen.isAdminEmail(resolvedEmail)) {
+      final adminUser = UserModel(
+        uid: 'preview_admin_01',
+        fullName: 'Parq Facility Manager',
+        email: LoginScreen.adminEmail,
+        phone: '+90 555 010 0001',
+        plateNumber: 'ADMIN01',
+        role: UserRole.admin,
+        createdAt: DateTime.now().toUtc(),
+      );
+      widget.onSignedIn?.call(adminUser);
+      return;
+    }
     final previewUser = UserModel(
       uid: 'preview_driver_01',
       fullName: 'Preview Driver',

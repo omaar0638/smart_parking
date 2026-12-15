@@ -89,6 +89,48 @@ class AppTheme {
   /// Subtle reserved ring accent.
   static const Color reservedBorder = Color(0x66F59E0B);
 
+  /// Muted slate/gray maintenance indicator (`#64748B`).
+  static const Color maintenanceColor = Color(0xFF64748B);
+
+  /// Soft translucent maintenance tint.
+  static const Color maintenanceBackground = Color(0x1F64748B);
+
+  /// Subtle maintenance ring accent.
+  static const Color maintenanceBorder = Color(0x6664748B);
+
+  /// Parq Dark Mode scaffold background (`#090D16`).
+  static const Color parqDarkBackground = darkBackground;
+
+  /// Parq Dark Mode surface (`#111827`).
+  static const Color parqDarkSurface = darkSurface;
+
+  /// Parq Dark Mode elevated card surface (`#1E293B`).
+  static const Color parqDarkElevated = darkElevatedCard;
+
+  /// Parq Light Mode scaffold background (`#F8FAFC`).
+  static const Color parqLightBackground = lightBackground;
+
+  /// Parq Light Mode surface (`#FFFFFF`).
+  static const Color parqLightSurface = lightSurface;
+
+  /// Parq Light Mode elevated card surface (`#F1F5F9`).
+  static const Color parqLightElevated = lightElevatedCard;
+
+  /// Parq semantic status color for Vacant bays (`#10B981`).
+  static const Color parqVacantColor = availableColor;
+
+  /// Parq semantic status color for Occupied bays (`#EF4444`).
+  static const Color parqOccupiedColor = occupiedColor;
+
+  /// Parq semantic status color for Reserved bays (`#F59E0B`).
+  static const Color parqReservedColor = reservedColor;
+
+  /// Parq semantic status color for Maintenance bays (`#64748B`).
+  static const Color parqMaintenanceColor = maintenanceColor;
+
+  /// Parq brand typography family (`IBM Plex Sans Arabic`).
+  static const String parqFontFamily = 'IBM Plex Sans Arabic';
+
   /// Tabular numeric OpenType feature (`tnum`) for bay numbers, prices, and timers.
   static const List<FontFeature> tabularFigures = <FontFeature>[
     FontFeature.tabularFigures(),
@@ -315,6 +357,8 @@ class AppTheme {
         return occupiedColor;
       case SlotStatus.reserved:
         return reservedColor;
+      case SlotStatus.maintenance:
+        return maintenanceColor;
     }
   }
 
@@ -327,6 +371,8 @@ class AppTheme {
         return occupiedBackground;
       case SlotStatus.reserved:
         return reservedBackground;
+      case SlotStatus.maintenance:
+        return maintenanceBackground;
     }
   }
 
@@ -339,6 +385,8 @@ class AppTheme {
         return occupiedBorder;
       case SlotStatus.reserved:
         return reservedBorder;
+      case SlotStatus.maintenance:
+        return maintenanceBorder;
     }
   }
 
@@ -351,6 +399,25 @@ class AppTheme {
         return 'Occupied';
       case SlotStatus.reserved:
         return 'Reserved';
+      case SlotStatus.maintenance:
+        return 'Maintenance';
+    }
+  }
+
+  /// Returns a localized label for [status] (`en` / `ar`).
+  static String statusLabelLocalized(
+    SlotStatus status, {
+    bool isArabic = false,
+  }) {
+    switch (status) {
+      case SlotStatus.available:
+        return isArabic ? 'متاح' : 'Available';
+      case SlotStatus.occupied:
+        return isArabic ? 'مشغول' : 'Occupied';
+      case SlotStatus.reserved:
+        return isArabic ? 'محجوز' : 'Reserved';
+      case SlotStatus.maintenance:
+        return isArabic ? 'صيانة' : 'Maintenance';
     }
   }
 

@@ -19,6 +19,7 @@ class CadColors {
   static const Color vacant = Color(0xFF10B981);
   static const Color occupied = Color(0xFFEF4444);
   static const Color reserved = Color(0xFFF59E0B);
+  static const Color maintenance = Color(0xFF64748B);
 
   static const Color cyan = Color(0xFF38BDF8);
   static const Color accentBlue = Color(0xFF3B82F6);
@@ -351,14 +352,19 @@ class CadBayTile extends StatelessWidget {
     final bool isVacant = slot.isAvailable;
     final bool isOccupied = slot.isOccupied;
     final bool isReserved = slot.isReserved;
+    final bool isMaintenance = slot.isMaintenance;
     final bool hasCar = isOccupied || isReserved;
 
     final Color statusColor = isVacant
         ? CadColors.vacant
-        : (isOccupied ? CadColors.occupied : CadColors.reserved);
+        : (isOccupied
+            ? CadColors.occupied
+            : (isReserved ? CadColors.reserved : CadColors.maintenance));
     final String statusText = isVacant
         ? 'VACANT'
-        : (isOccupied ? 'OCCUPIED' : 'RESERVED');
+        : (isOccupied
+            ? 'OCCUPIED'
+            : (isReserved ? 'RESERVED' : 'MAINT'));
 
     final isHorizontal = orientation == BayOrientation.east ||
         orientation == BayOrientation.west;
@@ -431,7 +437,9 @@ class CadBayTile extends StatelessWidget {
               ? CadColors.vacant
               : (isOccupied
                   ? const Color(0xFFFCA5A5)
-                  : const Color(0xFFFCD34D)),
+                  : (isReserved
+                      ? const Color(0xFFFCD34D)
+                      : const Color(0xFFCBD5E1))),
         ),
       ),
     );
@@ -501,6 +509,16 @@ class CadBayTile extends StatelessWidget {
                 child: CadTopDownCar(
                   status: slot.status,
                   orientation: orientation,
+                ),
+              ),
+            )
+          else if (isMaintenance)
+            Positioned.fill(
+              child: Center(
+                child: Icon(
+                  Icons.build_rounded,
+                  size: 20,
+                  color: CadColors.maintenance.withAlpha(210),
                 ),
               ),
             ),

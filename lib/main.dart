@@ -8,6 +8,7 @@ import 'firebase_options.dart';
 import 'models/user_model.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/main_shell_screen.dart';
+import 'screens/manager/manager_dashboard_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/auth_service.dart';
 import 'widgets/app_theme.dart';
@@ -152,8 +153,51 @@ class AuthRoutingGate extends StatefulWidget {
 
 class _AuthRoutingGateState extends State<AuthRoutingGate> {
   UserModel? _previewSessionUser;
+  bool? _managerViewOverride;
 
   AuthService get _authService => widget.authService ?? AuthService();
+
+  bool _isAdminUser(UserModel? profile, {String? fallbackEmail}) {
+    if (profile?.role == UserRole.admin) {
+      return true;
+    }
+    return LoginScreen.isAdminEmail(profile?.email ?? fallbackEmail);
+  }
+
+  Widget _buildRoleDestination({
+    required bool firebaseAvailable,
+    UserModel? userProfile,
+    String? fallbackEmail,
+    VoidCallback? onSignedOut,
+  }) {
+    final showManager = _managerViewOverride ??
+        _isAdminUser(userProfile, fallbackEmail: fallbackEmail);
+    if (showManager) {
+      return ManagerDashboardScreen(
+        authService: firebaseAvailable ? _authService : null,
+        firebaseAvailable: firebaseAvailable,
+        currentUserProfile: userProfile,
+        onSwitchToDriverView: () {
+          setState(() {
+            _managerViewOverride = false;
+          });
+        },
+        onSignedOut: onSignedOut,
+      );
+    }
+    return MainShellScreen(
+      authService: firebaseAvailable ? _authService : null,
+      firebaseAvailable: firebaseAvailable,
+      currentUserProfile: userProfile,
+      enableNativeMapView: widget.enableNativeMapView,
+      onOpenManagerDashboard: () {
+        setState(() {
+          _managerViewOverride = true;
+        });
+      },
+      onSignedOut: onSignedOut,
+    );
+  }
 
   UserModel _defaultPreviewUser() {
     return UserModel(
@@ -170,13 +214,14 @@ class _AuthRoutingGateState extends State<AuthRoutingGate> {
   @override
   Widget build(BuildContext context) {
     if (_previewSessionUser != null) {
-      return MainShellScreen(
+      return _buildRoleDestination(
         firebaseAvailable: widget.firebaseAvailable,
-        currentUserProfile: _previewSessionUser,
-        enableNativeMapView: widget.enableNativeMapView,
+        userProfile: _previewSessionUser,
+        fallbackEmail: _previewSessionUser?.email,
         onSignedOut: () {
           setState(() {
             _previewSessionUser = null;
+            _managerViewOverride = null;
           });
         },
       );
@@ -187,6 +232,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate> {
         firebaseAvailable: false,
         onSignedIn: (previewUser) {
           setState(() {
+            _managerViewOverride = null;
             _previewSessionUser = previewUser ?? _defaultPreviewUser();
           });
         },
@@ -209,8 +255,12 @@ class _AuthRoutingGateState extends State<AuthRoutingGate> {
             authService: _authService,
             firebaseAvailable: true,
             onSignedIn: (user) {
-              if (user != null && user.uid == 'preview_driver_01') {
+              if (user != null &&
+                  (user.uid == 'preview_driver_01' ||
+                      user.uid == 'preview_admin_01' ||
+                      _isAdminUser(user))) {
                 setState(() {
+                  _managerViewOverride = null;
                   _previewSessionUser = user;
                 });
               }
@@ -221,11 +271,15 @@ class _AuthRoutingGateState extends State<AuthRoutingGate> {
         return FutureBuilder<UserModel?>(
           future: _authService.getUserProfile(firebaseUser.uid),
           builder: (context, profileSnapshot) {
-            return MainShellScreen(
-              authService: _authService,
+            return _buildRoleDestination(
               firebaseAvailable: true,
-              currentUserProfile: profileSnapshot.data,
-              enableNativeMapView: widget.enableNativeMapView,
+              userProfile: profileSnapshot.data,
+              fallbackEmail: firebaseUser.email,
+              onSignedOut: () {
+                setState(() {
+                  _managerViewOverride = null;
+                });
+              },
             );
           },
         );

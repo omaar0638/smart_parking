@@ -5,7 +5,8 @@ import 'package:firebase_database/firebase_database.dart';
 enum SlotStatus {
   available('available'),
   occupied('occupied'),
-  reserved('reserved');
+  reserved('reserved'),
+  maintenance('maintenance');
 
   /// Serialized string value stored in Firebase Realtime Database.
   final String value;
@@ -15,6 +16,9 @@ enum SlotStatus {
   /// Parses a [SlotStatus] from its string representation.
   static SlotStatus fromString(String? value) {
     final normalized = value?.trim().toLowerCase();
+    if (normalized == 'vacant') {
+      return SlotStatus.available;
+    }
     for (final status in SlotStatus.values) {
       if (status.value == normalized) {
         return status;
@@ -88,6 +92,9 @@ class ParkingSlotModel {
 
   /// Returns `true` when this slot is reserved by an active booking.
   bool get isReserved => status == SlotStatus.reserved;
+
+  /// Returns `true` when this slot is in maintenance mode and unavailable.
+  bool get isMaintenance => status == SlotStatus.maintenance;
 
   /// Creates a [ParkingSlotModel] from a Firebase Realtime Database [DataSnapshot].
   factory ParkingSlotModel.fromSnapshot(DataSnapshot snapshot) {

@@ -1,0 +1,574 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:smart_parking/core/app_state_controller.dart';
+import 'package:smart_parking/main.dart';
+import 'package:smart_parking/models/booking_model.dart';
+import 'package:smart_parking/models/parking_slot_model.dart';
+import 'package:smart_parking/screens/manager/manager_dashboard_screen.dart';
+import 'package:smart_parking/services/booking_service.dart';
+import 'package:smart_parking/services/parking_service.dart';
+import 'package:smart_parking/widgets/app_theme.dart';
+import 'package:smart_parking/widgets/parking_seed_data.dart';
+
+class _ManagerFakeParkingService extends ParkingService {
+  final StreamController<Map<String, List<ParkingSlotModel>>> _lotsController;
+  final Map<String, List<ParkingSlotModel>> lotsSlots;
+  String? lastUpdatedLotId;
+  String? lastUpdatedSlotId;
+  SlotStatus? lastUpdatedStatus;
+  String? lastOccupiedPlate;
+  String? lastOccupiedBookingId;
+
+  _ManagerFakeParkingService(this._lotsController, this.lotsSlots);
+
+  @override
+  Stream<Map<String, List<ParkingSlotModel>>> streamAllLotsSlots({
+    List<String> lotIds = ParkingService.managedLotIds,
+  }) {
+    return _lotsController.stream;
+  }
+
+  @override
+  Future<void> updateSlotStatus({
+    required String lotId,
+    required String slotId,
+    required SlotStatus status,
+  }) async {
+    lastUpdatedLotId = lotId;
+    lastUpdatedSlotId = slotId;
+    lastUpdatedStatus = status;
+    final list = lotsSlots[lotId];
+    if (list != null) {
+      lotsSlots[lotId] = list
+          .map(
+            (slot) => slot.slotId == slotId
+                ? slot.copyWith(
+                    status: status,
+                    lastUpdated: DateTime.now().toUtc(),
+                  )
+                : slot,
+          )
+          .toList();
+    }
+    if (!_lotsController.isClosed) {
+      _lotsController.add(Map<String, List<ParkingSlotModel>>.from(lotsSlots));
+    }
+  }
+
+  @override
+  Future<void> markSlotOccupied({
+    required String lotId,
+    required String slotId,
+    String? plateNumber,
+    String? bookingId,
+  }) async {
+    lastOccupiedPlate = plateNumber;
+    lastOccupiedBookingId = bookingId;
+    await updateSlotStatus(
+      lotId: lotId,
+      slotId: slotId,
+      status: SlotStatus.occupied,
+    );
+  }
+}
+
+class _ManagerFakeBookingService extends BookingService {
+  final StreamController<List<BookingModel>> _bookingsController;
+  List<BookingModel> bookings;
+  String? lastForceReleasedBookingId;
+  String? lastForceReleasedLotId;
+  String? lastForceReleasedSlotId;
+
+  _ManagerFakeBookingService(this._bookingsController, this.bookings);
+
+  @override
+  Stream<List<BookingModel>> streamAllBookings() => _bookingsController.stream;
+
+  @override
+  Future<void> forceReleaseBooking({
+    required String bookingId,
+    required String lotId,
+    required String slotId,
+  }) async {
+    lastForceReleasedBookingId = bookingId;
+    lastForceReleasedLotId = lotId;
+    lastForceReleasedSlotId = slotId;
+    bookings = bookings
+        .map(
+          (b) => b.bookingId == bookingId
+              ? b.copyWith(
+                  bookingStatus: BookingStatus.completed,
+                  paymentStatus: PaymentStatus.paid,
+                )
+              : b,
+        )
+        .toList();
+    if (!_bookingsController.isClosed) {
+      _bookingsController.add(List<BookingModel>.from(bookings));
+    }
+  }
+}
+
+Map<String, List<ParkingSlotModel>> _buildSeededMultiLotSlots() {
+  return <String, List<ParkingSlotModel>>{
+    'lot_01': ParkingSeedData.slotsForLot('lot_01'),
+    'lot_02': ParkingSeedData.slotsForLot('lot_02'),
+    'lot_03': ParkingSeedData.slotsForLot('lot_03'),
+  };
+}
+
+void main() {
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  group('Parq Manager Dashboard', () {
+    testWidgets(
+      'routes admin@parq.com login directly to ManagerDashboardScreen and supports 1-tap role switching',
+      (tester) async {
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Welcome Back'), findsOneWidget);
+
+        await tester.enterText(
+          find.byType(TextFormField).first,
+          'admin@parq.com',
+        );
+        await tester.enterText(
+          find.byType(TextFormField).last,
+          'admin123',
+        );
+        final signInButton = find.text('Sign In');
+        await tester.ensureVisible(signInButton);
+        await tester.pumpAndSettle();
+        await tester.tap(signInButton);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ManagerDashboardScreen), findsOneWidget);
+        expect(find.text('Parq Manager'), findsOneWidget);
+        expect(find.byKey(const Key('manager_bottom_navigation')), findsOneWidget);
+        expect(
+          find.byKey(const Key('switch_to_driver_view_button')),
+          findsOneWidget,
+        );
+
+        // Switch to Driver View in one tap.
+        await tester.tap(find.byKey(const Key('switch_to_driver_view_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('main_bottom_navigation')), findsOneWidget);
+        expect(find.text('Map'), findsOneWidget);
+
+        // Open Settings and tap the Manager Dashboard quick switch card.
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+
+        final managerCard = find.byKey(const Key('open_manager_dashboard_card'));
+        await tester.scrollUntilVisible(
+          managerCard,
+          250,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(managerCard);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ManagerDashboardScreen), findsOneWidget);
+        expect(find.text('Parq Manager'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Overview module renders real-time multi-lot KPIs and updates on lot filter selection',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final seededLots = _buildSeededMultiLotSlots();
+        final fakeParking = _ManagerFakeParkingService(lotsController, seededLots);
+
+        final now = DateTime.utc(2026, 12, 15, 14, 0);
+        final bookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-MGR-01',
+            userId: 'driver_1',
+            lotId: 'lot_01',
+            slotId: 'A06',
+            startTime: now.subtract(const Duration(minutes: 30)),
+            endTime: now.add(const Duration(hours: 2)),
+            totalPrice: 15.00,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-MGR-01|lot_01|A06|1',
+            plateNumber: '06PARQ01',
+            createdAt: now.subtract(const Duration(minutes: 30)),
+          ),
+          BookingModel(
+            bookingId: 'BK-MGR-02',
+            userId: 'driver_2',
+            lotId: 'lot_02',
+            slotId: 'B02',
+            startTime: now.subtract(const Duration(hours: 3)),
+            endTime: now.subtract(const Duration(hours: 1)),
+            totalPrice: 25.50,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.completed,
+            qrCode: 'SPMS|BK-MGR-02|lot_02|B02|2',
+            plateNumber: '34EV02',
+            createdAt: now.subtract(const Duration(hours: 3)),
+          ),
+          BookingModel(
+            bookingId: 'BK-MGR-03',
+            userId: 'driver_3',
+            lotId: 'lot_01',
+            slotId: 'A01',
+            startTime: now.subtract(const Duration(hours: 4)),
+            endTime: now.subtract(const Duration(hours: 2)),
+            totalPrice: 99.00,
+            paymentStatus: PaymentStatus.refunded,
+            bookingStatus: BookingStatus.cancelled,
+            qrCode: 'SPMS|BK-MGR-03|lot_01|A01|3',
+            plateNumber: '06CANC',
+            createdAt: now.subtract(const Duration(hours: 4)),
+          ),
+        ];
+        final fakeBooking =
+            _ManagerFakeBookingService(bookingsController, bookings);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              home: ManagerDashboardScreen(
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                bookingsStreamOverride: bookingsController.stream,
+                nowProvider: () => now,
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        bookingsController.add(bookings);
+        await tester.pump();
+        await tester.pump();
+
+        // All Lots: Revenue = 15.00 + 25.50 = ₺40.50 (cancelled excluded)
+        expect(find.text('₺40.50'), findsOneWidget);
+        // Active Bookings = 1
+        final activeKpi = find.byKey(const Key('kpi_active_bookings'));
+        expect(
+          find.descendant(of: activeKpi, matching: find.text('1')),
+          findsOneWidget,
+        );
+        // Occupancy across 72 bays: lot_01 (12 occ/res) + lot_02 (9 occ/res) + lot_03 (8 occ/res) = 29 / 72 = 40%
+        expect(find.text('40%'), findsOneWidget);
+        // Available EV & ADA across all 3 lots:
+        // lot_01: A11(ADA)=1, B01,B04,B06(EV)=3 => 4
+        // lot_02: A11(ADA)=1, A07,A09,A10,B01,B03,B04,B06(EV)=7 => 8
+        // lot_03: A11,A12(ADA)=2, B01,B02,B04(EV)=3 => 5
+        // Total = 17
+        expect(find.text('17'), findsOneWidget);
+
+        // Filter to LOT-01 only: Revenue = ₺15.00, Occupancy = 12/24 = 50%, EV+ADA = 4
+        await tester.tap(find.byKey(const Key('overview_filter_lot_01')));
+        await tester.pump();
+
+        expect(find.text('₺15.00'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('kpi_occupancy_rate')),
+            matching: find.text('50%'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('kpi_ev_ada_available')),
+            matching: find.text('4'),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'Live Bookings & Force Release completes booking and resets RTDB bay to VACANT',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final seededLots = _buildSeededMultiLotSlots();
+        final fakeParking = _ManagerFakeParkingService(lotsController, seededLots);
+        final now = DateTime.utc(2026, 12, 15, 14, 0, 0);
+        final bookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-LIVE-77',
+            userId: 'preview_driver_01',
+            lotId: 'lot_01',
+            slotId: 'A06',
+            startTime: now.subtract(const Duration(minutes: 10)),
+            endTime: now.add(const Duration(hours: 1, minutes: 50)),
+            totalPrice: 9.00,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-LIVE-77|lot_01|A06|1',
+            plateNumber: '34SPM101',
+            createdAt: now.subtract(const Duration(minutes: 10)),
+          ),
+        ];
+        final fakeBooking =
+            _ManagerFakeBookingService(bookingsController, bookings);
+        final appState = AppStateController();
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              home: ManagerDashboardScreen(
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                bookingsStreamOverride: bookingsController.stream,
+                nowProvider: () => now,
+                initialTabIndex: 1,
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        bookingsController.add(bookings);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('BK-LIVE-77'), findsOneWidget);
+        expect(find.text('34SPM101'), findsOneWidget);
+        expect(find.text('01:50:00'), findsOneWidget);
+        expect(find.text('Reserved • Awaiting Arrival'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('force_release_BK-LIVE-77')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Force End & Release Bay?'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('confirm_force_release_button')));
+        await tester.pumpAndSettle();
+
+        expect(fakeBooking.lastForceReleasedBookingId, 'BK-LIVE-77');
+        expect(fakeBooking.lastForceReleasedLotId, 'lot_01');
+        expect(fakeBooking.lastForceReleasedSlotId, 'A06');
+        expect(fakeParking.lastUpdatedLotId, 'lot_01');
+        expect(fakeParking.lastUpdatedSlotId, 'A06');
+        expect(fakeParking.lastUpdatedStatus, SlotStatus.available);
+        expect(
+          appState.previewSlotOverridesForLot('lot_01')['A06'],
+          SlotStatus.available,
+        );
+      },
+    );
+
+    testWidgets(
+      'QR Gate Validator rejects invalid/expired tickets, grants valid tickets, and simulates gate entry',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final seededLots = _buildSeededMultiLotSlots();
+        final fakeParking = _ManagerFakeParkingService(lotsController, seededLots);
+        final now = DateTime.utc(2026, 12, 15, 14, 0, 0);
+        final bookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-GATE-01',
+            userId: 'driver_gate',
+            lotId: 'lot_01',
+            slotId: 'B02',
+            startTime: now.subtract(const Duration(minutes: 5)),
+            endTime: now.add(const Duration(hours: 2)),
+            totalPrice: 12.00,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-GATE-01|lot_01|B02|1797342900000',
+            plateNumber: '06GATE01',
+            createdAt: now.subtract(const Duration(minutes: 5)),
+          ),
+          BookingModel(
+            bookingId: 'BK-EXP-99',
+            userId: 'driver_old',
+            lotId: 'lot_01',
+            slotId: 'A01',
+            startTime: now.subtract(const Duration(hours: 3)),
+            endTime: now.subtract(const Duration(hours: 1)),
+            totalPrice: 4.50,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-EXP-99|lot_01|A01|1797332400000',
+            plateNumber: '06OLD99',
+            createdAt: now.subtract(const Duration(hours: 3)),
+          ),
+        ];
+        final fakeBooking =
+            _ManagerFakeBookingService(bookingsController, bookings);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: ManagerDashboardScreen(
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                bookingsStreamOverride: bookingsController.stream,
+                nowProvider: () => now,
+                initialTabIndex: 2,
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        bookingsController.add(bookings);
+        await tester.pump();
+        await tester.pump();
+
+        // 1. Expired ticket shows red INVALID / EXPIRED card.
+        await tester.enterText(
+          find.byKey(const Key('qr_gate_input')),
+          'BK-EXP-99',
+        );
+        await tester.tap(find.byKey(const Key('qr_gate_validate_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('qr_invalid_card')), findsOneWidget);
+        expect(find.text('INVALID / EXPIRED'), findsOneWidget);
+
+        // 2. Valid SPMS QR payload shows green ACCESS GRANTED card & directions.
+        await tester.enterText(
+          find.byKey(const Key('qr_gate_input')),
+          'SPMS|BK-GATE-01|lot_01|B02|1797342900000',
+        );
+        await tester.tap(find.byKey(const Key('qr_gate_validate_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('qr_access_granted_card')), findsOneWidget);
+        expect(find.text('ACCESS GRANTED'), findsOneWidget);
+        expect(find.textContaining('Central EV 22kW Island (B02)'), findsOneWidget);
+
+        // 3. Simulate Gate Entry marks bay B02 as OCCUPIED in RTDB.
+        final gateBtn = find.byKey(const Key('simulate_gate_entry_button'));
+        await tester.ensureVisible(gateBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(gateBtn);
+        await tester.pumpAndSettle();
+
+        expect(fakeParking.lastUpdatedLotId, 'lot_01');
+        expect(fakeParking.lastUpdatedSlotId, 'B02');
+        expect(fakeParking.lastUpdatedStatus, SlotStatus.occupied);
+        expect(fakeParking.lastOccupiedPlate, '06GATE01');
+        expect(fakeParking.lastOccupiedBookingId, 'BK-GATE-01');
+      },
+    );
+
+    testWidgets(
+      'Bay Control & Maintenance toggles bay between VACANT and MAINTENANCE and supports force-clear',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final seededLots = _buildSeededMultiLotSlots();
+        final fakeParking = _ManagerFakeParkingService(lotsController, seededLots);
+        final fakeBooking = _ManagerFakeBookingService(
+          bookingsController,
+          const <BookingModel>[],
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: ManagerDashboardScreen(
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                bookingsStreamOverride: bookingsController.stream,
+                initialTabIndex: 3,
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        bookingsController.add(const <BookingModel>[]);
+        await tester.pump();
+        await tester.pump();
+
+        // Tap vacant bay A01 and toggle to MAINTENANCE.
+        final bayA01 = find.byKey(const Key('manager_bay_lot_01_A01'));
+        await tester.ensureVisible(bayA01);
+        await tester.pumpAndSettle();
+        await tester.tap(bayA01);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('bay_action_toggle_maintenance')));
+        await tester.pumpAndSettle();
+
+        expect(fakeParking.lastUpdatedLotId, 'lot_01');
+        expect(fakeParking.lastUpdatedSlotId, 'A01');
+        expect(fakeParking.lastUpdatedStatus, SlotStatus.maintenance);
+        expect(
+          find.descendant(of: bayA01, matching: find.text('MAINT')),
+          findsOneWidget,
+        );
+
+        // Tap A01 again and force-clear back to VACANT.
+        await tester.tap(bayA01);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('bay_action_force_clear')));
+        await tester.pumpAndSettle();
+
+        expect(fakeParking.lastUpdatedStatus, SlotStatus.available);
+        expect(
+          find.descendant(of: bayA01, matching: find.text('VACANT')),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+}

@@ -80,6 +80,9 @@ class MapScreen extends StatefulWidget {
   /// Optional callback invoked after signing out.
   final VoidCallback? onSignedOut;
 
+  /// Optional callback to switch directly to the My Bookings tab.
+  final VoidCallback? onOpenBookings;
+
   /// Optional callback to switch directly to the Settings tab.
   final VoidCallback? onOpenSettings;
 
@@ -96,6 +99,7 @@ class MapScreen extends StatefulWidget {
     this.firebaseAvailable = true,
     this.currentUserProfile,
     this.onSignedOut,
+    this.onOpenBookings,
     this.onOpenSettings,
     this.enableNativeMapView = true,
   });

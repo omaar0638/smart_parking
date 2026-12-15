@@ -5,6 +5,7 @@ import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_theme.dart';
+import '../manager/manager_dashboard_screen.dart';
 
 /// Account & Settings hub managing driver profile, saved vehicles, payment
 /// methods, app-wide [ThemeMode], notification/language preferences, and sign-out.
@@ -18,12 +19,16 @@ class SettingsScreen extends StatefulWidget {
   /// Callback invoked after the user confirms logging out.
   final VoidCallback? onSignedOut;
 
+  /// Optional callback to switch directly into [ManagerDashboardScreen] during demos.
+  final VoidCallback? onOpenManagerDashboard;
+
   /// Creates a [SettingsScreen].
   const SettingsScreen({
     super.key,
     this.authService,
     this.firebaseAvailable = true,
     this.onSignedOut,
+    this.onOpenManagerDashboard,
   });
 
   @override
@@ -546,6 +551,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ],
                     ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // 5.5 Quick Demo Switch to Manager Dashboard
+                Card(
+                  key: const Key('open_manager_dashboard_card'),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    leading: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppTheme.maintenanceColor.withValues(
+                          alpha: 0.14,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.admin_panel_settings_rounded,
+                        color: AppTheme.maintenanceColor,
+                      ),
+                    ),
+                    title: Text(
+                      l10n.t('settingsManagerTitle'),
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    subtitle: Text(l10n.t('settingsManagerSubtitle')),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () {
+                      if (widget.onOpenManagerDashboard != null) {
+                        widget.onOpenManagerDashboard!();
+                      } else {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ManagerDashboardScreen(
+                              authService: widget.authService,
+                              firebaseAvailable: widget.firebaseAvailable,
+                              onSignedOut: widget.onSignedOut,
+                            ),
+                          ),
+                        );
+                      }
+                    },
                   ),
                 ),
                 const SizedBox(height: 18),

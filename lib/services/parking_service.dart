@@ -21,6 +21,13 @@ class ParkingService {
   /// Default parking lot identifier shared between the app and IoT simulator.
   static const String defaultLotId = 'lot_01';
 
+  /// Managed multi-lot identifiers monitored by the Parq Manager Dashboard.
+  static const List<String> managedLotIds = <String>[
+    'lot_01',
+    'lot_02',
+    'lot_03',
+  ];
+
   /// Normalizes a lot identifier so it is safe as a Firebase RTDB key while
   /// preserving distinct facility IDs (`lot_01`, `lot_02`, `lot_03`, `osm_*`, etc.).
   static String normalizeLotId(String lotId) {
@@ -192,6 +199,60 @@ class ParkingService {
     return _parseSlotSnapshot(snapshot);
   }
 
+  /// Streams real-time slot updates for all managed facilities under `live_slots`.
+  Stream<Map<String, List<ParkingSlotModel>>> streamAllLotsSlots({
+    List<String> lotIds = managedLotIds,
+  }) {
+    return _database.ref(liveSlotsPath).onValue.map((event) {
+      final result = <String, List<ParkingSlotModel>>{
+        for (final lotId in lotIds) lotId: <ParkingSlotModel>[],
+      };
+      final raw = event.snapshot.value;
+      if (raw is Map<dynamic, dynamic>) {
+        for (final lotId in lotIds) {
+          final lotNode = raw[lotId];
+          if (lotNode != null) {
+            result[lotId] = _parseRawSlotMap(lotNode);
+          }
+        }
+      }
+      return result;
+    });
+  }
+
+  /// Marks a slot as `occupied` in RTDB (for example, when gate entry is validated).
+  Future<void> markSlotOccupied({
+    required String lotId,
+    required String slotId,
+    String? plateNumber,
+    String? bookingId,
+  }) async {
+    final payload = <String, dynamic>{
+      'slot_id': slotId,
+      'status': SlotStatus.occupied.value,
+      'last_updated': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (plateNumber != null && plateNumber.trim().isNotEmpty) {
+      payload['plate_number'] = plateNumber.trim().toUpperCase();
+    }
+    if (bookingId != null && bookingId.trim().isNotEmpty) {
+      payload['booking_id'] = bookingId.trim();
+    }
+    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+  }
+
+  /// Releases a slot back to `available` (`VACANT`) and clears reservation metadata.
+  Future<void> releaseSlotToVacant({
+    required String lotId,
+    required String slotId,
+  }) {
+    return updateSlotStatus(
+      lotId: lotId,
+      slotId: slotId,
+      status: SlotStatus.available,
+    );
+  }
+
   /// Updates an individual slot's [status] and `last_updated` timestamp in RTDB.
   Future<void> updateSlotStatus({
     required String lotId,
@@ -203,13 +264,16 @@ class ParkingService {
       'status': status.value,
       'last_updated': DateTime.now().toUtc().toIso8601String(),
     };
-    if (status == SlotStatus.available) {
+    if (status == SlotStatus.available || status == SlotStatus.maintenance) {
       payload['plate_number'] = null;
       payload['plateNumber'] = null;
       payload['license_plate'] = null;
+      payload['plate'] = null;
       payload['booking_id'] = null;
       payload['bookingId'] = null;
       payload['reservation_id'] = null;
+      payload['reservedBy'] = null;
+      payload['expiresAt'] = null;
     }
     await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
   }
@@ -268,8 +332,14 @@ class ParkingService {
     if (!snapshot.exists || snapshot.value == null) {
       return const <ParkingSlotModel>[];
     }
+    return _parseRawSlotMap(snapshot.value);
+  }
 
-    final raw = snapshot.value;
+  List<ParkingSlotModel> _parseRawSlotMap(dynamic raw) {
+    if (raw == null) {
+      return const <ParkingSlotModel>[];
+    }
+
     final slots = <ParkingSlotModel>[];
 
     if (raw is Map<dynamic, dynamic>) {

@@ -54,6 +54,9 @@ class MainShellScreen extends StatefulWidget {
   /// Optional callback invoked when the user signs out.
   final VoidCallback? onSignedOut;
 
+  /// Optional callback to switch directly into [ManagerDashboardScreen] during demos.
+  final VoidCallback? onOpenManagerDashboard;
+
   /// Controls whether the native [GoogleMap] platform widget mounts on [MapScreen].
   final bool enableNativeMapView;
 
@@ -66,6 +69,7 @@ class MainShellScreen extends StatefulWidget {
     this.firebaseAvailable = true,
     this.currentUserProfile,
     this.onSignedOut,
+    this.onOpenManagerDashboard,
     this.enableNativeMapView = true,
   });
 
@@ -164,6 +168,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 authService: widget.authService,
                 firebaseAvailable: widget.firebaseAvailable,
                 onSignedOut: widget.onSignedOut,
+                onOpenManagerDashboard: widget.onOpenManagerDashboard,
               ),
             ],
           ),

@@ -5,6 +5,7 @@ import 'package:firebase_database/firebase_database.dart' hide Query, Transactio
 import '../models/booking_model.dart';
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
+import '../models/user_model.dart';
 
 /// Manages parking slot reservations using Firestore Transactions to prevent
 /// double-booking, synchronized with Firebase Realtime Database live slot states.
@@ -674,6 +675,55 @@ class BookingService {
         });
   }
 
+  /// Streams all bookings across all users and lots, ordered newest first.
+  Stream<List<BookingModel>> streamAllBookings() {
+    return _firestore
+        .collection(bookingsCollection)
+        .snapshots()
+        .map((snapshot) {
+          final bookings =
+              snapshot.docs.map(BookingModel.fromFirestore).toList();
+          bookings.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return bookings;
+        });
+  }
+
+  /// Force-completes an active booking (when present in Firestore) and resets
+  /// `live_slots/{lotId}/{slotId}` back to `available`.
+  Future<void> forceReleaseBooking({
+    required String bookingId,
+    required String lotId,
+    required String slotId,
+  }) async {
+    try {
+      await completeBooking(bookingId);
+    } on StateError {
+      await _forceReleaseRtdbSlot(lotId: lotId, slotId: slotId);
+    }
+  }
+
+  /// Best-effort lookup of user profiles in Firestore for manager display.
+  Future<Map<String, UserModel>> fetchUsersByIds(
+    Iterable<String> userIds,
+  ) async {
+    final result = <String, UserModel>{};
+    final uniqueIds = userIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    for (final uid in uniqueIds) {
+      try {
+        final doc = await _firestore.collection('users').doc(uid).get();
+        if (doc.exists && doc.data() != null) {
+          result[uid] = UserModel.fromFirestore(doc);
+        }
+      } catch (_) {
+        // Ignore individual lookup errors so manager list stays responsive.
+      }
+    }
+    return result;
+  }
+
   Future<void> _ensureRtdbSlotIsAvailable({
     required String lotId,
     required String slotId,
@@ -684,7 +734,7 @@ class BookingService {
       return;
     }
     final slot = ParkingSlotModel.fromSnapshot(slotSnapshot);
-    if (slot.isOccupied || slot.isReserved) {
+    if (!slot.isAvailable) {
       throw StateError(
         'Slot $slotId in lot $lotId is currently ${slot.status.value} and cannot be booked.',
       );
@@ -805,9 +855,12 @@ class BookingService {
         'plate_number': null,
         'plateNumber': null,
         'license_plate': null,
+        'plate': null,
         'booking_id': null,
         'bookingId': null,
         'reservation_id': null,
+        'reservedBy': null,
+        'expiresAt': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       },
     );
@@ -830,9 +883,12 @@ class BookingService {
         'plate_number': null,
         'plateNumber': null,
         'license_plate': null,
+        'plate': null,
         'booking_id': null,
         'bookingId': null,
         'reservation_id': null,
+        'reservedBy': null,
+        'expiresAt': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       });
     }

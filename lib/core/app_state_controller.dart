@@ -896,6 +896,31 @@ class AppStateController extends ChangeNotifier {
       }
     }
   }
+
+  /// Force-releases a booking from the Manager Dashboard and resets its bay to vacant.
+  void markBookingForceReleased({
+    required String bookingId,
+    required String lotId,
+    required String slotId,
+  }) {
+    for (var i = 0; i < _bookings.length; i++) {
+      final current = _bookings[i];
+      if (current.booking.bookingId == bookingId) {
+        final updatedBooking = current.booking.copyWith(
+          bookingStatus: BookingStatus.completed,
+          paymentStatus: PaymentStatus.paid,
+        );
+        _bookings[i] = current.copyWith(booking: updatedBooking);
+        break;
+      }
+    }
+    final lotMap = _previewSlotOverrides.putIfAbsent(
+      lotId,
+      () => <String, SlotStatus>{},
+    );
+    lotMap[slotId] = SlotStatus.available;
+    notifyListeners();
+  }
 }
 
 /// Exposes [AppStateController] across the widget tree, including nested navigators.
