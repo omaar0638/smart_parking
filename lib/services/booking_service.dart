@@ -59,7 +59,11 @@ class BookingService {
     double? totalPrice,
     double? pricePerHour,
     PaymentStatus paymentStatus = PaymentStatus.pending,
+    String plateNumber = '',
+    String paymentMethod = '',
   }) async {
+    final normalizedPlate = plateNumber.trim().toUpperCase();
+    final normalizedPaymentMethod = paymentMethod.trim();
     final startUtc = startTime.toUtc();
     final endUtc = endTime.toUtc();
     if (!endUtc.isAfter(startUtc)) {
@@ -153,6 +157,8 @@ class BookingService {
           paymentStatus: paymentStatus,
           bookingStatus: BookingStatus.active,
           qrCode: qrCode,
+          plateNumber: normalizedPlate,
+          paymentMethod: normalizedPaymentMethod,
           createdAt: createdAt,
         );
 
@@ -181,6 +187,8 @@ class BookingService {
       lotId: lotId,
       slotId: slotId,
       status: SlotStatus.reserved,
+      plateNumber: createdBooking.plateNumber,
+      bookingId: createdBooking.bookingId,
     );
 
     return createdBooking;
@@ -508,7 +516,7 @@ class BookingService {
       },
     );
 
-    await _releaseRtdbSlotIfReserved(
+    await _forceReleaseRtdbSlot(
       lotId: completed.lotId,
       slotId: completed.slotId,
     );
@@ -769,10 +777,32 @@ class BookingService {
     required String lotId,
     required String slotId,
     required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
+  }) async {
+    final payload = <String, dynamic>{
+      'slot_id': slotId,
+      'status': status.value,
+      'last_updated': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (plateNumber != null && plateNumber.isNotEmpty) {
+      payload['plate_number'] = plateNumber;
+    }
+    if (bookingId != null && bookingId.isNotEmpty) {
+      payload['booking_id'] = bookingId;
+    }
+    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+  }
+
+  Future<void> _forceReleaseRtdbSlot({
+    required String lotId,
+    required String slotId,
   }) async {
     await _database.ref('$liveSlotsPath/$lotId/$slotId').update(
       <String, dynamic>{
-        'status': status.value,
+        'status': SlotStatus.available.value,
+        'plate_number': null,
+        'booking_id': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       },
     );
@@ -791,6 +821,8 @@ class BookingService {
     if (slot.isReserved) {
       await slotRef.update(<String, dynamic>{
         'status': SlotStatus.available.value,
+        'plate_number': null,
+        'booking_id': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       });
     }

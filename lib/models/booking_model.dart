@@ -79,6 +79,12 @@ class BookingModel {
   /// Encoded QR code payload for entry/exit gate verification.
   final String qrCode;
 
+  /// Vehicle license plate number associated with the booking.
+  final String plateNumber;
+
+  /// Simulated or actual payment method label used for checkout.
+  final String paymentMethod;
+
   /// Timestamp when the booking record was created.
   final DateTime createdAt;
 
@@ -94,6 +100,8 @@ class BookingModel {
     required this.paymentStatus,
     required this.bookingStatus,
     required this.qrCode,
+    this.plateNumber = '',
+    this.paymentMethod = '',
     required this.createdAt,
   });
 
@@ -131,6 +139,13 @@ class BookingModel {
         (map['bookingStatus'] ?? map['booking_status'])?.toString(),
       ),
       qrCode: map['qrCode']?.toString() ?? map['qr_code']?.toString() ?? '',
+      plateNumber: map['plateNumber']?.toString() ??
+          map['plate_number']?.toString() ??
+          map['licensePlate']?.toString() ??
+          '',
+      paymentMethod: map['paymentMethod']?.toString() ??
+          map['payment_method']?.toString() ??
+          '',
       createdAt: _parseDateTime(map['createdAt'] ?? map['created_at']),
     );
   }
@@ -148,6 +163,8 @@ class BookingModel {
       'paymentStatus': paymentStatus.value,
       'bookingStatus': bookingStatus.value,
       'qrCode': qrCode,
+      'plateNumber': plateNumber,
+      'paymentMethod': paymentMethod,
       'createdAt': Timestamp.fromDate(createdAt.toUtc()),
     };
   }
@@ -164,6 +181,8 @@ class BookingModel {
     PaymentStatus? paymentStatus,
     BookingStatus? bookingStatus,
     String? qrCode,
+    String? plateNumber,
+    String? paymentMethod,
     DateTime? createdAt,
   }) {
     return BookingModel(
@@ -177,6 +196,8 @@ class BookingModel {
       paymentStatus: paymentStatus ?? this.paymentStatus,
       bookingStatus: bookingStatus ?? this.bookingStatus,
       qrCode: qrCode ?? this.qrCode,
+      plateNumber: plateNumber ?? this.plateNumber,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
       createdAt: createdAt ?? this.createdAt,
     );
   }

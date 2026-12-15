@@ -1,20 +1,207 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_lot_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
+import 'package:smart_parking/screens/my_bookings_screen.dart';
+import 'package:smart_parking/screens/payment_screen.dart';
+import 'package:smart_parking/widgets/booking_bottom_sheet.dart';
 
 void main() {
-  testWidgets('SmartParkingApp renders placeholder home screen', (tester) async {
+  testWidgets('SmartParkingApp renders two-tab NavigationBar safely',
+      (tester) async {
     await tester.pumpWidget(
-      const SmartParkingApp(firebaseInitialized: true),
+      const SmartParkingApp(firebaseInitialized: false),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Live Spots Test'), findsWidgets);
+    expect(find.text('My Bookings'), findsOneWidget);
+    expect(find.text('Firebase Not Connected'), findsOneWidget);
+  });
+
+  group('Section 3 Booking, Payment & QR Pass UI', () {
+    testWidgets(
+      'BookingBottomSheet validates plate, updates live total, and navigates to PaymentScreen',
+      (tester) async {
+        final slot = ParkingSlotModel(
+          slotId: 'A05',
+          status: SlotStatus.available,
+          type: SlotType.evCharging,
+          lastUpdated: DateTime.utc(2026, 12, 15, 9, 0),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () => BookingBottomSheet.show(
+                      context,
+                      slot,
+                      lotId: 'lot_01',
+                    ),
+                    child: const Text('Open Sheet'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Spot A05'), findsOneWidget);
+        expect(find.text('EV Charging'), findsOneWidget);
+        expect(find.text('₺35.00'), findsWidgets);
+
+        // Selecting 3 Hours updates Total Price from ₺35.00 to ₺105.00.
+        await tester.tap(find.text('3 Hours'));
+        await tester.pumpAndSettle();
+        expect(find.text('₺105.00'), findsOneWidget);
+
+        // Validation blocks empty plate submission.
+        await tester.tap(find.text('Proceed to Payment'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Please enter your vehicle license plate.'),
+          findsOneWidget,
+        );
+
+        // Entering valid plate navigates to PaymentScreen.
+        await tester.enterText(find.byType(TextFormField), '38 ABC 123');
+        await tester.tap(find.text('Proceed to Payment'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Checkout & Payment'), findsOneWidget);
+        expect(find.text('38 ABC 123'), findsOneWidget);
+        expect(find.text('3 Hours'), findsOneWidget);
+        expect(find.text('₺105.00'), findsOneWidget);
+      },
     );
 
-    expect(find.text('Smart Parking Management System'), findsOneWidget);
-    expect(find.text('Smart Parking Backend Ready'), findsOneWidget);
-    expect(find.text('Firebase Status: Connected'), findsOneWidget);
+    testWidgets(
+      'PaymentScreen displays summary and selectable simulated payment methods',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: PaymentScreen(
+              spotId: 'A01',
+              spotName: 'Spot A01',
+              lotId: 'lot_01',
+              zoneAndType: 'Zone A • Standard',
+              plateNumber: '38 ABC 123',
+              durationHours: 2,
+              hourlyRate: 25.0,
+              totalAmount: 50.0,
+            ),
+          ),
+        );
+
+        expect(find.text('Booking Summary'), findsOneWidget);
+        expect(find.text('A01 (Zone A • Standard)'), findsOneWidget);
+        expect(find.text('38 ABC 123'), findsOneWidget);
+        expect(find.text('2 Hours'), findsOneWidget);
+        expect(find.text('₺50.00'), findsOneWidget);
+
+        expect(find.text('Credit / Debit Card'), findsOneWidget);
+        expect(find.text('Visa •••• 3811 • Expires 09/29'), findsOneWidget);
+        expect(find.text('Apple Pay / Google Pay'), findsOneWidget);
+
+        await tester.scrollUntilVisible(
+          find.text('Smart Wallet'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Smart Wallet'), findsOneWidget);
+
+        await tester.tap(find.text('Smart Wallet'));
+        await tester.pumpAndSettle();
+        expect(find.text('Confirm & Pay • ₺50.00'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'MyBookingsScreen renders active Smart Entry/Exit QR Pass and past bookings',
+      (tester) async {
+        final controller = StreamController<List<BookingModel>>();
+        addTearDown(controller.close);
+
+        final activeBooking = BookingModel(
+          bookingId: 'bk_active_1',
+          userId: 'demo_driver_01',
+          lotId: 'lot_01',
+          slotId: 'A03',
+          startTime: DateTime.utc(2026, 12, 15, 9, 0),
+          endTime: DateTime.utc(2026, 12, 15, 11, 0),
+          totalPrice: 50.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.active,
+          qrCode: 'SPMS|bk_active_1|lot_01|A03|1797325200000',
+          plateNumber: '38 ABC 123',
+          paymentMethod: 'Credit / Debit Card',
+          createdAt: DateTime.utc(2026, 12, 15, 9, 0),
+        );
+
+        final completedBooking = BookingModel(
+          bookingId: 'bk_done_1',
+          userId: 'demo_driver_01',
+          lotId: 'lot_01',
+          slotId: 'A01',
+          startTime: DateTime.utc(2026, 12, 14, 10, 0),
+          endTime: DateTime.utc(2026, 12, 14, 11, 0),
+          totalPrice: 25.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.completed,
+          qrCode: 'SPMS|bk_done_1|lot_01|A01|1797242400000',
+          plateNumber: '34 XYZ 99',
+          paymentMethod: 'Smart Wallet',
+          createdAt: DateTime.utc(2026, 12, 14, 10, 0),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MyBookingsScreen(
+              initialUserId: 'demo_driver_01',
+              bookingsStreamOverride: controller.stream,
+            ),
+          ),
+        );
+
+        controller.add([activeBooking, completedBooking]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Smart Entry/Exit QR Pass'), findsOneWidget);
+        expect(find.text('A03 (lot_01)'), findsOneWidget);
+        expect(find.text('38 ABC 123'), findsOneWidget);
+        expect(find.text('₺50.00'), findsOneWidget);
+        expect(find.text('End Parking & Release Spot'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is DeterministicQrPainter,
+          ),
+          findsOneWidget,
+        );
+
+        await tester.scrollUntilVisible(
+          find.text('Completed & Past (1)'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Completed & Past (1)'), findsOneWidget);
+        expect(find.text('Spot A01 • 34 XYZ 99'), findsOneWidget);
+      },
+    );
   });
 
   group('Data models', () {
@@ -66,7 +253,7 @@ void main() {
       expect(slotIds, ['A1', 'A2', 'A9', 'A10']);
     });
 
-    test('BookingModel serializes and evaluates 15-minute grace period', () {
+    test('BookingModel serializes plateNumber and evaluates 15-minute grace period', () {
       final startTime = DateTime.utc(2026, 12, 13, 12, 0);
       final endTime = DateTime.utc(2026, 12, 13, 14, 0);
       final booking = BookingModel(
@@ -80,15 +267,20 @@ void main() {
         paymentStatus: PaymentStatus.paid,
         bookingStatus: BookingStatus.active,
         qrCode: 'SPMS|bk_001|lot_01|A4|1797163200000',
+        plateNumber: '38 ABC 123',
+        paymentMethod: 'Credit / Debit Card',
         createdAt: DateTime.utc(2026, 12, 13, 11, 30),
       );
 
       final map = booking.toMap();
       expect(map['startTime'], isA<Timestamp>());
+      expect(map['plateNumber'], '38 ABC 123');
       final restored = BookingModel.fromMap(map);
       expect(restored.bookingId, 'bk_001');
       expect(restored.paymentStatus, PaymentStatus.paid);
       expect(restored.bookingStatus, BookingStatus.active);
+      expect(restored.plateNumber, '38 ABC 123');
+      expect(restored.paymentMethod, 'Credit / Debit Card');
 
       expect(
         restored.isGracePeriodExpired(
