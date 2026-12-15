@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../core/app_state_controller.dart';
 import '../models/booking_model.dart';
 import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
@@ -34,6 +35,15 @@ class MyBookingsScreen extends StatefulWidget {
   /// Optional clock override for deterministic countdown widget tests.
   final DateTime Function()? nowProvider;
 
+  /// Whether Firebase is initialized and available on this device.
+  final bool firebaseAvailable;
+
+  /// Optional callback to return to the Map / Parking tab when browsing spots.
+  final VoidCallback? onBrowseParking;
+
+  /// Optional newly created booking forwarded when [PaymentScreen] pushes directly.
+  final BookingModel? initialBooking;
+
   /// Creates a [MyBookingsScreen].
   const MyBookingsScreen({
     super.key,
@@ -44,6 +54,9 @@ class MyBookingsScreen extends StatefulWidget {
     this.parkingService,
     this.slotStreamBuilder,
     this.nowProvider,
+    this.firebaseAvailable = true,
+    this.onBrowseParking,
+    this.initialBooking,
   });
 
   @override
@@ -54,10 +67,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   String? _resolvedUserId;
   bool _resolvingUser = true;
   final Set<String> _releasingBookingIds = <String>{};
+  final List<BookingModel> _standaloneBookings = <BookingModel>[];
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialBooking != null) {
+      _standaloneBookings.add(widget.initialBooking!);
+    }
     _initUserSession();
   }
 
@@ -68,7 +85,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       return;
     }
 
-    if (widget.bookingsStreamOverride != null) {
+    if (widget.bookingsStreamOverride != null || !widget.firebaseAvailable) {
       _resolvedUserId = UserSessionHelper.fallbackDemoUid;
       _resolvingUser = false;
       return;
@@ -84,6 +101,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     });
   }
 
+  String _resolveRtdbLotId(String lotId) =>
+      (lotId.startsWith('osm_') || lotId.startsWith('fallback_'))
+          ? ParkingService.defaultLotId
+          : lotId;
+
   Future<void> _endParkingAndReleaseSpot(BookingModel booking) async {
     if (_releasingBookingIds.contains(booking.bookingId)) {
       return;
@@ -93,12 +115,59 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       _releasingBookingIds.add(booking.bookingId);
     });
 
+    final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+    final rtdbLotId = _resolveRtdbLotId(booking.lotId);
+
     try {
-      final service = widget.bookingService ?? BookingService();
-      await service.completeBooking(booking.bookingId);
+      var releasedRemotely = false;
+      if (widget.bookingService != null || hasLiveFirebase) {
+        final service = widget.bookingService ?? BookingService();
+        try {
+          await service
+              .completeBooking(booking.bookingId)
+              .timeout(const Duration(seconds: 6));
+          releasedRemotely = true;
+        } on StateError {
+          // Local/RTDB-only booking: fall through to RTDB release below.
+        } on FirebaseException {
+          // Fall through to RTDB release below.
+        } on TimeoutException {
+          // Fall through to RTDB release below.
+        }
+      }
+
+      if (!releasedRemotely &&
+          (widget.parkingService != null || hasLiveFirebase)) {
+        final ps = widget.parkingService ?? ParkingService();
+        try {
+          await ps
+              .updateSlotStatus(
+                lotId: rtdbLotId,
+                slotId: booking.slotId,
+                status: SlotStatus.available,
+              )
+              .timeout(const Duration(seconds: 5));
+        } on FirebaseException catch (error) {
+          if (error.code != 'no-app') {
+            rethrow;
+          }
+        }
+      }
+
       if (!mounted) {
         return;
       }
+
+      AppStateScope.maybeOf(context)?.markBookingCompleted(booking.bookingId);
+      for (var i = 0; i < _standaloneBookings.length; i++) {
+        if (_standaloneBookings[i].bookingId == booking.bookingId) {
+          _standaloneBookings[i] = _standaloneBookings[i].copyWith(
+            bookingStatus: BookingStatus.completed,
+            paymentStatus: PaymentStatus.paid,
+          );
+        }
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -133,11 +202,42 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     if (uid == null || uid.isEmpty) {
       return null;
     }
-    if (widget.bookingService == null && Firebase.apps.isEmpty) {
+    if (widget.bookingService == null &&
+        (!widget.firebaseAvailable || Firebase.apps.isEmpty)) {
       return null;
     }
     final service = widget.bookingService ?? BookingService();
     return service.streamUserBookings(uid);
+  }
+
+  List<BookingModel> _mergeWithLocalBookings(
+    List<BookingModel> remoteBookings,
+    AppStateController? appState,
+  ) {
+    if (widget.bookingsStreamOverride != null) {
+      return remoteBookings;
+    }
+
+    final byId = <String, BookingModel>{
+      for (final b in remoteBookings) b.bookingId: b,
+    };
+
+    for (final standalone in _standaloneBookings) {
+      byId.putIfAbsent(standalone.bookingId, () => standalone);
+    }
+
+    if (appState != null) {
+      for (final record in appState.allBookings) {
+        final local = record.booking.plateNumber.isNotEmpty
+            ? record.booking
+            : record.booking.copyWith(plateNumber: record.plateNumber);
+        byId.putIfAbsent(local.bookingId, () => local);
+      }
+    }
+
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return merged;
   }
 
   @override
@@ -160,9 +260,17 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
+    final appState = AppStateScope.maybeOf(context);
     final stream = _buildBookingsStream();
     if (stream == null) {
-      return _EmptyBookingsView(
+      if (appState != null || _standaloneBookings.isNotEmpty) {
+        final localBookings = _mergeWithLocalBookings(
+          const <BookingModel>[],
+          appState,
+        );
+        return _buildBookingsList(context, localBookings);
+      }
+      return const _EmptyBookingsView(
         title: 'Firebase Not Connected',
         subtitle:
             'Connect Firebase configuration to stream live bookings and QR passes.',
@@ -178,70 +286,137 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         }
 
         if (snapshot.hasError) {
+          if (appState != null) {
+            final localBookings = _mergeWithLocalBookings(
+              const <BookingModel>[],
+              appState,
+            );
+            return _buildBookingsList(context, localBookings);
+          }
           return _EmptyBookingsView(
             title: 'Unable to Load Bookings',
             subtitle: snapshot.error.toString(),
           );
         }
 
-        final allBookings = snapshot.data ?? const <BookingModel>[];
-        if (allBookings.isEmpty) {
-          return const _EmptyBookingsView(
-            title: 'No Bookings Yet',
-            subtitle:
-                'Reserve an available parking spot to generate your Smart Entry/Exit QR Pass.',
-          );
-        }
-
-        final activeBookings = allBookings
-            .where((b) => b.bookingStatus == BookingStatus.active)
-            .toList();
-        final pastBookings = allBookings
-            .where((b) => b.bookingStatus != BookingStatus.active)
-            .toList();
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            if (activeBookings.isNotEmpty) ...[
-              _SectionHeader(
-                title: 'Active Passes (${activeBookings.length})',
-                icon: Icons.qr_code_2,
-              ),
-              const SizedBox(height: 10),
-              ...activeBookings.map(
-                (booking) => Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _ActiveQrPassCard(
-                    key: ValueKey<String>(booking.bookingId),
-                    booking: booking,
-                    isReleasing:
-                        _releasingBookingIds.contains(booking.bookingId),
-                    onReleasePressed: () => _endParkingAndReleaseSpot(booking),
-                    parkingService: widget.parkingService,
-                    slotStreamBuilder: widget.slotStreamBuilder,
-                    nowProvider: widget.nowProvider,
-                  ),
-                ),
-              ),
-            ],
-            if (pastBookings.isNotEmpty) ...[
-              if (activeBookings.isNotEmpty) const SizedBox(height: 8),
-              _SectionHeader(
-                title: 'Completed & Past (${pastBookings.length})',
-                icon: Icons.history,
-              ),
-              const SizedBox(height: 10),
-              ...pastBookings.map(
-                (booking) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _PastBookingTile(booking: booking),
-                ),
-              ),
-            ],
-          ],
+        final allBookings = _mergeWithLocalBookings(
+          snapshot.data ?? const <BookingModel>[],
+          appState,
         );
+        return _buildBookingsList(context, allBookings);
       },
+    );
+  }
+
+  Widget _buildBookingsList(
+    BuildContext context,
+    List<BookingModel> allBookings,
+  ) {
+    if (allBookings.isEmpty) {
+      return _EmptyBookingsView(
+        title: 'No Bookings Yet',
+        subtitle:
+            'Reserve an available parking spot to generate your Smart Entry/Exit QR Pass.',
+        actionLabel:
+            widget.onBrowseParking != null ? 'Find Parking Spot' : null,
+        onAction: widget.onBrowseParking,
+      );
+    }
+
+    final activeBookings = allBookings
+        .where((b) => b.bookingStatus == BookingStatus.active)
+        .toList();
+    final pastBookings = allBookings
+        .where((b) => b.bookingStatus != BookingStatus.active)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _SectionHeader(
+          title: 'Active Passes (${activeBookings.length})',
+          icon: Icons.qr_code_2,
+        ),
+        const SizedBox(height: 10),
+        if (activeBookings.isEmpty)
+          Card(
+            elevation: 0,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  Icon(
+                    Icons.local_parking_rounded,
+                    size: 36,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'No active reservations',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Select an available parking spot to generate your Smart Entry/Exit QR Pass.',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  if (widget.onBrowseParking != null) ...[
+                    const SizedBox(height: 14),
+                    FilledButton.icon(
+                      key: const Key('browse_parking_from_bookings_button'),
+                      onPressed: widget.onBrowseParking,
+                      icon: const Icon(Icons.map_outlined),
+                      label: const Text('Find Parking Spot'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          )
+        else
+          ...activeBookings.map(
+            (booking) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _ActiveQrPassCard(
+                key: ValueKey<String>(booking.bookingId),
+                booking: booking,
+                isReleasing:
+                    _releasingBookingIds.contains(booking.bookingId),
+                onReleasePressed: () => _endParkingAndReleaseSpot(booking),
+                parkingService: widget.parkingService,
+                slotStreamBuilder: widget.slotStreamBuilder,
+                nowProvider: widget.nowProvider,
+                firebaseAvailable: widget.firebaseAvailable,
+              ),
+            ),
+          ),
+        if (pastBookings.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _SectionHeader(
+            title: 'Completed & Past (${pastBookings.length})',
+            icon: Icons.history,
+          ),
+          const SizedBox(height: 10),
+          ...pastBookings.map(
+            (booking) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _PastBookingTile(booking: booking),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -281,6 +456,7 @@ class _ActiveQrPassCard extends StatefulWidget {
   final Stream<ParkingSlotModel?> Function(String lotId, String slotId)?
       slotStreamBuilder;
   final DateTime Function()? nowProvider;
+  final bool firebaseAvailable;
 
   const _ActiveQrPassCard({
     super.key,
@@ -290,6 +466,7 @@ class _ActiveQrPassCard extends StatefulWidget {
     this.parkingService,
     this.slotStreamBuilder,
     this.nowProvider,
+    this.firebaseAvailable = true,
   });
 
   @override
@@ -340,7 +517,8 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
         widget.booking.slotId,
       );
     }
-    if (widget.parkingService != null || Firebase.apps.isNotEmpty) {
+    if (widget.parkingService != null ||
+        (widget.firebaseAvailable && Firebase.apps.isNotEmpty)) {
       final service = widget.parkingService ?? ParkingService();
       return service.streamSlot(
         lotId: widget.booking.lotId,
@@ -727,10 +905,14 @@ class _PastBookingTile extends StatelessWidget {
 class _EmptyBookingsView extends StatelessWidget {
   final String title;
   final String subtitle;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   const _EmptyBookingsView({
     required this.title,
     required this.subtitle,
+    this.actionLabel,
+    this.onAction,
   });
 
   @override
@@ -763,6 +945,15 @@ class _EmptyBookingsView extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
             ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                key: const Key('browse_parking_from_bookings_button'),
+                onPressed: onAction,
+                icon: const Icon(Icons.map_outlined),
+                label: Text(actionLabel!),
+              ),
+            ],
           ],
         ),
       ),

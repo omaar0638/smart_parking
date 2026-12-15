@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/app_state_controller.dart';
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
 import '../screens/payment_screen.dart';
+import '../services/booking_service.dart';
+import '../services/parking_service.dart';
 
 /// Normalized spot metadata extracted from a [ParkingSlotModel], [ParkingLotModel],
 /// [Map], or custom spot object passed into [BookingBottomSheet.show].
@@ -23,6 +26,9 @@ class SpotBookingDetails {
   /// Physical type label (for example, `Standard`, `EV Charging`).
   final String typeLabel;
 
+  /// Parsed physical [SlotType] category.
+  final SlotType slotType;
+
   /// Hourly parking fee for this spot.
   final double hourlyRate;
 
@@ -33,6 +39,7 @@ class SpotBookingDetails {
     required this.lotId,
     required this.zoneLabel,
     required this.typeLabel,
+    this.slotType = SlotType.standard,
     required this.hourlyRate,
   });
 
@@ -58,6 +65,7 @@ class SpotBookingDetails {
             : 'lot_01',
         zoneLabel: zone,
         typeLabel: typeLabel,
+        slotType: spot.type,
         hourlyRate: resolvedRate,
       );
     }
@@ -71,6 +79,7 @@ class SpotBookingDetails {
             : (spot.id.isNotEmpty ? spot.id : 'lot_01'),
         zoneLabel: spot.address.isNotEmpty ? spot.address : 'Main Zone',
         typeLabel: 'Standard',
+        slotType: SlotType.standard,
         hourlyRate:
             hourlyRateOverride ?? (spot.pricePerHour > 0 ? spot.pricePerHour : 25.0),
       );
@@ -108,6 +117,7 @@ class SpotBookingDetails {
         lotId: lotId,
         zoneLabel: zoneLabel,
         typeLabel: typeLabel,
+        slotType: slotType,
         hourlyRate: hourlyRate,
       );
     }
@@ -147,6 +157,7 @@ class SpotBookingDetails {
       lotId: lotId,
       zoneLabel: zoneLabel,
       typeLabel: _formatSlotType(slotType),
+      slotType: slotType,
       hourlyRate: hourlyRate,
     );
   }
@@ -228,10 +239,30 @@ class BookingBottomSheet extends StatefulWidget {
   /// Normalized details of the selected parking spot.
   final SpotBookingDetails details;
 
+  /// Optional facility name shown in checkout and booking history.
+  final String? lotName;
+
+  /// Optional injected [BookingService] forwarded to [PaymentScreen].
+  final BookingService? bookingService;
+
+  /// Optional injected [ParkingService] forwarded to [PaymentScreen].
+  final ParkingService? parkingService;
+
+  /// Whether Firebase is initialized and available on this device.
+  final bool firebaseAvailable;
+
+  /// Optional callback invoked when checkout succeeds.
+  final VoidCallback? onReservationCompleted;
+
   /// Creates a [BookingBottomSheet] for [details].
   const BookingBottomSheet({
     super.key,
     required this.details,
+    this.lotName,
+    this.bookingService,
+    this.parkingService,
+    this.firebaseAvailable = true,
+    this.onReservationCompleted,
   });
 
   /// Opens the reusable booking modal sheet for any [spot] object.
@@ -239,7 +270,12 @@ class BookingBottomSheet extends StatefulWidget {
     BuildContext context,
     dynamic spot, {
     String? lotId,
+    String? lotName,
     double? hourlyRate,
+    BookingService? bookingService,
+    ParkingService? parkingService,
+    bool firebaseAvailable = true,
+    VoidCallback? onReservationCompleted,
   }) {
     final details = SpotBookingDetails.fromDynamic(
       spot,
@@ -255,7 +291,14 @@ class BookingBottomSheet extends StatefulWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) => BookingBottomSheet(details: details),
+      builder: (_) => BookingBottomSheet(
+        details: details,
+        lotName: lotName,
+        bookingService: bookingService,
+        parkingService: parkingService,
+        firebaseAvailable: firebaseAvailable,
+        onReservationCompleted: onReservationCompleted,
+      ),
     );
   }
 
@@ -269,6 +312,22 @@ class _BookingBottomSheetState extends State<BookingBottomSheet> {
   final _formKey = GlobalKey<FormState>();
   final _plateController = TextEditingController();
   int _selectedHours = 1;
+  bool _seededPlateFromScope = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_seededPlateFromScope) {
+      return;
+    }
+    _seededPlateFromScope = true;
+    final scopePlate = AppStateScope.maybeOf(context)?.defaultPlateNumber;
+    if (scopePlate != null &&
+        scopePlate.trim().isNotEmpty &&
+        _plateController.text.isEmpty) {
+      _plateController.text = scopePlate.trim().toUpperCase();
+    }
+  }
 
   @override
   void dispose() {
@@ -314,11 +373,17 @@ class _BookingBottomSheetState extends State<BookingBottomSheet> {
           spotId: details.spotId,
           spotName: details.spotName,
           lotId: details.lotId,
+          lotName: widget.lotName,
           zoneAndType: details.zoneAndType,
+          slotType: details.slotType,
           plateNumber: plateNumber,
           durationHours: durationHours,
           hourlyRate: details.hourlyRate,
           totalAmount: totalAmount,
+          bookingService: widget.bookingService,
+          parkingService: widget.parkingService,
+          firebaseAvailable: widget.firebaseAvailable,
+          onReservationCompleted: widget.onReservationCompleted,
         ),
       ),
     );

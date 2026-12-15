@@ -1,8 +1,15 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../core/app_state_controller.dart';
 import '../models/booking_model.dart';
+import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
+import '../services/parking_service.dart';
 import '../services/user_session_helper.dart';
+import 'home/main_shell_screen.dart';
 import 'my_bookings_screen.dart';
 
 /// Simulated payment methods supported by [PaymentScreen].
@@ -46,8 +53,14 @@ class PaymentScreen extends StatefulWidget {
   /// Target parking lot identifier (for example, `lot_01`).
   final String lotId;
 
+  /// Optional human-readable parking lot name.
+  final String? lotName;
+
   /// Zone and physical spot type subtitle.
   final String zoneAndType;
+
+  /// Physical slot category for booking history display.
+  final SlotType slotType;
 
   /// Validated vehicle license plate number.
   final String plateNumber;
@@ -64,8 +77,17 @@ class PaymentScreen extends StatefulWidget {
   /// Optional injected [BookingService] for unit/widget testing.
   final BookingService? bookingService;
 
+  /// Optional injected [ParkingService] for RTDB updates.
+  final ParkingService? parkingService;
+
+  /// Whether Firebase is initialized and available on this device.
+  final bool firebaseAvailable;
+
   /// Optional UID resolver override for testing.
   final Future<String> Function()? userIdResolver;
+
+  /// Optional callback invoked after reservation completes.
+  final VoidCallback? onReservationCompleted;
 
   /// Creates a [PaymentScreen].
   const PaymentScreen({
@@ -73,13 +95,18 @@ class PaymentScreen extends StatefulWidget {
     required this.spotId,
     required this.spotName,
     required this.lotId,
+    this.lotName,
     required this.zoneAndType,
+    this.slotType = SlotType.standard,
     required this.plateNumber,
     required this.durationHours,
     required this.hourlyRate,
     required this.totalAmount,
     this.bookingService,
+    this.parkingService,
+    this.firebaseAvailable = true,
     this.userIdResolver,
+    this.onReservationCompleted,
   });
 
   @override
@@ -89,6 +116,78 @@ class PaymentScreen extends StatefulWidget {
 class _PaymentScreenState extends State<PaymentScreen> {
   SimulatedPaymentMethod _selectedMethod = SimulatedPaymentMethod.card;
   bool _isProcessing = false;
+
+  String get _rtdbLotId =>
+      (widget.lotId.startsWith('osm_') || widget.lotId.startsWith('fallback_'))
+          ? ParkingService.defaultLotId
+          : widget.lotId;
+
+  String get _facilityTitle =>
+      (widget.lotName != null && widget.lotName!.trim().isNotEmpty)
+          ? widget.lotName!.trim()
+          : 'Central Plaza Smart Garage';
+
+  Future<BookingModel> _reserveViaRtdb({
+    required ParkingService parkingService,
+    required String userId,
+    required DateTime startUtc,
+    required DateTime endUtc,
+  }) async {
+    try {
+      final currentSlots = await parkingService
+          .fetchSlotsOnce(_rtdbLotId)
+          .timeout(const Duration(seconds: 5));
+      for (final slot in currentSlots) {
+        if (slot.slotId == widget.spotId && !slot.isAvailable) {
+          throw StateError(
+            'Slot ${widget.spotId} is currently ${slot.status.value} and cannot be booked.',
+          );
+        }
+      }
+      await parkingService
+          .updateSlotStatus(
+            lotId: _rtdbLotId,
+            slotId: widget.spotId,
+            status: SlotStatus.reserved,
+          )
+          .timeout(const Duration(seconds: 5));
+    } on FirebaseException catch (error) {
+      if (error.code != 'no-app') {
+        rethrow;
+      }
+    }
+
+    return _buildLocalBooking(
+      userId: userId,
+      startUtc: startUtc,
+      endUtc: endUtc,
+    );
+  }
+
+  BookingModel _buildLocalBooking({
+    required String userId,
+    required DateTime startUtc,
+    required DateTime endUtc,
+  }) {
+    final bookingId =
+        'BK-${startUtc.millisecondsSinceEpoch.toRadixString(36).toUpperCase()}';
+    return BookingModel(
+      bookingId: bookingId,
+      userId: userId,
+      lotId: _rtdbLotId,
+      slotId: widget.spotId,
+      startTime: startUtc,
+      endTime: endUtc,
+      totalPrice: widget.totalAmount,
+      paymentStatus: PaymentStatus.paid,
+      bookingStatus: BookingStatus.active,
+      qrCode:
+          'SPMS|$bookingId|$_rtdbLotId|${widget.spotId}|${startUtc.millisecondsSinceEpoch}',
+      plateNumber: widget.plateNumber,
+      paymentMethod: _selectedMethod.title,
+      createdAt: startUtc,
+    );
+  }
 
   Future<void> _confirmAndPay() async {
     if (_isProcessing) {
@@ -108,24 +207,80 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
       final nowUtc = DateTime.now().toUtc();
       final endUtc = nowUtc.add(Duration(hours: widget.durationHours));
-      final service = widget.bookingService ?? BookingService();
+      final hasLiveFirebase =
+          widget.firebaseAvailable && Firebase.apps.isNotEmpty;
 
-      await service.createBooking(
-        userId: uid,
-        lotId: widget.lotId,
-        slotId: widget.spotId,
-        startTime: nowUtc,
-        endTime: endUtc,
-        totalPrice: widget.totalAmount,
-        pricePerHour: widget.hourlyRate,
-        paymentStatus: PaymentStatus.paid,
-        plateNumber: widget.plateNumber,
-        paymentMethod: _selectedMethod.title,
-      );
+      BookingModel createdBooking;
+      var persistedInFirestore = false;
+
+      if (widget.bookingService != null || hasLiveFirebase) {
+        final service = widget.bookingService ?? BookingService();
+        try {
+          createdBooking = await service
+              .createBooking(
+                userId: uid,
+                lotId: _rtdbLotId,
+                slotId: widget.spotId,
+                startTime: nowUtc,
+                endTime: endUtc,
+                totalPrice: widget.totalAmount,
+                pricePerHour: widget.hourlyRate,
+                paymentStatus: PaymentStatus.paid,
+                plateNumber: widget.plateNumber,
+                paymentMethod: _selectedMethod.title,
+              )
+              .timeout(const Duration(seconds: 6));
+          persistedInFirestore = true;
+        } on StateError {
+          rethrow;
+        } on ArgumentError {
+          rethrow;
+        } on FirebaseException {
+          createdBooking = await _reserveViaRtdb(
+            parkingService: widget.parkingService ?? ParkingService(),
+            userId: uid,
+            startUtc: nowUtc,
+            endUtc: endUtc,
+          );
+        } on TimeoutException {
+          createdBooking = await _reserveViaRtdb(
+            parkingService: widget.parkingService ?? ParkingService(),
+            userId: uid,
+            startUtc: nowUtc,
+            endUtc: endUtc,
+          );
+        }
+      } else if (widget.parkingService != null) {
+        createdBooking = await _reserveViaRtdb(
+          parkingService: widget.parkingService!,
+          userId: uid,
+          startUtc: nowUtc,
+          endUtc: endUtc,
+        );
+      } else {
+        createdBooking = _buildLocalBooking(
+          userId: uid,
+          startUtc: nowUtc,
+          endUtc: endUtc,
+        );
+      }
 
       if (!mounted) {
         return;
       }
+
+      AppStateScope.maybeOf(context)?.addBookingRecord(
+        LocalBookingRecord(
+          booking: createdBooking,
+          facilityName: _facilityTitle,
+          slotType: widget.slotType,
+          plateNumber: widget.plateNumber,
+          durationHours: widget.durationHours,
+          paymentMethodLabel: _selectedMethod.title,
+          persistedInFirestore: persistedInFirestore,
+        ),
+      );
+      widget.onReservationCompleted?.call();
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -135,9 +290,22 @@ class _PaymentScreenState extends State<PaymentScreen> {
         ),
       );
 
+      final shell = MainShellScope.maybeOf(context);
+      if (shell != null) {
+        Navigator.of(context).pop();
+        shell.openTab(1);
+        return;
+      }
+
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
-          builder: (_) => MyBookingsScreen(initialUserId: uid),
+          builder: (_) => MyBookingsScreen(
+            initialUserId: uid,
+            initialBooking: createdBooking,
+            bookingService: widget.bookingService,
+            parkingService: widget.parkingService,
+            firebaseAvailable: widget.firebaseAvailable,
+          ),
         ),
       );
     } catch (error) {
