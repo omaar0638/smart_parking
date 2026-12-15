@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/app_localizations.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../models/user_model.dart';
@@ -270,14 +271,22 @@ class _MapScreenState extends State<MapScreen> {
   // Current location
   // ---------------------------------------------------------------------------
 
-  /// Requests real browser/device geolocation, draws the blue dot, animates the
-  /// camera to the user, and loads real nearby OSM parking lots.
+  /// Requests real browser/device geolocation (6-second timeout), draws the blue
+  /// dot, and smoothly centers the camera on the user. It never calculates or
+  /// draws a route; directions only run when the user explicitly requests them.
   Future<void> _handleMyLocationTap() async {
     if (_isLocatingUser) return;
 
     // Start the geolocation request synchronously inside the tap gesture so the
     // browser permission prompt is always triggered on Flutter Web.
-    final locationFuture = _detectLocation();
+    Future<UserLocationOutcome> locationFuture;
+    try {
+      locationFuture = _detectLocation();
+    } catch (_) {
+      locationFuture = Future<UserLocationOutcome>.value(
+        const UserLocationOutcome.ankaraFallback(),
+      );
+    }
 
     FocusScope.of(context).unfocus();
     setState(() {
@@ -285,15 +294,32 @@ class _MapScreenState extends State<MapScreen> {
       _showSuggestions = false;
     });
 
-    final outcome = await locationFuture;
+    UserLocationOutcome outcome;
+    try {
+      outcome = await locationFuture.timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => const UserLocationOutcome.ankaraFallback(
+          message: 'Location request timed out. Keeping Ankara center active.',
+        ),
+      );
+    } catch (_) {
+      outcome = const UserLocationOutcome.ankaraFallback();
+    }
     if (!mounted) return;
+
+    final l10n = AppLocalizations.of(context);
 
     if (!outcome.isLiveLocation) {
       setState(() => _isLocatingUser = false);
-      _showSnackBar(
-        outcome.message ??
-            'Location permission denied. Keeping Ankara center active.',
-      );
+      final String message;
+      if (l10n.isArabic) {
+        message = outcome.permissionDenied
+            ? l10n.t('locationDenied')
+            : l10n.t('locationUnavailable');
+      } else {
+        message = outcome.message ?? l10n.t('locationDenied');
+      }
+      _showSnackBar(message);
       unawaited(
         _animateCameraTo(
           MapScreen.ankaraCenter.latitude,
@@ -314,43 +340,19 @@ class _MapScreenState extends State<MapScreen> {
       if (!mounted) return;
     }
 
-    final userPlace = NominatimPlace(
-      placeId: 'user_gps',
-      title: 'Your location',
-      displayName: 'Your current location',
-      lat: outcome.lat,
-      lng: outcome.lng,
-      distanceFromAnkaraKm: ParkingSeedData.distanceInKm(
-        fromLat: MapScreen.ankaraCenter.latitude,
-        fromLng: MapScreen.ankaraCenter.longitude,
-        toLat: outcome.lat,
-        toLng: outcome.lng,
-      ),
-    );
-
-    final overpassToken = ++_activeOverpassToken;
+    // The route origin changed, so any previously drawn route is now stale.
     _activeRouteToken++;
-    _searchDebounce?.cancel();
-    _searchController.clear();
-
     setState(() {
       _isLocatingUser = false;
       _userLocation = LatLng(outcome.lat, outcome.lng);
       _userAccuracyMeters = outcome.accuracyMeters;
-      _searchQuery = '';
-      _nominatimPlaces = const <NominatimPlace>[];
-      _activeSearchedPlace = userPlace;
-      _isFetchingNearbyParking = true;
-      _nearbyOverpassLots = const <ParkingLotModel>[];
-      _overpassDistancesKm = const <String, double>{};
       _activeRoute = null;
       _activeRouteLotId = null;
       _calculatingRouteLotId = null;
-      _selectedLotId = null;
     });
 
+    _showSnackBar(l10n.t('locationShown'));
     unawaited(_animateCameraTo(outcome.lat, outcome.lng, zoom: 15.5));
-    await _loadNearbyParkingAround(userPlace, overpassToken, areaHint: null);
   }
 
   // ---------------------------------------------------------------------------
@@ -372,39 +374,77 @@ class _MapScreenState extends State<MapScreen> {
 
     final nearest =
         result.parkingLots.isNotEmpty ? result.parkingLots.first : null;
+    _activeRouteToken++;
     setState(() {
       _isFetchingNearbyParking = false;
       _nearbyOverpassLots = result.parkingLots;
       _overpassDistancesKm = result.distanceByLotId;
       _selectedLotId = nearest?.id;
+      _activeRoute = null;
+      _activeRouteLotId = null;
+      _calculatingRouteLotId = null;
     });
 
     if (result.noticeMessage != null) {
       _showSnackBar(result.noticeMessage!);
     }
+    // Only frame the nearest lot; directions are calculated on explicit request.
     if (nearest != null) {
-      await _calculateRouteToLot(nearest);
+      unawaited(_animateCameraTo(nearest.lat, nearest.lng, zoom: 15.0));
     }
   }
 
-  /// Fetches the OSRM driving route from the user (or Ankara center) to [lot],
-  /// draws the polyline, and fits the camera to show origin and destination.
+  /// Builds a local straight-line distance/ETA estimate (no network, no billing).
+  DrivingRouteResult _buildLocalRouteEstimate(LatLng origin, LatLng dest) {
+    final straightKm = ParkingSeedData.distanceInKm(
+      fromLat: origin.latitude,
+      fromLng: origin.longitude,
+      toLat: dest.latitude,
+      toLng: dest.longitude,
+    );
+    final roadKm = straightKm * 1.3;
+    final minutes = math.max(1, (roadKm / 30.0 * 60.0).round());
+    return DrivingRouteResult(
+      polylinePoints: <LatLng>[origin, dest],
+      distanceKm: roadKm,
+      durationMinutes: minutes,
+      stepInstructions: const <String>['Head toward the selected parking lot.'],
+      isFallbackEstimate: true,
+    );
+  }
+
+  /// Fetches the free OSRM driving route from the user (or Ankara center) to
+  /// [lot], falling back to a local estimate. Only called on explicit request.
   Future<void> _calculateRouteToLot(ParkingLotModel lot) async {
     final routeToken = ++_activeRouteToken;
     final origin = _routeOrigin;
+    final dest = LatLng(lot.lat, lot.lng);
 
     setState(() {
       _selectedLotId = lot.id;
       _calculatingRouteLotId = lot.id;
     });
 
-    final route = await _searchHelper.fetchDrivingRoute(
-      originLat: origin.latitude,
-      originLng: origin.longitude,
-      destLat: lot.lat,
-      destLng: lot.lng,
-    );
-    if (!mounted || routeToken != _activeRouteToken) return;
+    DrivingRouteResult route;
+    try {
+      route = await _searchHelper
+          .fetchDrivingRoute(
+            originLat: origin.latitude,
+            originLng: origin.longitude,
+            destLat: lot.lat,
+            destLng: lot.lng,
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      route = _buildLocalRouteEstimate(origin, dest);
+    }
+    if (!mounted) return;
+    if (routeToken != _activeRouteToken) {
+      if (_calculatingRouteLotId == lot.id) {
+        setState(() => _calculatingRouteLotId = null);
+      }
+      return;
+    }
 
     setState(() {
       _calculatingRouteLotId = null;
@@ -433,11 +473,14 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _selectParkingLot(ParkingLotModel lot) async {
+    if (_activeRouteLotId != null && _activeRouteLotId != lot.id) {
+      _clearRoute();
+    }
     setState(() {
       _selectedLotId = lot.id;
       _showSuggestions = false;
     });
-    await _calculateRouteToLot(lot);
+    await _animateCameraTo(lot.lat, lot.lng, zoom: 15.0);
   }
 
   Future<void> _fitCameraToPoints(List<LatLng> points) async {
