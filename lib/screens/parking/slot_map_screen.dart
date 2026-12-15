@@ -9,6 +9,7 @@ import '../../widgets/app_theme.dart';
 import '../../widgets/cad_floorplan_widgets.dart';
 import '../../widgets/parking_seed_data.dart';
 import '../booking/booking_screen.dart';
+import '../splash_screen.dart';
 
 /// Displays an interactive 24-bay dark Architectural CAD Floorplan ("LOT-01")
 /// backed by real-time Firebase Realtime Database updates via [ParkingService].
@@ -360,28 +361,9 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                 ),
                 visualDensity: VisualDensity.compact,
               ),
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xFF2563EB), Color(0xFF1D4ED8)],
-                  ),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF60A5FA)),
-                ),
-                child: const Center(
-                  child: Text(
-                    'P',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 16,
-                    ),
-                  ),
-                ),
+              const ParqEmblem(
+                size: 34,
+                borderRadius: 10,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -399,11 +381,12 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                       ),
                     ),
                     Text(
-                      '${_rtdbLotId.toUpperCase()} • ARCHITECTURAL CAD FLOORPLAN',
+                      'PARQ • ${_rtdbLotId.toUpperCase()} ARCHITECTURAL DECK',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: 'monospace',
+                        fontFeatures: AppTheme.tabularFigures,
                         fontSize: 10,
                         letterSpacing: 0.6,
                         color: CadColors.textMuted,

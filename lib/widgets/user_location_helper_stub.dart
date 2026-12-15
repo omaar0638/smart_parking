@@ -9,7 +9,7 @@ import 'user_location_types.dart';
 Future<UserLocationOutcome> detectCurrentUserLocation() async {
   try {
     final servicesEnabled = await Geolocator.isLocationServiceEnabled()
-        .timeout(const Duration(seconds: 4));
+        .timeout(const Duration(seconds: 3));
     if (!servicesEnabled) {
       return const UserLocationOutcome.ankaraFallback(
         message:
@@ -17,9 +17,11 @@ Future<UserLocationOutcome> detectCurrentUserLocation() async {
       );
     }
 
-    var permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission()
+        .timeout(const Duration(seconds: 6));
     if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
+      permission = await Geolocator.requestPermission()
+          .timeout(const Duration(seconds: 6));
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
@@ -32,15 +34,19 @@ Future<UserLocationOutcome> detectCurrentUserLocation() async {
     final position = await Geolocator.getCurrentPosition(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 10),
+        timeLimit: Duration(seconds: 6),
       ),
-    );
+    ).timeout(const Duration(seconds: 6));
 
     return UserLocationOutcome(
       lat: position.latitude,
       lng: position.longitude,
       isLiveLocation: true,
       accuracyMeters: position.accuracy,
+    );
+  } on TimeoutException {
+    return const UserLocationOutcome.ankaraFallback(
+      message: 'Location request timed out. Keeping Ankara center active.',
     );
   } catch (_) {
     return const UserLocationOutcome.ankaraFallback(

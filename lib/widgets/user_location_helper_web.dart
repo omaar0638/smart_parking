@@ -30,7 +30,7 @@ const String _deniedMessage =
     'Location permission denied. Keeping Ankara center active.';
 
 /// Retrieves the user's live coordinates on Flutter Web via
-/// `navigator.geolocation.getCurrentPosition(success, error, {enableHighAccuracy: true, timeout: 10000})`.
+/// `navigator.geolocation.getCurrentPosition(success, error, {enableHighAccuracy: true, timeout: 6000})`.
 ///
 /// The browser API is invoked synchronously (before any `await`) so that, when this
 /// function is called directly from a tap handler, the request runs inside the user
@@ -65,8 +65,8 @@ Future<UserLocationOutcome> detectCurrentUserLocation() {
 
     final options = JSObject()
       ..['enableHighAccuracy'] = true.toJS
-      ..['timeout'] = 10000.toJS
-      ..['maximumAge'] = 0.toJS;
+      ..['timeout'] = 6000.toJS
+      ..['maximumAge'] = 60000.toJS;
 
     final onSuccess = ((_JSGeolocationPosition position) {
       if (completer.isCompleted) return;
@@ -116,7 +116,7 @@ Future<UserLocationOutcome> detectCurrentUserLocation() {
   }
 
   return completer.future.timeout(
-    const Duration(seconds: 12),
+    const Duration(seconds: 6),
     onTimeout: () => const UserLocationOutcome.ankaraFallback(
       message: 'Location request timed out. Keeping Ankara center active.',
     ),

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:smart_parking/main.dart';
@@ -97,8 +98,12 @@ class _FakeBookingService extends BookingService {
 }
 
 void main() {
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
   testWidgets(
-    'SmartParkingApp routes unauthenticated users to LoginScreen and navigates through MapScreen and SlotMapScreen',
+    'SmartParkingApp plays automatic 2.8s Parq SplashScreen, routes to LoginScreen, and navigates through MapScreen and SlotMapScreen',
     (tester) async {
       await tester.pumpWidget(
         const SmartParkingApp(
@@ -107,8 +112,23 @@ void main() {
         ),
       );
 
-      // Verify LoginScreen renders initially.
+      // Verify automatic Parq SplashScreen renders initially with zero taps using parq_icon.png.
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
+        'Parq',
+      );
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Parq'), findsOneWidget);
+      expect(find.text('Smart Parking'), findsOneWidget);
+      expect(find.text('Welcome Back'), findsNothing);
+
+      // Advance past the automatic 2.8-second intro sequence into LoginScreen.
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pumpAndSettle();
+
+      // Verify LoginScreen renders automatically after splash with Parq icon asset.
       expect(find.text('Welcome Back'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
       expect(find.text('Continue in Demo Mode'), findsOneWidget);
 
       // Enter demo mode to transition to MapScreen.
@@ -118,9 +138,16 @@ void main() {
       await tester.tap(demoButton);
       await tester.pumpAndSettle();
 
-      // Verify default Ankara center coordinates.
-      expect(MapScreen.ankaraCenter.latitude, closeTo(39.9334, 0.0001));
-      expect(MapScreen.ankaraCenter.longitude, closeTo(32.8597, 0.0001));
+      // Verify default Ankara fallback center & keyless OpenStreetMap tile configuration.
+      expect(MapScreen.ankaraCenter.latitude, closeTo(39.9412, 0.0001));
+      expect(MapScreen.ankaraCenter.longitude, closeTo(32.8543, 0.0001));
+      expect(MapScreen.initialZoom, 14.0);
+      expect(
+        MapScreen.osmTileUrl,
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      );
+      expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
+      expect(MapScreen.osmTileUrl.contains('cartocdn'), isFalse);
       expect(ParkingSeedData.referenceLat, closeTo(39.9334, 0.0001));
       expect(ParkingSeedData.referenceLng, closeTo(32.8597, 0.0001));
 
@@ -323,25 +350,23 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      // Verify Ankara bounding box, appended ', Ankara', and User-Agent header.
+      // Verify global search query with soft proximity bias (bounded=0) and User-Agent header.
       expect(nominatimUri, isNotNull);
-      expect(nominatimUri!.queryParameters['q'], 'ulus, Ankara');
-      expect(
-        nominatimUri!.queryParameters['viewbox'],
-        '32.55,40.12,33.15,39.75',
-      );
-      expect(nominatimUri!.queryParameters['bounded'], '1');
-      expect(nominatimUri!.queryParameters['countrycodes'], 'tr');
+      expect(nominatimUri!.queryParameters['q'], 'ulus');
+      expect(nominatimUri!.queryParameters['bounded'], '0');
+      expect(nominatimUri!.queryParameters['viewbox'], isNotEmpty);
       expect(capturedUserAgent, isNotEmpty);
 
-      // Verify Istanbul result was filtered out and Ankara results are shown.
-      expect(find.text('Ulus Beşiktaş'), findsNothing);
+      // Verify local Ankara matches sort by proximity first while global matches are also permitted.
       expect(find.text('Ulus Meydanı'), findsOneWidget);
+      expect(find.text('Ulus Beşiktaş'), findsOneWidget);
 
-      // Verify Ulus Meydanı (closer to Ankara center) appears above Sincan.
+      // Verify Ulus Meydanı (closer to camera center) appears above Sincan and Istanbul.
       final ulusTopLeft = tester.getTopLeft(find.text('Ulus Meydanı'));
       final sincanTopLeft = tester.getTopLeft(find.text('Ulus Parkı Sincan'));
+      final istanbulTopLeft = tester.getTopLeft(find.text('Ulus Beşiktaş'));
       expect(ulusTopLeft.dy, lessThan(sincanTopLeft.dy));
+      expect(sincanTopLeft.dy, lessThan(istanbulTopLeft.dy));
 
       // Tap Ulus Meydanı suggestion to trigger Overpass API real parking fetch.
       await tester.tap(find.text('Ulus Meydanı'));
@@ -354,12 +379,26 @@ void main() {
       expect(overpassDataQuery, contains('way["amenity"="parking"](around:1500,'));
       expect(overpassDataQuery, contains('out center 12;'));
 
-      // Verify real OSM parking names (and descriptive street fallback, never 'Ankara Smart Parking').
+      // Verify real OSM parking names and NO unwanted auto-directions until Directions is tapped.
       expect(find.text('Ulus Katlı Otoparkı'), findsOneWidget);
       expect(find.textContaining('Otopark - Çankırı Caddesi'), findsOneWidget);
       expect(find.text('Ankara Smart Parking'), findsNothing);
       expect(find.text('Ulus Meydanı Smart Parking'), findsNothing);
+      expect(find.text('1.4 km · 4 min'), findsNothing);
+
+      // Explicitly tap Directions on the selected parking card -> renders OSRM route ETA & Close Route button.
+      final directionsBtn = find.text('Directions');
+      await tester.ensureVisible(directionsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(directionsBtn);
+      await tester.pumpAndSettle();
       expect(find.text('1.4 km · 4 min'), findsOneWidget);
+      expect(find.text('Close Route'), findsOneWidget);
+      // Verify live LOT-01 remains available alongside Overpass parking lots.
+      expect(
+        find.textContaining('Central Plaza Smart Garage'),
+        findsOneWidget,
+      );
 
       // Open View Slots on 'Ulus Katlı Otoparkı' and confirm 24-bay grid works.
       final viewSlotsBtn = find.text('View Slots');
@@ -494,10 +533,14 @@ void main() {
   );
 
   testWidgets(
-    'MapScreen My Location button falls back cleanly to Ankara center and renders OSRM route summary and directions',
+    'MapScreen My Location button enforces 6s timeout, never auto-triggers Directions, and routes only on explicit tap',
     (tester) async {
+      var overpassCalls = 0;
+      var osrmCalls = 0;
+
       final mockClient = MockClient((request) async {
         if (request.url.host == 'overpass-api.de') {
+          overpassCalls++;
           final overpassPayload = jsonEncode(<String, dynamic>{
             'elements': <Map<String, dynamic>>[
               <String, dynamic>{
@@ -523,6 +566,7 @@ void main() {
         }
 
         if (request.url.host == 'router.project-osrm.org') {
+          osrmCalls++;
           final osrmPayload = jsonEncode(<String, dynamic>{
             'code': 'Ok',
             'routes': <Map<String, dynamic>>[
@@ -571,7 +615,7 @@ void main() {
         return http.Response('Not Found', 404);
       });
 
-      var simulateLiveGps = false;
+      var locationMode = 'denied';
 
       await tester.pumpWidget(
         MaterialApp(
@@ -579,26 +623,33 @@ void main() {
             firebaseAvailable: false,
             enableNativeMapView: false,
             searchHelper: NominatimSearchHelper(client: mockClient),
-            locationDetector: () async {
-              if (!simulateLiveGps) {
-                return const UserLocationOutcome.ankaraFallback(
-                  permissionDenied: true,
-                  message:
-                      'Location permission denied. Keeping Ankara center active.',
+            locationDetector: () {
+              if (locationMode == 'hang') {
+                return Completer<UserLocationOutcome>().future;
+              }
+              if (locationMode == 'denied') {
+                return Future<UserLocationOutcome>.value(
+                  const UserLocationOutcome.ankaraFallback(
+                    permissionDenied: true,
+                    message:
+                        'Location permission denied. Keeping Ankara center active.',
+                  ),
                 );
               }
-              return const UserLocationOutcome(
-                lat: 39.9255,
-                lng: 32.8560,
-                isLiveLocation: true,
-                accuracyMeters: 25.0,
+              return Future<UserLocationOutcome>.value(
+                const UserLocationOutcome(
+                  lat: 39.9255,
+                  lng: 32.8560,
+                  isLiveLocation: true,
+                  accuracyMeters: 25.0,
+                ),
               );
             },
           ),
         ),
       );
 
-      // 1. Tap circular 'My Location' button when permission is denied -> verify Ankara fallback SnackBar.
+      // 1. Tap circular 'My Location' button when permission is denied -> verify Ankara fallback SnackBar & zero routes.
       final myLocationButton = find.byTooltip('My Location');
       expect(myLocationButton, findsOneWidget);
       await tester.tap(myLocationButton);
@@ -608,22 +659,52 @@ void main() {
         find.textContaining('Keeping Ankara center active'),
         findsOneWidget,
       );
+      expect(osrmCalls, 0);
 
-      // 2. Tap the floating 'Directions' button -> verify OSRM route distance & ETA pill on compact card.
+      // 2. Simulate a hanging browser GPS prompt -> verify non-blocking spinner on GPS button & 6-second timeout fallback.
+      locationMode = 'hang';
+      await tester.tap(myLocationButton);
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.descendant(
+          of: myLocationButton,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Location request timed out. Keeping Ankara center active.'),
+        findsOneWidget,
+      );
+
+      // 3. Explicitly tap 'Directions' -> verify OSRM route distance & ETA pill on compact card.
       final directionsButton = find.byTooltip('Directions');
       expect(directionsButton, findsOneWidget);
       await tester.tap(directionsButton);
       await tester.pumpAndSettle();
 
+      expect(osrmCalls, 1);
       expect(find.text('1.8 km · 5 min'), findsOneWidget);
-      expect(find.text('Start'), findsOneWidget);
+      expect(find.text('Close Route'), findsOneWidget);
+      expect(find.byTooltip('Start'), findsOneWidget);
 
-      // 3. Grant live geolocation and tap 'My Location' again -> verify live nearby Overpass parking & route.
-      simulateLiveGps = true;
+      // 4. Grant live geolocation and tap 'My Location' -> must ONLY center on user, clearing stale route and NEVER auto-routing.
+      locationMode = 'live';
       await tester.tap(myLocationButton);
       await tester.pumpAndSettle();
 
-      expect(find.text('Kızılay Meydan Otoparkı'), findsOneWidget);
+      expect(overpassCalls, 0);
+      expect(osrmCalls, 1);
+      expect(find.text('1.8 km · 5 min'), findsNothing);
+      expect(find.text('Directions'), findsOneWidget);
+      expect(find.text('Showing your current location.'), findsOneWidget);
+
+      // 5. Explicitly tap 'Directions' after locating -> calculates route from user's live coordinates.
+      await tester.tap(find.byTooltip('Directions'));
+      await tester.pumpAndSettle();
+      expect(osrmCalls, 2);
       expect(find.text('1.8 km · 5 min'), findsOneWidget);
     },
   );
@@ -827,6 +908,8 @@ void main() {
           enableNativeMapView: false,
         ),
       );
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pumpAndSettle();
 
       final demoButton = find.text('Continue in Demo Mode');
       await tester.ensureVisible(demoButton);
@@ -896,6 +979,8 @@ void main() {
           enableNativeMapView: false,
         ),
       );
+      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pumpAndSettle();
 
       final demoButton = find.text('Continue in Demo Mode');
       await tester.ensureVisible(demoButton);
@@ -950,13 +1035,16 @@ void main() {
       expect(find.text('34EV777'), findsOneWidget);
       expect(find.text('Work EV'), findsOneWidget);
 
-      // 3. Payment Methods - Add Mock Card & verify Default badge
+      // 3. Payment Methods - verify clean SmartPark Wallet label (no "Wallet Wallet") & Add Mock Card
       await tester.scrollUntilVisible(
         find.byKey(const Key('add_payment_card_button')),
         200,
         scrollable: settingsScrollable,
       );
       await tester.pumpAndSettle();
+      expect(find.textContaining('Wallet Wallet'), findsNothing);
+      expect(find.text('SmartPark Wallet • Balance \$48.50'), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('add_payment_card_button')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -1008,7 +1096,33 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('language_ar')));
       await tester.pumpAndSettle();
-      expect(find.text('العربية'), findsOneWidget);
+
+      // Verify Arabic locale, RTL Directionality, and translated navigation/settings labels.
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+        const Locale('ar'),
+      );
+      expect(
+        Directionality.of(tester.element(find.byKey(const Key('language_ar')))),
+        TextDirection.rtl,
+      );
+      expect(find.text('الخريطة'), findsOneWidget);
+      expect(find.text('حجوزاتي'), findsOneWidget);
+      expect(find.text('الإعدادات'), findsOneWidget);
+      expect(find.text('الحساب والإعدادات'), findsOneWidget);
+
+      // Switch back to English and verify LTR + English labels return immediately.
+      await tester.tap(find.byKey(const Key('language_en')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+        const Locale('en'),
+      );
+      expect(
+        Directionality.of(tester.element(find.byKey(const Key('language_en')))),
+        TextDirection.ltr,
+      );
+      expect(find.text('Account & Settings'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('help_about_tile')),
@@ -1018,7 +1132,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('help_about_tile')));
       await tester.pumpAndSettle();
-      expect(find.text('About Smart Parking'), findsOneWidget);
+      expect(find.text('About Parq'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 

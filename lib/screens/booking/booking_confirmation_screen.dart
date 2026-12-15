@@ -866,6 +866,7 @@ class _SummaryDetailRow extends StatelessWidget {
                     fontWeight:
                         emphasizeValue ? FontWeight.w800 : FontWeight.w600,
                     fontFamily: monospace ? 'monospace' : null,
+                    fontFeatures: AppTheme.tabularFigures,
                   ),
                 ),
               ),

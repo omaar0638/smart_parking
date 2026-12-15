@@ -1,11 +1,11 @@
 {
-    "name": "smart_parking",
-    "short_name": "smart_parking",
+    "name": "Parq",
+    "short_name": "Parq",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#090D16",
+    "theme_color": "#090D16",
+    "description": "Parq — Smart Parking",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

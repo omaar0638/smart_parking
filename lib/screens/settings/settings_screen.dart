@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/app_theme.dart';
@@ -106,17 +107,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _openHelpAboutDialog() {
+    final l10n = AppLocalizations.of(context);
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('About Smart Parking'),
+        title: Text(l10n.t('aboutTitle')),
         content: const SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Smart Parking Management System (v1.0.0)',
+                'Parq — Smart Parking (v1.0.0)',
                 style: TextStyle(fontWeight: FontWeight.w700),
               ),
               SizedBox(height: 10),
@@ -145,17 +147,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _confirmLogOut() async {
+    final l10n = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Log Out'),
-        content: const Text(
-          'Are you sure you want to log out of your Smart Parking session?',
-        ),
+        title: Text(l10n.t('logOut')),
+        content: Text(l10n.t('logOutConfirm')),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(l10n.t('cancel')),
           ),
           FilledButton(
             key: const Key('confirm_logout_button'),
@@ -164,7 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               backgroundColor: AppTheme.occupiedColor,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Log Out'),
+            child: Text(l10n.t('logOut')),
           ),
         ],
       ),
@@ -199,12 +200,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
+    final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Account & Settings'),
+        title: Text(l10n.t('settingsTitle')),
       ),
       body: SafeArea(
         child: Center(
@@ -220,6 +222,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        _SectionHeader(
+                          title: l10n.t('profile'),
+                          icon: Icons.person_outline_rounded,
+                        ),
+                        const SizedBox(height: 12),
                         Row(
                           children: [
                             CircleAvatar(
@@ -281,7 +288,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                'Default Plate: ${appState.defaultPlateNumber}',
+                                l10n.defaultPlateLabel(
+                                  appState.defaultPlateNumber,
+                                ),
                                 style: TextStyle(
                                   color: colorScheme.onSecondaryContainer,
                                   fontSize: 12,
@@ -294,7 +303,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               key: const Key('edit_profile_button'),
                               onPressed: () => _openEditProfileDialog(appState),
                               icon: const Icon(Icons.edit_outlined, size: 18),
-                              label: const Text('Edit Profile'),
+                              label: Text(l10n.t('editProfile')),
                             ),
                           ],
                         ),
@@ -312,13 +321,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _SectionHeader(
-                          title: 'My Vehicles',
+                          title: l10n.t('myVehicles'),
                           icon: Icons.directions_car_filled_outlined,
                           action: TextButton.icon(
                             key: const Key('add_vehicle_button'),
                             onPressed: () => _openVehicleDialog(appState),
                             icon: const Icon(Icons.add_rounded, size: 18),
-                            label: const Text('Add Vehicle'),
+                            label: Text(l10n.t('addVehicle')),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -326,7 +335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: Text(
-                              'No saved vehicles yet. Add a license plate for faster booking.',
+                              l10n.t('noVehicles'),
                               style: textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
                               ),
@@ -360,13 +369,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _SectionHeader(
-                          title: 'Payment Methods',
+                          title: l10n.t('paymentMethods'),
                           icon: Icons.account_balance_wallet_outlined,
                           action: TextButton.icon(
                             key: const Key('add_payment_card_button'),
                             onPressed: () => _openAddCardDialog(appState),
                             icon: const Icon(Icons.add_card_rounded, size: 18),
-                            label: const Text('Add Card'),
+                            label: Text(l10n.t('addCard')),
                           ),
                         ),
                         const SizedBox(height: 8),
@@ -386,20 +395,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 14),
 
-                // 4. Theme Mode Card (Light / Dark / System)
+                // 4. Appearance / Theme Mode Card (Light / Dark / System)
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _SectionHeader(
-                          title: 'Theme Mode',
+                        _SectionHeader(
+                          title: l10n.t('appearance'),
                           icon: Icons.palette_outlined,
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Switch appearance immediately across maps, bookings, and settings.',
+                          l10n.t('themeDescription'),
                           style: textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
@@ -410,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Expanded(
                               child: _ThemeOptionButton(
                                 key: const Key('theme_mode_light'),
-                                label: 'Light',
+                                label: l10n.t('themeLight'),
                                 icon: Icons.light_mode_outlined,
                                 selected: appState.themeMode == ThemeMode.light,
                                 onTap: () =>
@@ -421,7 +430,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Expanded(
                               child: _ThemeOptionButton(
                                 key: const Key('theme_mode_dark'),
-                                label: 'Dark',
+                                label: l10n.t('themeDark'),
                                 icon: Icons.dark_mode_outlined,
                                 selected: appState.themeMode == ThemeMode.dark,
                                 onTap: () =>
@@ -432,7 +441,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Expanded(
                               child: _ThemeOptionButton(
                                 key: const Key('theme_mode_system'),
-                                label: 'System',
+                                label: l10n.t('themeSystem'),
                                 icon: Icons.brightness_auto_outlined,
                                 selected:
                                     appState.themeMode == ThemeMode.system,
@@ -455,10 +464,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Padding(
-                          padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                           child: _SectionHeader(
-                            title: 'Preferences',
+                            title: l10n.t('preferences'),
                             icon: Icons.tune_rounded,
                           ),
                         ),
@@ -466,28 +475,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           key: const Key('pref_booking_reminders'),
                           value: appState.bookingRemindersEnabled,
                           onChanged: appState.setBookingRemindersEnabled,
-                          title: const Text('Booking Reminders'),
-                          subtitle: const Text(
-                            'Notify before reservation start and end times',
-                          ),
+                          title: Text(l10n.t('bookingReminders')),
+                          subtitle: Text(l10n.t('bookingRemindersSub')),
                         ),
                         SwitchListTile(
                           key: const Key('pref_grace_alerts'),
                           value: appState.gracePeriodAlertsEnabled,
                           onChanged: appState.setGracePeriodAlertsEnabled,
-                          title: const Text('15-Min Grace Period Alerts'),
-                          subtitle: const Text(
-                            'Warn when arrival grace window is almost over',
-                          ),
+                          title: Text(l10n.t('graceAlerts')),
+                          subtitle: Text(l10n.t('graceAlertsSub')),
                         ),
                         SwitchListTile(
                           key: const Key('pref_ev_updates'),
                           value: appState.evChargingUpdatesEnabled,
                           onChanged: appState.setEvChargingUpdatesEnabled,
-                          title: const Text('EV Charging Updates'),
-                          subtitle: const Text(
-                            'Status alerts for 22kW EV charging bays',
-                          ),
+                          title: Text(l10n.t('evUpdates')),
+                          subtitle: Text(l10n.t('evUpdatesSub')),
                         ),
                         const Divider(height: 12),
                         Padding(
@@ -499,10 +502,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             children: [
                               const Icon(Icons.translate_rounded, size: 20),
                               const SizedBox(width: 12),
-                              const Expanded(
+                              Expanded(
                                 child: Text(
-                                  'Language',
-                                  style: TextStyle(
+                                  l10n.t('language'),
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     fontSize: 15,
                                   ),
@@ -536,10 +539,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ListTile(
                           key: const Key('help_about_tile'),
                           leading: const Icon(Icons.help_outline_rounded),
-                          title: const Text('Help & About'),
-                          subtitle: const Text(
-                            'Support info, LOT-01 guide, and app version',
-                          ),
+                          title: Text(l10n.t('helpAbout')),
+                          subtitle: Text(l10n.t('helpAboutSub')),
                           trailing: const Icon(Icons.chevron_right_rounded),
                           onTap: _openHelpAboutDialog,
                         ),
@@ -559,7 +560,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     minimumSize: const Size.fromHeight(50),
                   ),
                   icon: const Icon(Icons.logout_rounded),
-                  label: const Text('Log Out'),
+                  label: Text(l10n.t('logOut')),
                 ),
               ],
             ),
@@ -618,6 +619,7 @@ class _VehicleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -664,7 +666,7 @@ class _VehicleRow extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            'Default',
+                            l10n.t('defaultBadge'),
                             style: TextStyle(
                               color: colorScheme.onPrimary,
                               fontSize: 10.5,
@@ -690,7 +692,7 @@ class _VehicleRow extends StatelessWidget {
             TextButton(
               key: Key('set_default_vehicle_${vehicle.id}'),
               onPressed: onSetDefault,
-              child: const Text('Use'),
+              child: Text(l10n.t('useVehicle')),
             ),
           IconButton(
             key: Key('edit_vehicle_${vehicle.id}'),
@@ -728,6 +730,7 @@ class _PaymentMethodRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
     final icon = method.kind == PaymentMethodKind.wallet
         ? Icons.account_balance_wallet_rounded
         : Icons.credit_card_rounded;
@@ -779,7 +782,7 @@ class _PaymentMethodRow extends StatelessWidget {
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
-                            'Default',
+                            l10n.t('defaultBadge'),
                             style: TextStyle(
                               color: colorScheme.onPrimary,
                               fontSize: 10.5,
@@ -794,7 +797,7 @@ class _PaymentMethodRow extends StatelessWidget {
                   Text(
                     method.kind == PaymentMethodKind.wallet
                         ? method.expiry
-                        : 'Expires ${method.expiry}',
+                        : l10n.expiresLabel(method.expiry),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
@@ -807,7 +810,7 @@ class _PaymentMethodRow extends StatelessWidget {
             TextButton(
               key: Key('set_default_payment_${method.id}'),
               onPressed: onSetDefault,
-              child: const Text('Default'),
+              child: Text(l10n.t('defaultBadge')),
             ),
           if (canRemove)
             IconButton(

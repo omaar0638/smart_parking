@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
@@ -97,6 +98,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
+    final l10n = AppLocalizations.of(context);
     final activeBookingCount = appState.activeBookings.length;
 
     return PopScope<Object?>(
@@ -145,10 +147,10 @@ class _MainShellScreenState extends State<MainShellScreen> {
           selectedIndex: _selectedIndex,
           onDestinationSelected: _onDestinationSelected,
           destinations: <NavigationDestination>[
-            const NavigationDestination(
-              icon: Icon(Icons.map_outlined),
-              selectedIcon: Icon(Icons.map_rounded),
-              label: 'Map',
+            NavigationDestination(
+              icon: const Icon(Icons.map_outlined),
+              selectedIcon: const Icon(Icons.map_rounded),
+              label: l10n.t('navMap'),
             ),
             NavigationDestination(
               icon: activeBookingCount > 0
@@ -163,12 +165,12 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       child: const Icon(Icons.confirmation_number_rounded),
                     )
                   : const Icon(Icons.confirmation_number_rounded),
-              label: 'My Bookings',
+              label: l10n.t('navBookings'),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Settings',
+            NavigationDestination(
+              icon: const Icon(Icons.settings_outlined),
+              selectedIcon: const Icon(Icons.settings_rounded),
+              label: l10n.t('navSettings'),
             ),
           ],
         ),
