@@ -800,9 +800,14 @@ class BookingService {
   }) async {
     await _database.ref('$liveSlotsPath/$lotId/$slotId').update(
       <String, dynamic>{
+        'slot_id': slotId,
         'status': SlotStatus.available.value,
         'plate_number': null,
+        'plateNumber': null,
+        'license_plate': null,
         'booking_id': null,
+        'bookingId': null,
+        'reservation_id': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       },
     );
@@ -820,9 +825,14 @@ class BookingService {
     final slot = ParkingSlotModel.fromSnapshot(snapshot);
     if (slot.isReserved) {
       await slotRef.update(<String, dynamic>{
+        'slot_id': slotId,
         'status': SlotStatus.available.value,
         'plate_number': null,
+        'plateNumber': null,
+        'license_plate': null,
         'booking_id': null,
+        'bookingId': null,
+        'reservation_id': null,
         'last_updated': DateTime.now().toUtc().toIso8601String(),
       });
     }

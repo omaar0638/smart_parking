@@ -2402,6 +2402,18 @@
       meterReserved.style.width = `${pct(res)}%`;
     }
 
+    function hasActiveReservationMetadata(slot) {
+      if (!slot) return false;
+      return Boolean(
+        slot.booking_id ||
+        slot.bookingId ||
+        slot.reservation_id ||
+        slot.plate_number ||
+        slot.plateNumber ||
+        slot.license_plate
+      );
+    }
+
     async function persistSlotStatus(slotId, nextStatus, reasonCategory, reasonText) {
       const timestamp = new Date().toISOString();
       const existing = currentSlots[slotId] || {
@@ -2409,12 +2421,35 @@
         type: "standard"
       };
 
-      currentSlots[slotId] = {
+      const nextSlotRecord = {
         ...existing,
         slot_id: slotId,
         status: nextStatus,
         last_updated: timestamp
       };
+
+      const rtdbPatch = {
+        slot_id: slotId,
+        status: nextStatus,
+        last_updated: timestamp
+      };
+
+      if (nextStatus === "available") {
+        delete nextSlotRecord.plate_number;
+        delete nextSlotRecord.plateNumber;
+        delete nextSlotRecord.license_plate;
+        delete nextSlotRecord.booking_id;
+        delete nextSlotRecord.bookingId;
+        delete nextSlotRecord.reservation_id;
+        rtdbPatch.plate_number = null;
+        rtdbPatch.plateNumber = null;
+        rtdbPatch.license_plate = null;
+        rtdbPatch.booking_id = null;
+        rtdbPatch.bookingId = null;
+        rtdbPatch.reservation_id = null;
+      }
+
+      currentSlots[slotId] = nextSlotRecord;
 
       recentLocalWrites.set(slotId, { status: nextStatus, ts: Date.now() });
       renderSlots();
@@ -2423,10 +2458,7 @@
       if (isFirebaseConfigured && db) {
         const startedAt = performance.now();
         try {
-          await update(ref(db, `${LOT_PATH}/${slotId}`), {
-            status: nextStatus,
-            last_updated: timestamp
-          });
+          await update(ref(db, `${LOT_PATH}/${slotId}`), rtdbPatch);
           const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
           rtdbLatency.textContent = `${elapsed} ms`;
           rtdbLastSync.textContent = formatTime(new Date().toISOString());
@@ -2453,8 +2485,14 @@
       const current = currentSlots[slotId];
       if (!current) return;
 
-      const currentIndex = STATUS_CYCLE.indexOf(current.status);
-      const nextStatus = STATUS_CYCLE[(currentIndex + 1) % STATUS_CYCLE.length];
+      let nextStatus;
+      if (current.status === "reserved" && hasActiveReservationMetadata(current)) {
+        // Simulate a reserved driver arriving and triggering the bay sensor.
+        nextStatus = "occupied";
+      } else {
+        const currentIndex = STATUS_CYCLE.indexOf(current.status);
+        nextStatus = STATUS_CYCLE[(currentIndex + 1) % STATUS_CYCLE.length];
+      }
       persistSlotStatus(
         slotId,
         nextStatus,
@@ -2464,7 +2502,9 @@
     }
 
     function runAutoSimulationTick() {
-      const keys = Object.keys(currentSlots);
+      const keys = Object.keys(currentSlots).filter(
+        (key) => !hasActiveReservationMetadata(currentSlots[key])
+      );
       if (keys.length === 0) return;
 
       const randomKey = keys[Math.floor(Math.random() * keys.length)];
@@ -2605,6 +2645,19 @@
             }
 
             const previousSlots = currentSlots;
+            if (!isInitialRemoteSync) {
+              for (const [slotId, nextSlot] of Object.entries(remoteData)) {
+                const prevSlot = previousSlots[slotId];
+                const becameReserved =
+                  nextSlot?.status === "reserved" &&
+                  prevSlot?.status !== "reserved" &&
+                  hasActiveReservationMetadata(nextSlot);
+                if (becameReserved) {
+                  selectedSlotId = slotId;
+                  break;
+                }
+              }
+            }
             currentSlots = remoteData;
             renderSlots();
 

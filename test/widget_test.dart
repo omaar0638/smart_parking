@@ -10,6 +10,7 @@ import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/my_bookings_screen.dart';
 import 'package:smart_parking/screens/payment_screen.dart';
+import 'package:smart_parking/services/parking_service.dart';
 import 'package:smart_parking/widgets/booking_bottom_sheet.dart';
 
 void main() {
@@ -134,6 +135,10 @@ void main() {
       (tester) async {
         final controller = StreamController<List<BookingModel>>();
         addTearDown(controller.close);
+        final slotController = StreamController<ParkingSlotModel?>();
+        addTearDown(slotController.close);
+
+        var simulatedNow = DateTime.utc(2026, 12, 15, 9, 0, 1);
 
         final activeBooking = BookingModel(
           bookingId: 'bk_active_1',
@@ -172,14 +177,29 @@ void main() {
             home: MyBookingsScreen(
               initialUserId: 'demo_driver_01',
               bookingsStreamOverride: controller.stream,
+              slotStreamBuilder: (_, _) => slotController.stream,
+              nowProvider: () => simulatedNow,
             ),
           ),
         );
 
         controller.add([activeBooking, completedBooking]);
-        await tester.pumpAndSettle();
+        slotController.add(
+          ParkingSlotModel(
+            slotId: 'A03',
+            status: SlotStatus.reserved,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 15, 9, 0),
+            plateNumber: '38 ABC 123',
+            bookingId: 'bk_active_1',
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
 
         expect(find.text('Smart Entry/Exit QR Pass'), findsOneWidget);
+        expect(find.text('Reserved • Awaiting Arrival'), findsOneWidget);
+        expect(find.text('01:59:59'), findsOneWidget);
         expect(find.text('A03 (lot_01)'), findsOneWidget);
         expect(find.text('38 ABC 123'), findsOneWidget);
         expect(find.text('₺50.00'), findsOneWidget);
@@ -191,12 +211,30 @@ void main() {
           findsOneWidget,
         );
 
+        // Advance timer & simulated clock, and simulate IoT sensor marking bay occupied.
+        simulatedNow = DateTime.utc(2026, 12, 15, 9, 0, 3);
+        slotController.add(
+          ParkingSlotModel(
+            slotId: 'A03',
+            status: SlotStatus.occupied,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 15, 9, 0, 3),
+            plateNumber: '38 ABC 123',
+            bookingId: 'bk_active_1',
+          ),
+        );
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(find.text('01:59:57'), findsOneWidget);
+        expect(find.text('Parked • Sensor Active'), findsOneWidget);
+        expect(find.text('Smart Entry/Exit QR Pass'), findsOneWidget);
+
         await tester.scrollUntilVisible(
           find.text('Completed & Past (1)'),
           250,
           scrollable: find.byType(Scrollable).first,
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
 
         expect(find.text('Completed & Past (1)'), findsOneWidget);
         expect(find.text('Spot A01 • 34 XYZ 99'), findsOneWidget);
@@ -230,27 +268,43 @@ void main() {
     test('ParkingSlotModel maps RTDB snake_case fields and sorts naturally', () {
       final slot = ParkingSlotModel.fromMap(
         <String, dynamic>{
-          'slot_id': 'A3',
+          'slot_id': 'A03',
           'status': 'reserved',
           'type': 'ev_charging',
+          'plate_number': '38 ABC 123',
+          'booking_id': 'bk_001',
           'last_updated': '2026-12-13T12:00:00.000Z',
         },
       );
 
-      expect(slot.slotId, 'A3');
+      expect(slot.slotId, 'A03');
       expect(slot.status, SlotStatus.reserved);
       expect(slot.type, SlotType.evCharging);
       expect(slot.isReserved, isTrue);
+      expect(slot.plateNumber, '38 ABC 123');
+      expect(slot.bookingId, 'bk_001');
 
       final serialized = slot.toMap();
-      expect(serialized['slot_id'], 'A3');
+      expect(serialized['slot_id'], 'A03');
       expect(serialized['status'], 'reserved');
       expect(serialized['type'], 'ev_charging');
+      expect(serialized['plate_number'], '38 ABC 123');
+      expect(serialized['booking_id'], 'bk_001');
       expect(serialized['last_updated'], '2026-12-13T12:00:00.000Z');
 
-      final slotIds = ['A10', 'A2', 'A1', 'A9'];
+      final slotIds = ['A10', 'A02', 'A01', 'B01', 'A09'];
       slotIds.sort(ParkingSlotModel.compareSlotIds);
-      expect(slotIds, ['A1', 'A2', 'A9', 'A10']);
+      expect(slotIds, ['A01', 'A02', 'A09', 'A10', 'B01']);
+    });
+
+    test('ParkingService.buildDefaultLot01Slots matches 24-bay A01-B12 simulator layout', () {
+      final defaultSlots = ParkingService.buildDefaultLot01Slots();
+      expect(defaultSlots.length, 24);
+      expect(defaultSlots.keys.first, 'A01');
+      expect(defaultSlots.keys.last, 'B12');
+      expect(defaultSlots['A11']?['type'], 'disabled');
+      expect(defaultSlots['B01']?['type'], 'ev_charging');
+      expect(defaultSlots['B10']?['status'], 'reserved');
     });
 
     test('BookingModel serializes plateNumber and evaluates 15-minute grace period', () {

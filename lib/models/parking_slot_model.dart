@@ -64,12 +64,20 @@ class ParkingSlotModel {
   /// UTC timestamp when the slot state was last updated.
   final DateTime lastUpdated;
 
+  /// Optional vehicle license plate associated with an active reservation.
+  final String? plateNumber;
+
+  /// Optional active booking or reservation identifier for this slot.
+  final String? bookingId;
+
   /// Creates a [ParkingSlotModel] instance.
   const ParkingSlotModel({
     required this.slotId,
     required this.status,
     required this.type,
     required this.lastUpdated,
+    this.plateNumber,
+    this.bookingId,
   });
 
   /// Returns `true` when this slot is free for booking or immediate parking.
@@ -109,17 +117,30 @@ class ParkingSlotModel {
       status: SlotStatus.fromString(map['status']?.toString()),
       type: SlotType.fromString(map['type']?.toString()),
       lastUpdated: _parseDateTime(map['last_updated'] ?? map['lastUpdated']),
+      plateNumber: _parseOptionalString(
+        map['plate_number'] ?? map['plateNumber'] ?? map['license_plate'],
+      ),
+      bookingId: _parseOptionalString(
+        map['booking_id'] ?? map['bookingId'] ?? map['reservation_id'],
+      ),
     );
   }
 
   /// Serializes this slot into a Firebase Realtime Database map.
   Map<String, dynamic> toMap() {
-    return <String, dynamic>{
+    final map = <String, dynamic>{
       'slot_id': slotId,
       'status': status.value,
       'type': type.value,
       'last_updated': lastUpdated.toUtc().toIso8601String(),
     };
+    if (plateNumber != null && plateNumber!.isNotEmpty) {
+      map['plate_number'] = plateNumber;
+    }
+    if (bookingId != null && bookingId!.isNotEmpty) {
+      map['booking_id'] = bookingId;
+    }
+    return map;
   }
 
   /// Returns a copy of this [ParkingSlotModel] with updated fields.
@@ -128,12 +149,16 @@ class ParkingSlotModel {
     SlotStatus? status,
     SlotType? type,
     DateTime? lastUpdated,
+    String? plateNumber,
+    String? bookingId,
   }) {
     return ParkingSlotModel(
       slotId: slotId ?? this.slotId,
       status: status ?? this.status,
       type: type ?? this.type,
       lastUpdated: lastUpdated ?? this.lastUpdated,
+      plateNumber: plateNumber ?? this.plateNumber,
+      bookingId: bookingId ?? this.bookingId,
     );
   }
 
@@ -160,6 +185,14 @@ class ParkingSlotModel {
       }
     }
     return aTokens.length.compareTo(bTokens.length);
+  }
+
+  static String? _parseOptionalString(dynamic value) {
+    final trimmed = value?.toString().trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      return null;
+    }
+    return trimmed;
   }
 
   static DateTime _parseDateTime(dynamic value) {

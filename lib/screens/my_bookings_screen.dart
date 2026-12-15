@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../models/booking_model.dart';
+import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
+import '../services/parking_service.dart';
 import '../services/user_session_helper.dart';
 
 /// Displays active **Smart Entry/Exit QR Pass** cards and completed booking
@@ -20,6 +24,16 @@ class MyBookingsScreen extends StatefulWidget {
   /// Optional booking stream override for widget tests without Firebase.
   final Stream<List<BookingModel>>? bookingsStreamOverride;
 
+  /// Optional [ParkingService] override for live bay sensor status streaming.
+  final ParkingService? parkingService;
+
+  /// Optional slot stream builder override for widget tests without Firebase.
+  final Stream<ParkingSlotModel?> Function(String lotId, String slotId)?
+      slotStreamBuilder;
+
+  /// Optional clock override for deterministic countdown widget tests.
+  final DateTime Function()? nowProvider;
+
   /// Creates a [MyBookingsScreen].
   const MyBookingsScreen({
     super.key,
@@ -27,6 +41,9 @@ class MyBookingsScreen extends StatefulWidget {
     this.initialUserId,
     this.bookingService,
     this.bookingsStreamOverride,
+    this.parkingService,
+    this.slotStreamBuilder,
+    this.nowProvider,
   });
 
   @override
@@ -196,10 +213,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 (booking) => Padding(
                   padding: const EdgeInsets.only(bottom: 16),
                   child: _ActiveQrPassCard(
+                    key: ValueKey<String>(booking.bookingId),
                     booking: booking,
                     isReleasing:
                         _releasingBookingIds.contains(booking.bookingId),
                     onReleasePressed: () => _endParkingAndReleaseSpot(booking),
+                    parkingService: widget.parkingService,
+                    slotStreamBuilder: widget.slotStreamBuilder,
+                    nowProvider: widget.nowProvider,
                   ),
                 ),
               ),
@@ -252,25 +273,149 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _ActiveQrPassCard extends StatelessWidget {
+class _ActiveQrPassCard extends StatefulWidget {
   final BookingModel booking;
   final bool isReleasing;
   final VoidCallback onReleasePressed;
+  final ParkingService? parkingService;
+  final Stream<ParkingSlotModel?> Function(String lotId, String slotId)?
+      slotStreamBuilder;
+  final DateTime Function()? nowProvider;
 
   const _ActiveQrPassCard({
+    super.key,
     required this.booking,
     required this.isReleasing,
     required this.onReleasePressed,
+    this.parkingService,
+    this.slotStreamBuilder,
+    this.nowProvider,
   });
 
   @override
+  State<_ActiveQrPassCard> createState() => _ActiveQrPassCardState();
+}
+
+class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
+  Timer? _countdownTimer;
+  late DateTime _now;
+  Stream<ParkingSlotModel?>? _slotStream;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = (widget.nowProvider ?? DateTime.now)();
+    _slotStream = _createSlotStream();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _now = (widget.nowProvider ?? DateTime.now)();
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ActiveQrPassCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.booking.lotId != widget.booking.lotId ||
+        oldWidget.booking.slotId != widget.booking.slotId ||
+        oldWidget.parkingService != widget.parkingService ||
+        oldWidget.slotStreamBuilder != widget.slotStreamBuilder) {
+      _slotStream = _createSlotStream();
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  Stream<ParkingSlotModel?>? _createSlotStream() {
+    if (widget.slotStreamBuilder != null) {
+      return widget.slotStreamBuilder!(
+        widget.booking.lotId,
+        widget.booking.slotId,
+      );
+    }
+    if (widget.parkingService != null || Firebase.apps.isNotEmpty) {
+      final service = widget.parkingService ?? ParkingService();
+      return service.streamSlot(
+        lotId: widget.booking.lotId,
+        slotId: widget.booking.slotId,
+      );
+    }
+    return null;
+  }
+
+  String _formatRemainingCountdown(DateTime endTimeUtc) {
+    final remaining = endTimeUtc.toUtc().difference(_now.toUtc());
+    if (remaining.isNegative || remaining == Duration.zero) {
+      return '00:00:00';
+    }
+    final hours = remaining.inHours.toString().padLeft(2, '0');
+    final minutes = (remaining.inMinutes % 60).toString().padLeft(2, '0');
+    final seconds = (remaining.inSeconds % 60).toString().padLeft(2, '0');
+    return '$hours:$minutes:$seconds';
+  }
+
+  Widget _buildBayStatusPill(BuildContext context, ParkingSlotModel? slot) {
+    final Color pillColor;
+    final IconData pillIcon;
+    final String pillText;
+
+    if (slot?.status == SlotStatus.occupied) {
+      pillColor = Colors.teal.shade700;
+      pillIcon = Icons.sensors;
+      pillText = 'Parked • Sensor Active';
+    } else if (slot?.status == SlotStatus.available) {
+      pillColor = Colors.blueGrey.shade700;
+      pillIcon = Icons.local_parking;
+      pillText = 'Vacant • Awaiting Vehicle';
+    } else {
+      pillColor = Colors.amber.shade800;
+      pillIcon = Icons.schedule;
+      pillText = 'Reserved • Awaiting Arrival';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: pillColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: pillColor.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(pillIcon, size: 16, color: pillColor),
+          const SizedBox(width: 6),
+          Text(
+            pillText,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: pillColor,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final booking = widget.booking;
+    final isReleasing = widget.isReleasing;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final qrSeed =
         booking.qrCode.isNotEmpty ? booking.qrCode : booking.bookingId;
     final plateDisplay =
         booking.plateNumber.isNotEmpty ? booking.plateNumber : '—';
+    final countdownText = _formatRemainingCountdown(booking.endTime);
+    final isExpired = booking.endTime.toUtc().isBefore(_now.toUtc());
 
     return Card(
       elevation: 2,
@@ -331,6 +476,16 @@ class _ActiveQrPassCard extends StatelessWidget {
             padding: const EdgeInsets.all(18),
             child: Column(
               children: [
+                if (_slotStream != null)
+                  StreamBuilder<ParkingSlotModel?>(
+                    stream: _slotStream,
+                    builder: (context, slotSnapshot) {
+                      return _buildBayStatusPill(context, slotSnapshot.data);
+                    },
+                  )
+                else
+                  _buildBayStatusPill(context, null),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -351,7 +506,55 @@ class _ActiveQrPassCard extends StatelessWidget {
                     letterSpacing: 0.4,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isExpired
+                        ? colorScheme.errorContainer.withValues(alpha: 0.55)
+                        : colorScheme.primaryContainer.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 18,
+                            color: isExpired
+                                ? colorScheme.error
+                                : colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            isExpired ? 'Time Expired' : 'Time Remaining',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        countdownText,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: isExpired
+                              ? colorScheme.error
+                              : colorScheme.primary,
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -398,7 +601,7 @@ class _ActiveQrPassCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 FilledButton.tonalIcon(
-                  onPressed: isReleasing ? null : onReleasePressed,
+                  onPressed: isReleasing ? null : widget.onReleasePressed,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(48),
                     backgroundColor: colorScheme.errorContainer,

@@ -1,5 +1,4 @@
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 
 import 'models/parking_slot_model.dart';
@@ -158,7 +157,7 @@ class _LiveSpotsTestTab extends StatefulWidget {
 }
 
 class _LiveSpotsTestTabState extends State<_LiveSpotsTestTab> {
-  static const String _defaultLotId = 'lot_01';
+  static const String _defaultLotId = ParkingService.defaultLotId;
 
   final ParkingService _parkingService = ParkingService();
   bool _isSeeding = false;
@@ -173,31 +172,15 @@ class _LiveSpotsTestTabState extends State<_LiveSpotsTestTab> {
     });
 
     try {
-      final nowIso = DateTime.now().toUtc().toIso8601String();
-      final demoSlots = <String, Map<String, dynamic>>{
-        'A01': {'slot_id': 'A01', 'status': 'available', 'type': 'standard', 'last_updated': nowIso},
-        'A02': {'slot_id': 'A02', 'status': 'occupied', 'type': 'standard', 'last_updated': nowIso},
-        'A03': {'slot_id': 'A03', 'status': 'available', 'type': 'standard', 'last_updated': nowIso},
-        'A04': {'slot_id': 'A04', 'status': 'reserved', 'type': 'standard', 'last_updated': nowIso},
-        'A05': {'slot_id': 'A05', 'status': 'available', 'type': 'ev_charging', 'last_updated': nowIso},
-        'A06': {'slot_id': 'A06', 'status': 'available', 'type': 'ev_charging', 'last_updated': nowIso},
-        'A07': {'slot_id': 'A07', 'status': 'occupied', 'type': 'standard', 'last_updated': nowIso},
-        'A08': {'slot_id': 'A08', 'status': 'available', 'type': 'disabled', 'last_updated': nowIso},
-      };
-
-      final database = FirebaseDatabase.instanceFor(
-        app: Firebase.app(),
-        databaseURL: ParkingService.databaseUrl,
-      );
-      await database
-          .ref('${ParkingService.liveSlotsPath}/$_defaultLotId')
-          .set(demoSlots);
+      await _parkingService.seedDefaultSlots(lotId: _defaultLotId);
 
       if (!mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Seeded 8 demo spots in lot_01.')),
+        const SnackBar(
+          content: Text('Seeded 24 facility spots (A01–B12) in lot_01.'),
+        ),
       );
     } catch (error) {
       if (!mounted) {
@@ -473,6 +456,8 @@ class _LiveSpotCard extends StatelessWidget {
       SlotType.disabled => 'Accessible',
       SlotType.standard => 'Standard',
     };
+    final hasPlate = !spot.isAvailable && (spot.plateNumber ?? '').isNotEmpty;
+    final subtitleLabel = hasPlate ? '$typeLabel • ${spot.plateNumber}' : typeLabel;
 
     return Card(
       elevation: 0,
@@ -510,7 +495,9 @@ class _LiveSpotCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    typeLabel,
+                    subtitleLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

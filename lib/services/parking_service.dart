@@ -18,6 +18,53 @@ class ParkingService {
   static const String databaseUrl =
       'https://smart-parking-c3d1b-default-rtdb.europe-west1.firebasedatabase.app';
 
+  /// Default parking lot identifier shared between the app and IoT simulator.
+  static const String defaultLotId = 'lot_01';
+
+  /// Builds the canonical 24-bay (`A01`–`A12`, `B01`–`B12`) facility layout
+  /// matching `iot_simulator/index.html` (`DEFAULT_SLOTS`).
+  static Map<String, Map<String, dynamic>> buildDefaultLot01Slots({
+    DateTime? timestamp,
+  }) {
+    final iso = (timestamp ?? DateTime.now()).toUtc().toIso8601String();
+    const specs = <(String, String, String)>[
+      ('A01', 'available', 'standard'),
+      ('A02', 'occupied', 'standard'),
+      ('A03', 'available', 'standard'),
+      ('A04', 'occupied', 'standard'),
+      ('A05', 'available', 'standard'),
+      ('A06', 'reserved', 'standard'),
+      ('A07', 'available', 'standard'),
+      ('A08', 'occupied', 'standard'),
+      ('A09', 'available', 'standard'),
+      ('A10', 'occupied', 'standard'),
+      ('A11', 'available', 'disabled'),
+      ('A12', 'occupied', 'disabled'),
+      ('B01', 'available', 'ev_charging'),
+      ('B02', 'reserved', 'ev_charging'),
+      ('B03', 'occupied', 'ev_charging'),
+      ('B04', 'available', 'ev_charging'),
+      ('B05', 'occupied', 'ev_charging'),
+      ('B06', 'available', 'ev_charging'),
+      ('B07', 'occupied', 'standard'),
+      ('B08', 'available', 'standard'),
+      ('B09', 'available', 'standard'),
+      ('B10', 'reserved', 'standard'),
+      ('B11', 'available', 'standard'),
+      ('B12', 'occupied', 'standard'),
+    ];
+
+    return <String, Map<String, dynamic>>{
+      for (final (id, status, type) in specs)
+        id: <String, dynamic>{
+          'slot_id': id,
+          'status': status,
+          'type': type,
+          'last_updated': iso,
+        },
+    };
+  }
+
   final FirebaseFirestore? _injectedFirestore;
   final FirebaseDatabase? _injectedDatabase;
 
@@ -71,12 +118,27 @@ class ParkingService {
     required String slotId,
     required SlotStatus status,
   }) async {
-    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(
-      <String, dynamic>{
-        'status': status.value,
-        'last_updated': DateTime.now().toUtc().toIso8601String(),
-      },
-    );
+    final payload = <String, dynamic>{
+      'slot_id': slotId,
+      'status': status.value,
+      'last_updated': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (status == SlotStatus.available) {
+      payload['plate_number'] = null;
+      payload['plateNumber'] = null;
+      payload['license_plate'] = null;
+      payload['booking_id'] = null;
+      payload['bookingId'] = null;
+      payload['reservation_id'] = null;
+    }
+    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+  }
+
+  /// Seeds the canonical 24-bay (`A01`–`A12`, `B01`–`B12`) facility slots in RTDB.
+  Future<void> seedDefaultSlots({String lotId = defaultLotId}) async {
+    await _database
+        .ref('$liveSlotsPath/$lotId')
+        .set(buildDefaultLot01Slots());
   }
 
   /// Fetches parking lots from the Firestore `parking_lots` collection.

@@ -1,65 +1,149 @@
 {
   "live_slots": {
     "lot_01": {
-      "A1": {
-        "slot_id": "A1",
+      "A01": {
+        "slot_id": "A01",
         "status": "available",
-        "type": "disabled",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A2": {
-        "slot_id": "A2",
+      "A02": {
+        "slot_id": "A02",
         "status": "occupied",
-        "type": "disabled",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A3": {
-        "slot_id": "A3",
+      "A03": {
+        "slot_id": "A03",
         "status": "available",
-        "type": "ev_charging",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A4": {
-        "slot_id": "A4",
+      "A04": {
+        "slot_id": "A04",
+        "status": "occupied",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "A05": {
+        "slot_id": "A05",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "A06": {
+        "slot_id": "A06",
         "status": "reserved",
-        "type": "ev_charging",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A5": {
-        "slot_id": "A5",
-        "status": "available",
-        "type": "ev_charging",
-        "last_updated": "2026-12-13T12:00:00.000Z"
-      },
-      "A6": {
-        "slot_id": "A6",
+      "A07": {
+        "slot_id": "A07",
         "status": "available",
         "type": "standard",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A7": {
-        "slot_id": "A7",
+      "A08": {
+        "slot_id": "A08",
         "status": "occupied",
         "type": "standard",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
-      "A8": {
-        "slot_id": "A8",
+      "A09": {
+        "slot_id": "A09",
         "status": "available",
         "type": "standard",
-        "last_updated": "2026-12-13T12:00:00.000Z"
-      },
-      "A9": {
-        "slot_id": "A9",
-        "status": "available",
-        "type": "standard",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "last_updated": "2026-12-15T09:00:00.000Z"
       },
       "A10": {
         "slot_id": "A10",
         "status": "occupied",
         "type": "standard",
-        "last_updated": "2026-12-13T12:00:00.000Z"
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "A11": {
+        "slot_id": "A11",
+        "status": "available",
+        "type": "disabled",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "A12": {
+        "slot_id": "A12",
+        "status": "occupied",
+        "type": "disabled",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B01": {
+        "slot_id": "B01",
+        "status": "available",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B02": {
+        "slot_id": "B02",
+        "status": "reserved",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B03": {
+        "slot_id": "B03",
+        "status": "occupied",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B04": {
+        "slot_id": "B04",
+        "status": "available",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B05": {
+        "slot_id": "B05",
+        "status": "occupied",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B06": {
+        "slot_id": "B06",
+        "status": "available",
+        "type": "ev_charging",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B07": {
+        "slot_id": "B07",
+        "status": "occupied",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B08": {
+        "slot_id": "B08",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B09": {
+        "slot_id": "B09",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B10": {
+        "slot_id": "B10",
+        "status": "reserved",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B11": {
+        "slot_id": "B11",
+        "status": "available",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
+      },
+      "B12": {
+        "slot_id": "B12",
+        "status": "occupied",
+        "type": "standard",
+        "last_updated": "2026-12-15T09:00:00.000Z"
       }
     }
   }
