@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
+import '../services/parking_service.dart';
 
 /// Local seed data mirroring `firebase_seed.json` centered on Ankara (`39.9334, 32.8597`)
 /// so the UI and maps module remains fully interactive even before native Firebase credentials are added.
@@ -34,8 +35,8 @@ class ParkingSeedData {
       lat: 39.9417,
       lng: 32.8543,
       pricePerHour: 6.00,
-      totalSlots: 10,
-      availableSlots: 4,
+      totalSlots: 24,
+      availableSlots: 14,
       isActive: true,
     ),
     ParkingLotModel(
@@ -45,293 +46,26 @@ class ParkingSeedData {
       lat: 39.9082,
       lng: 32.8603,
       pricePerHour: 3.00,
-      totalSlots: 10,
-      availableSlots: 8,
+      totalSlots: 24,
+      availableSlots: 16,
       isActive: true,
     ),
   ];
 
-  /// Returns fallback `A1`..`A10` slots matching `firebase_seed.json` for [lotId].
-  static List<ParkingSlotModel> slotsForLot(String lotId) {
+  /// Returns fallback 24-bay (`A01`–`B12`) slots for [lotId] matching [ParkingService].
+  static List<ParkingSlotModel> slotsForLot(
+    String lotId, {
+    String? lotName,
+  }) {
     final seedTimestamp = DateTime.utc(2026, 12, 13, 12, 0);
-
-    if (lotId == 'lot_02') {
-      return <ParkingSlotModel>[
-        ParkingSlotModel(
-          slotId: 'A1',
-          status: SlotStatus.available,
-          type: SlotType.evCharging,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A2',
-          status: SlotStatus.occupied,
-          type: SlotType.evCharging,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A3',
-          status: SlotStatus.available,
-          type: SlotType.evCharging,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A4',
-          status: SlotStatus.reserved,
-          type: SlotType.evCharging,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A5',
-          status: SlotStatus.occupied,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A6',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A7',
-          status: SlotStatus.occupied,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A8',
-          status: SlotStatus.reserved,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A9',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A10',
-          status: SlotStatus.occupied,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-      ];
-    }
-
-    if (lotId == 'lot_03') {
-      return <ParkingSlotModel>[
-        ParkingSlotModel(
-          slotId: 'A1',
-          status: SlotStatus.available,
-          type: SlotType.disabled,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A2',
-          status: SlotStatus.available,
-          type: SlotType.disabled,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A3',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A4',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A5',
-          status: SlotStatus.occupied,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A6',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A7',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A8',
-          status: SlotStatus.reserved,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A9',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-        ParkingSlotModel(
-          slotId: 'A10',
-          status: SlotStatus.available,
-          type: SlotType.standard,
-          lastUpdated: seedTimestamp,
-        ),
-      ];
-    }
-
-    // Default `lot_01` (and dynamically searched Ankara places) layout mirroring `iot_simulator/index.html` (24 bays: A01-A12, B01-B12).
-    return <ParkingSlotModel>[
-      ParkingSlotModel(
-        slotId: 'A01',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A02',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A03',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A04',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A05',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A06',
-        status: SlotStatus.reserved,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A07',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A08',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A09',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A10',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A11',
-        status: SlotStatus.available,
-        type: SlotType.disabled,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'A12',
-        status: SlotStatus.occupied,
-        type: SlotType.disabled,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B01',
-        status: SlotStatus.available,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B02',
-        status: SlotStatus.reserved,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B03',
-        status: SlotStatus.occupied,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B04',
-        status: SlotStatus.available,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B05',
-        status: SlotStatus.occupied,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B06',
-        status: SlotStatus.available,
-        type: SlotType.evCharging,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B07',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B08',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B09',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B10',
-        status: SlotStatus.reserved,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B11',
-        status: SlotStatus.available,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-      ParkingSlotModel(
-        slotId: 'B12',
-        status: SlotStatus.occupied,
-        type: SlotType.standard,
-        lastUpdated: seedTimestamp,
-      ),
-    ];
+    final rawMap = ParkingService.buildDefaultSlotsForLot(
+      lotId,
+      lotName: lotName,
+      timestamp: seedTimestamp,
+    );
+    return rawMap.entries
+        .map((entry) => ParkingSlotModel.fromMap(entry.value, slotId: entry.key))
+        .toList();
   }
 
   /// Checks whether a parking lot offers EV charging slots, using [knownSlots] if available.

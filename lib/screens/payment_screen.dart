@@ -117,10 +117,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
   SimulatedPaymentMethod _selectedMethod = SimulatedPaymentMethod.card;
   bool _isProcessing = false;
 
-  String get _rtdbLotId =>
-      (widget.lotId.startsWith('osm_') || widget.lotId.startsWith('fallback_'))
-          ? ParkingService.defaultLotId
-          : widget.lotId;
+  String get _rtdbLotId => ParkingService.normalizeLotId(widget.lotId);
 
   String get _facilityTitle =>
       (widget.lotName != null && widget.lotName!.trim().isNotEmpty)

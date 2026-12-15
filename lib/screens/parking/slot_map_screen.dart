@@ -25,6 +25,9 @@ class SlotMapScreen extends StatefulWidget {
   /// Whether Firebase Realtime Database is initialized on this device.
   final bool firebaseAvailable;
 
+  /// Whether opening an empty RTDB `live_slots/{lotId}` node automatically seeds 24 bays.
+  final bool autoSeedWhenEmpty;
+
   /// Creates a [SlotMapScreen].
   const SlotMapScreen({
     super.key,
@@ -32,6 +35,7 @@ class SlotMapScreen extends StatefulWidget {
     this.lot,
     this.parkingService,
     this.firebaseAvailable = true,
+    this.autoSeedWhenEmpty = true,
   });
 
   @override
@@ -45,15 +49,14 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
   Stream<List<ParkingSlotModel>>? _slotsStream;
   final TransformationController _zoomController = TransformationController();
   final Map<String, SlotStatus> _previewSlotOverrides = <String, SlotStatus>{};
+  final Set<String> _autoSeedAttempts = <String>{};
+  bool _isSeedingSlots = false;
 
   bool get _useLiveStream =>
       widget.parkingService != null ||
       (widget.firebaseAvailable && Firebase.apps.isNotEmpty);
 
-  String get _rtdbLotId =>
-      (widget.lotId.startsWith('osm_') || widget.lotId.startsWith('fallback_'))
-          ? 'lot_01'
-          : widget.lotId;
+  String get _rtdbLotId => ParkingService.normalizeLotId(widget.lotId);
 
   double get _hourlyRate => widget.lot?.pricePerHour ?? 4.50;
 
@@ -94,6 +97,46 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
     });
   }
 
+  Future<void> _seedCurrentLot({bool showSnackBar = true}) async {
+    if (_isSeedingSlots) {
+      return;
+    }
+    setState(() {
+      _isSeedingSlots = true;
+    });
+
+    try {
+      await _parkingService.seedDefaultSlots(
+        lotId: _rtdbLotId,
+        lotName: widget.lot?.name,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (showSnackBar) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Seeded 24 bays in $_rtdbLotId.')),
+        );
+      }
+      _reconnectStream();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (showSnackBar) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not seed $_rtdbLotId: $error')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSeedingSlots = false;
+        });
+      }
+    }
+  }
+
   void _resetZoom() {
     _zoomController.value = Matrix4.identity();
   }
@@ -112,7 +155,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
       context,
       slot,
       lotId: _rtdbLotId,
-      lotName: widget.lot?.name ?? 'Central Plaza Smart Garage',
+      lotName: widget.lot?.name ?? '${_rtdbLotId.toUpperCase()} Smart Parking',
       hourlyRate: _hourlyRate,
       parkingService: widget.parkingService,
       firebaseAvailable: _useLiveStream,
@@ -217,6 +260,17 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                     final liveSlots =
                         snapshot.data ?? const <ParkingSlotModel>[];
                     if (liveSlots.isEmpty) {
+                      if (widget.autoSeedWhenEmpty &&
+                          !_autoSeedAttempts.contains(_rtdbLotId) &&
+                          (Firebase.apps.isNotEmpty ||
+                              widget.parkingService != null)) {
+                        _autoSeedAttempts.add(_rtdbLotId);
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) {
+                            _seedCurrentLot(showSnackBar: false);
+                          }
+                        });
+                      }
                       return Column(
                         children: [
                           _buildTopHeader(
@@ -225,16 +279,32 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                             isLive: true,
                           ),
                           Expanded(
-                            child: _CadEmptyStateView(
-                              lotId: _rtdbLotId,
-                              onRetry: _reconnectStream,
-                              onSeedDefaultSlots: () async {
-                                await _parkingService.seedDefaultSlots(
-                                  lotId: _rtdbLotId,
-                                );
-                                _reconnectStream();
-                              },
-                            ),
+                            child: _isSeedingSlots
+                                ? Center(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const CircularProgressIndicator(
+                                          color: CadColors.cyan,
+                                        ),
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          'Initializing 24 IoT bays for $_rtdbLotId...',
+                                          style: const TextStyle(
+                                            fontFamily: 'monospace',
+                                            fontSize: 12,
+                                            color: CadColors.textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : _CadEmptyStateView(
+                                    lotId: _rtdbLotId,
+                                    onRetry: _reconnectStream,
+                                    onSeedDefaultSlots: () =>
+                                        _seedCurrentLot(showSnackBar: true),
+                                  ),
                           ),
                         ],
                       );
@@ -331,7 +401,8 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
     final occupiedCount = slots.where((s) => s.isOccupied).length;
     final reservedCount = slots.where((s) => s.isReserved).length;
 
-    final lotTitle = widget.lot?.name ?? 'LOT-01 • Central Parking Facility';
+    final lotTitle =
+        widget.lot?.name ?? '${_rtdbLotId.toUpperCase()} • Smart Parking Facility';
 
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
@@ -967,7 +1038,7 @@ class _CadEmptyStateView extends StatelessWidget {
                       side: const BorderSide(color: CadColors.cyan),
                     ),
                     icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                    label: const Text('Seed 24 Bays (lot_01)'),
+                    label: Text('Seed 24 Bays ($lotId)'),
                   ),
                 ],
               ],

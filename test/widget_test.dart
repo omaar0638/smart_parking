@@ -27,11 +27,31 @@ class _FakeParkingService extends ParkingService {
   final StreamController<List<ParkingSlotModel>> _controller;
   List<ParkingSlotModel> currentSlots = <ParkingSlotModel>[];
   String? lastStreamedLotId;
+  String? lastSeededLotId;
   String? lastUpdatedLotId;
   String? lastUpdatedSlotId;
   SlotStatus? lastUpdatedStatus;
 
   _FakeParkingService(this._controller);
+
+  @override
+  Future<void> seedDefaultSlots({
+    String lotId = ParkingService.defaultLotId,
+    String? lotName,
+  }) async {
+    final targetLotId = ParkingService.normalizeLotId(lotId);
+    lastSeededLotId = targetLotId;
+    final seededMap = ParkingService.buildDefaultSlotsForLot(
+      targetLotId,
+      lotName: lotName,
+    );
+    currentSlots = seededMap.entries
+        .map((e) => ParkingSlotModel.fromMap(e.value, slotId: e.key))
+        .toList();
+    if (!_controller.isClosed) {
+      _controller.add(currentSlots);
+    }
+  }
 
   @override
   Stream<List<ParkingSlotModel>> streamSlots(String lotId) {
@@ -1365,6 +1385,110 @@ void main() {
       expect(defaultSlots['B01']?['type'], 'ev_charging');
       expect(defaultSlots['B10']?['status'], 'reserved');
     });
+
+    test('ParkingService builds 24-bay layouts for lot_02 and lot_03 and preserves lotIds', () {
+      expect(ParkingService.normalizeLotId('lot_02'), 'lot_02');
+      expect(ParkingService.normalizeLotId('lot_03'), 'lot_03');
+      expect(ParkingService.normalizeLotId('osm_501'), 'osm_501');
+
+      final lot02Slots = ParkingService.buildDefaultSlotsForLot('lot_02');
+      expect(lot02Slots.length, 24);
+      expect(lot02Slots.keys.first, 'A01');
+      expect(lot02Slots.keys.last, 'B12');
+      expect(lot02Slots['A07']?['type'], 'ev_charging');
+      expect(lot02Slots['A11']?['type'], 'disabled');
+
+      final lot03Slots = ParkingService.buildDefaultSlotsForLot('lot_03');
+      expect(lot03Slots.length, 24);
+      expect(lot03Slots.keys.first, 'A01');
+      expect(lot03Slots.keys.last, 'B12');
+      expect(lot03Slots['B01']?['type'], 'ev_charging');
+      expect(lot03Slots['A11']?['type'], 'disabled');
+    });
+
+    testWidgets(
+      'SlotMapScreen displays dynamic Seed 24 Bays (lot_02) button when empty and seeds lot_02',
+      (tester) async {
+        final manualController =
+            StreamController<List<ParkingSlotModel>>.broadcast();
+        addTearDown(manualController.close);
+        final manualFakeService = _FakeParkingService(manualController);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SlotMapScreen(
+              lotId: 'lot_02',
+              lot: ParkingSeedData.sampleLots[1],
+              parkingService: manualFakeService,
+              autoSeedWhenEmpty: false,
+            ),
+          ),
+        );
+
+        manualController.add(const <ParkingSlotModel>[]);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Seed 24 Bays (lot_02)'), findsOneWidget);
+        await tester.tap(find.text('Seed 24 Bays (lot_02)'));
+        await tester.pumpAndSettle();
+
+        expect(manualFakeService.lastSeededLotId, 'lot_02');
+        expect(find.text('A01'), findsOneWidget);
+        expect(find.text('B12'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'SlotMapScreen auto-seeds empty lot_02 and syncs booking and release under lot_02',
+      (tester) async {
+        final autoController =
+            StreamController<List<ParkingSlotModel>>.broadcast();
+        addTearDown(autoController.close);
+        final autoFakeService = _FakeParkingService(autoController);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SlotMapScreen(
+              lotId: 'lot_02',
+              lot: ParkingSeedData.sampleLots[1],
+              parkingService: autoFakeService,
+            ),
+          ),
+        );
+
+        autoController.add(const <ParkingSlotModel>[]);
+        await tester.pumpAndSettle();
+
+        expect(autoFakeService.lastSeededLotId, 'lot_02');
+        expect(find.text('A07'), findsOneWidget);
+
+        await tester.tap(find.text('A07'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Book Slot'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextFormField), '06 EV 2026');
+        await tester.tap(find.text('Proceed to Payment'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Confirm & Pay • ₺6.00'));
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+
+        expect(autoFakeService.lastUpdatedLotId, 'lot_02');
+        expect(autoFakeService.lastUpdatedSlotId, 'A07');
+        expect(autoFakeService.lastUpdatedStatus, SlotStatus.reserved);
+        expect(find.text('A07 (lot_02)'), findsOneWidget);
+
+        final releaseBtn = find.text('End Parking & Release Spot');
+        await tester.ensureVisible(releaseBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(releaseBtn);
+        await tester.pumpAndSettle();
+
+        expect(autoFakeService.lastUpdatedLotId, 'lot_02');
+        expect(autoFakeService.lastUpdatedSlotId, 'A07');
+        expect(autoFakeService.lastUpdatedStatus, SlotStatus.available);
+      },
+    );
 
     test('BookingModel serializes plateNumber and evaluates 15-minute grace period', () {
       final startTime = DateTime.utc(2026, 12, 13, 12, 0);

@@ -196,6 +196,42 @@
       font-variant-numeric: tabular-nums;
     }
 
+    .facility-selector-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel-alt);
+    }
+
+    .facility-selector-label {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+
+    .facility-select {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--text-strong);
+      background: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .facility-select:focus {
+      border-color: var(--cyan);
+    }
+
     /* ==================== KPI SUMMARY STRIP ==================== */
     .kpi-strip {
       display: grid;
@@ -1355,10 +1391,18 @@
         <div class="facility-badge-p" aria-hidden="true">P</div>
         <div class="brand-text">
           <h1>SMART PARKING SYSTEM — IOT SENSOR CONTROL &amp; FACILITY DASHBOARD</h1>
-          <div class="brand-subtitle">LOT-01 • CENTRAL PARKING FACILITY</div>
+          <div id="brandSubtitle" class="brand-subtitle">LOT-01 • CENTRAL PLAZA SMART GARAGE</div>
         </div>
       </div>
       <div class="header-status-cluster">
+        <div class="facility-selector-wrap">
+          <label for="facilitySelect" class="facility-selector-label">FACILITY</label>
+          <select id="facilitySelect" class="facility-select" aria-label="Select parking facility">
+            <option value="lot_01">LOT-01 • Central Plaza Smart Garage</option>
+            <option value="lot_02">LOT-02 • Ulus Tech EV Parking Deck</option>
+            <option value="lot_03">LOT-03 • Çankaya Tunalı Express Lot</option>
+          </select>
+        </div>
         <div id="connectionBadge" class="connection-badge">
           <span class="connection-dot"></span>
           <span id="connectionText">CONNECTING TO FIREBASE (EUROPE-WEST1)...</span>
@@ -1430,7 +1474,7 @@
       <section class="scada-panel" aria-label="System telemetry and controls">
         <div class="scada-panel-header">
           <h2 class="scada-panel-title">SYSTEM TELEMETRY &amp; CONTROLS</h2>
-          <span class="scada-panel-subtitle">NODE: LOT-01</span>
+          <span id="leftPanelNodeLabel" class="scada-panel-subtitle">NODE: LOT-01</span>
         </div>
         <div class="scada-panel-body">
           <div class="subcard">
@@ -1476,6 +1520,9 @@
               </svg>
               <span>Reset All Bays</span>
             </button>
+            <button id="seedAllLotsBtn" class="btn-industrial" type="button">
+              <span>Seed All Lots (01–03)</span>
+            </button>
           </div>
 
           <div class="subcard log-console-wrap">
@@ -1495,7 +1542,7 @@
               <span class="rtdb-key">REGION</span>
               <span class="rtdb-val">europe-west1</span>
               <span class="rtdb-key">NODE PATH</span>
-              <span class="rtdb-val">live_slots/lot_01</span>
+              <span id="rtdbNodePath" class="rtdb-val">live_slots/lot_01</span>
               <span class="rtdb-key">STREAM</span>
               <span id="rtdbStreamState" class="rtdb-val warn">CONNECTING</span>
               <span class="rtdb-key">LATENCY</span>
@@ -1511,7 +1558,7 @@
       <section class="scada-panel center-cad-panel" aria-label="2D Architectural CAD Parking Floorplan">
         <div class="scada-panel-header">
           <div>
-            <h2 class="scada-panel-title">ARCHITECTURAL CAD FLOORPLAN — LOT-01</h2>
+            <h2 id="cadPanelTitle" class="scada-panel-title">ARCHITECTURAL CAD FLOORPLAN — LOT-01</h2>
             <div class="scada-panel-subtitle">SINGLE-CLICK BAY TO INSPECT • DOUBLE-CLICK OR ⟳ TO OVERRIDE IN FIREBASE</div>
           </div>
           <div class="cad-legend" aria-label="Floorplan legend">
@@ -1638,10 +1685,135 @@
       measurementId: "G-DPWLYXB0HG"
     };
 
-    const LOT_ID = "lot_01";
-    const LOT_PATH = `live_slots/${LOT_ID}`;
     const STATUS_CYCLE = ["available", "occupied", "reserved"];
     const AUTO_SIMULATION_INTERVAL_MS = 5000;
+
+    function buildSlotsFromSpec(specs) {
+      const now = new Date().toISOString();
+      const map = {};
+      for (const [slotId, status, type] of specs) {
+        map[slotId] = {
+          slot_id: slotId,
+          status,
+          type,
+          last_updated: now
+        };
+      }
+      return map;
+    }
+
+    const FACILITY_CATALOG = {
+      lot_01: {
+        id: "lot_01",
+        code: "LOT-01",
+        name: "Central Plaza Smart Garage",
+        specs: [
+          ["A01", "available", "standard"],
+          ["A02", "occupied", "standard"],
+          ["A03", "available", "standard"],
+          ["A04", "occupied", "standard"],
+          ["A05", "available", "standard"],
+          ["A06", "reserved", "standard"],
+          ["A07", "available", "standard"],
+          ["A08", "occupied", "standard"],
+          ["A09", "available", "standard"],
+          ["A10", "occupied", "standard"],
+          ["A11", "available", "disabled"],
+          ["A12", "occupied", "disabled"],
+          ["B01", "available", "ev_charging"],
+          ["B02", "reserved", "ev_charging"],
+          ["B03", "occupied", "ev_charging"],
+          ["B04", "available", "ev_charging"],
+          ["B05", "occupied", "ev_charging"],
+          ["B06", "available", "ev_charging"],
+          ["B07", "occupied", "standard"],
+          ["B08", "available", "standard"],
+          ["B09", "available", "standard"],
+          ["B10", "reserved", "standard"],
+          ["B11", "available", "standard"],
+          ["B12", "occupied", "standard"]
+        ]
+      },
+      lot_02: {
+        id: "lot_02",
+        code: "LOT-02",
+        name: "Ulus Tech EV Parking Deck",
+        specs: [
+          ["A01", "available", "standard"],
+          ["A02", "occupied", "standard"],
+          ["A03", "available", "standard"],
+          ["A04", "reserved", "standard"],
+          ["A05", "available", "standard"],
+          ["A06", "available", "standard"],
+          ["A07", "available", "ev_charging"],
+          ["A08", "occupied", "ev_charging"],
+          ["A09", "available", "ev_charging"],
+          ["A10", "available", "ev_charging"],
+          ["A11", "available", "disabled"],
+          ["A12", "occupied", "disabled"],
+          ["B01", "available", "ev_charging"],
+          ["B02", "reserved", "ev_charging"],
+          ["B03", "available", "ev_charging"],
+          ["B04", "available", "ev_charging"],
+          ["B05", "occupied", "ev_charging"],
+          ["B06", "available", "ev_charging"],
+          ["B07", "occupied", "standard"],
+          ["B08", "available", "standard"],
+          ["B09", "available", "standard"],
+          ["B10", "reserved", "standard"],
+          ["B11", "available", "standard"],
+          ["B12", "occupied", "standard"]
+        ]
+      },
+      lot_03: {
+        id: "lot_03",
+        code: "LOT-03",
+        name: "Çankaya Tunalı Express Lot",
+        specs: [
+          ["A01", "available", "standard"],
+          ["A02", "available", "standard"],
+          ["A03", "occupied", "standard"],
+          ["A04", "available", "standard"],
+          ["A05", "available", "standard"],
+          ["A06", "reserved", "standard"],
+          ["A07", "available", "standard"],
+          ["A08", "available", "standard"],
+          ["A09", "occupied", "standard"],
+          ["A10", "available", "standard"],
+          ["A11", "available", "disabled"],
+          ["A12", "available", "disabled"],
+          ["B01", "available", "ev_charging"],
+          ["B02", "available", "ev_charging"],
+          ["B03", "occupied", "ev_charging"],
+          ["B04", "available", "ev_charging"],
+          ["B05", "available", "standard"],
+          ["B06", "occupied", "standard"],
+          ["B07", "available", "standard"],
+          ["B08", "occupied", "standard"],
+          ["B09", "available", "standard"],
+          ["B10", "reserved", "standard"],
+          ["B11", "available", "standard"],
+          ["B12", "occupied", "standard"]
+        ]
+      }
+    };
+
+    function getLotPath(lotId = activeLotId) {
+      return `live_slots/${lotId}`;
+    }
+
+    function buildDefaultSlotsForLot(lotId = activeLotId) {
+      const entry = FACILITY_CATALOG[lotId] || FACILITY_CATALOG.lot_01;
+      return buildSlotsFromSpec(entry.specs);
+    }
+
+    let activeLotId = "lot_01";
+    let activeLotUnsubscribe = null;
+    const previewLotsStore = {
+      lot_01: buildDefaultSlotsForLot("lot_01"),
+      lot_02: buildDefaultSlotsForLot("lot_02"),
+      lot_03: buildDefaultSlotsForLot("lot_03")
+    };
 
     const TYPE_LABELS = {
       standard: "Standard",
@@ -1655,32 +1827,12 @@
       reserved: "RESERVED"
     };
 
-    const DEFAULT_SLOTS = {
-      A01: { slot_id: "A01", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A02: { slot_id: "A02", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      A03: { slot_id: "A03", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A04: { slot_id: "A04", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      A05: { slot_id: "A05", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A06: { slot_id: "A06", status: "reserved", type: "standard", last_updated: new Date().toISOString() },
-      A07: { slot_id: "A07", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A08: { slot_id: "A08", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      A09: { slot_id: "A09", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      A10: { slot_id: "A10", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      A11: { slot_id: "A11", status: "available", type: "disabled", last_updated: new Date().toISOString() },
-      A12: { slot_id: "A12", status: "occupied", type: "disabled", last_updated: new Date().toISOString() },
-      B01: { slot_id: "B01", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
-      B02: { slot_id: "B02", status: "reserved", type: "ev_charging", last_updated: new Date().toISOString() },
-      B03: { slot_id: "B03", status: "occupied", type: "ev_charging", last_updated: new Date().toISOString() },
-      B04: { slot_id: "B04", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
-      B05: { slot_id: "B05", status: "occupied", type: "ev_charging", last_updated: new Date().toISOString() },
-      B06: { slot_id: "B06", status: "available", type: "ev_charging", last_updated: new Date().toISOString() },
-      B07: { slot_id: "B07", status: "occupied", type: "standard", last_updated: new Date().toISOString() },
-      B08: { slot_id: "B08", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      B09: { slot_id: "B09", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      B10: { slot_id: "B10", status: "reserved", type: "standard", last_updated: new Date().toISOString() },
-      B11: { slot_id: "B11", status: "available", type: "standard", last_updated: new Date().toISOString() },
-      B12: { slot_id: "B12", status: "occupied", type: "standard", last_updated: new Date().toISOString() }
-    };
+    const facilitySelect = document.getElementById("facilitySelect");
+    const brandSubtitle = document.getElementById("brandSubtitle");
+    const leftPanelNodeLabel = document.getElementById("leftPanelNodeLabel");
+    const rtdbNodePath = document.getElementById("rtdbNodePath");
+    const cadPanelTitle = document.getElementById("cadPanelTitle");
+    const seedAllLotsBtn = document.getElementById("seedAllLotsBtn");
 
     const slotsGrid = document.getElementById("slotsGrid");
     const logList = document.getElementById("logList");
@@ -1725,7 +1877,7 @@
     const overrideSensorBtn = document.getElementById("overrideSensorBtn");
     const directStateButtons = document.querySelectorAll("[data-force-status]");
 
-    let currentSlots = structuredClone(DEFAULT_SLOTS);
+    let currentSlots = structuredClone(previewLotsStore.lot_01);
     let autoSimTimer = null;
     let manualOverridesEnabled = true;
     let db = null;
@@ -2102,7 +2254,7 @@
         selectedSlotId = null;
         const empty = document.createElement("div");
         empty.className = "empty-state";
-        empty.textContent = "No bays detected in live_slots/lot_01. Click 'Reset All Bays' to initialize facility telemetry.";
+        empty.textContent = `No bays detected in ${getLotPath()}. Click 'Reset All Bays' to initialize facility telemetry.`;
         slotsGrid.appendChild(empty);
         updateStats([]);
         renderInspector();
@@ -2348,7 +2500,7 @@
       const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
       const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
       const displayId = slot.slot_id || selectedSlotId;
-      const zoneLabel = bayZoneNames.get(selectedSlotId) || "LOT-01";
+      const zoneLabel = bayZoneNames.get(selectedSlotId) || activeLotId.toUpperCase();
       const plate = slot.license_plate || slot.plate_number || slot.plateNumber || "—";
       const reservationId = slot.reservation_id || slot.booking_id || slot.bookingId || "—";
 
@@ -2458,7 +2610,7 @@
       if (isFirebaseConfigured && db) {
         const startedAt = performance.now();
         try {
-          await update(ref(db, `${LOT_PATH}/${slotId}`), rtdbPatch);
+          await update(ref(db, `${getLotPath()}/${slotId}`), rtdbPatch);
           const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
           rtdbLatency.textContent = `${elapsed} ms`;
           rtdbLastSync.textContent = formatTime(new Date().toISOString());
@@ -2470,6 +2622,8 @@
             `Failed to update ${slotId}: ${error.message}`
           );
         }
+      } else {
+        previewLotsStore[activeLotId] = structuredClone(currentSlots);
       }
     }
 
@@ -2538,33 +2692,182 @@
       autoSimTimer = setInterval(runAutoSimulationTick, AUTO_SIMULATION_INTERVAL_MS);
     }
 
+    function updateFacilityLabels(lotId) {
+      const meta = FACILITY_CATALOG[lotId];
+      const code = meta ? meta.code : lotId.toUpperCase();
+      const name = meta ? meta.name : `Custom Facility (${lotId})`;
+      brandSubtitle.textContent = `${code} • ${name.toUpperCase()}`;
+      leftPanelNodeLabel.textContent = `NODE: ${code}`;
+      rtdbNodePath.textContent = getLotPath(lotId);
+      cadPanelTitle.textContent = `ARCHITECTURAL CAD FLOORPLAN — ${code}`;
+      if (facilitySelect.value !== lotId) {
+        facilitySelect.value = lotId;
+      }
+    }
+
+    function registerFacilityOption(lotId) {
+      if (!lotId) return;
+      const exists = Array.from(facilitySelect.options).some(
+        (opt) => opt.value === lotId
+      );
+      if (exists) return;
+      const option = document.createElement("option");
+      option.value = lotId;
+      const meta = FACILITY_CATALOG[lotId];
+      option.textContent = meta
+        ? `${meta.code} • ${meta.name}`
+        : `${lotId.toUpperCase()} • Live Facility`;
+      facilitySelect.appendChild(option);
+    }
+
     async function seedDefaultSlots() {
-      const now = new Date().toISOString();
-      const freshSeed = {};
-      for (const [slotId, template] of Object.entries(DEFAULT_SLOTS)) {
-        freshSeed[slotId] = { ...template, last_updated: now };
-        recentLocalWrites.set(slotId, { status: template.status, ts: Date.now() });
+      const freshSeed = buildDefaultSlotsForLot(activeLotId);
+      for (const [slotId, slot] of Object.entries(freshSeed)) {
+        recentLocalWrites.set(slotId, { status: slot.status, ts: Date.now() });
       }
 
       currentSlots = freshSeed;
+      previewLotsStore[activeLotId] = structuredClone(freshSeed);
       selectedSlotId = "A01";
       renderSlots();
 
       if (isFirebaseConfigured && db) {
         const startedAt = performance.now();
         try {
-          await set(ref(db, LOT_PATH), freshSeed);
+          await set(ref(db, getLotPath()), freshSeed);
           const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
           rtdbLatency.textContent = `${elapsed} ms`;
           rtdbLastSync.textContent = formatTime(new Date().toISOString());
-          addLogEntry("sync", "DATABASE", `Reset ${Object.keys(freshSeed).length} bays on ${LOT_PATH}.`);
+          addLogEntry("sync", "DATABASE", `Reset ${Object.keys(freshSeed).length} bays on ${getLotPath()}.`);
         } catch (error) {
           setConnectionStatus("error", "FIREBASE SEED ERROR (EUROPE-WEST1)");
-          addLogEntry("error", "FIREBASE", `Failed to seed lot_01: ${error.message}`);
+          addLogEntry("error", "FIREBASE", `Failed to seed ${activeLotId}: ${error.message}`);
         }
       } else {
-        addLogEntry("sync", "LOCAL", `Reset ${Object.keys(freshSeed).length} local preview bays.`);
+        addLogEntry("sync", "LOCAL", `Reset ${Object.keys(freshSeed).length} local preview bays for ${activeLotId}.`);
       }
+    }
+
+    async function seedAllFacilities() {
+      const payload = {};
+      for (const lotId of Object.keys(FACILITY_CATALOG)) {
+        const freshSeed = buildDefaultSlotsForLot(lotId);
+        payload[lotId] = freshSeed;
+        previewLotsStore[lotId] = structuredClone(freshSeed);
+      }
+
+      currentSlots = structuredClone(payload[activeLotId] || buildDefaultSlotsForLot(activeLotId));
+      selectedSlotId = "A01";
+      renderSlots();
+
+      if (isFirebaseConfigured && db) {
+        const startedAt = performance.now();
+        try {
+          await update(ref(db, "live_slots"), payload);
+          const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
+          rtdbLatency.textContent = `${elapsed} ms`;
+          rtdbLastSync.textContent = formatTime(new Date().toISOString());
+          addLogEntry("sync", "DATABASE", "Seeded 24 bays for lot_01, lot_02, and lot_03.");
+        } catch (error) {
+          setConnectionStatus("error", "FIREBASE SEED ERROR (EUROPE-WEST1)");
+          addLogEntry("error", "FIREBASE", `Failed to seed all lots: ${error.message}`);
+        }
+      } else {
+        addLogEntry("sync", "LOCAL", "Reset local preview bays for lot_01, lot_02, and lot_03.");
+      }
+    }
+
+    function attachLotListener(lotId) {
+      if (typeof activeLotUnsubscribe === "function") {
+        activeLotUnsubscribe();
+        activeLotUnsubscribe = null;
+      }
+
+      if (!isFirebaseConfigured || !db) {
+        currentSlots = structuredClone(
+          previewLotsStore[lotId] || buildDefaultSlotsForLot(lotId)
+        );
+        selectedSlotId = "A01";
+        renderedLayoutSignature = "";
+        renderSlots();
+        return;
+      }
+
+      const initStartedAt = performance.now();
+      const lotPath = getLotPath(lotId);
+      addLogEntry("sync", "FIREBASE", `Streaming ${lotPath}`);
+
+      const lotRef = ref(db, lotPath);
+      activeLotUnsubscribe = onValue(
+        lotRef,
+        (snapshot) => {
+          setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
+          rtdbLastSync.textContent = formatTime(new Date().toISOString());
+          if (isInitialRemoteSync) {
+            const initLatency = Math.max(1, Math.round(performance.now() - initStartedAt));
+            rtdbLatency.textContent = `${initLatency} ms`;
+          }
+
+          const remoteData = snapshot.val();
+          if (!remoteData) {
+            currentSlots = {};
+            renderSlots();
+            if (isInitialRemoteSync) {
+              addLogEntry(
+                "sync",
+                "RTDB",
+                `${lotPath} is empty. Click 'Reset All Bays' to seed A01-B12.`
+              );
+            }
+            isInitialRemoteSync = false;
+            return;
+          }
+
+          const previousSlots = currentSlots;
+          if (!isInitialRemoteSync) {
+            for (const [slotId, nextSlot] of Object.entries(remoteData)) {
+              const prevSlot = previousSlots[slotId];
+              const becameReserved =
+                nextSlot?.status === "reserved" &&
+                prevSlot?.status !== "reserved" &&
+                hasActiveReservationMetadata(nextSlot);
+              if (becameReserved) {
+                selectedSlotId = slotId;
+                break;
+              }
+            }
+          }
+          currentSlots = remoteData;
+          renderSlots();
+
+          if (isInitialRemoteSync) {
+            addLogEntry(
+              "sync",
+              "RTDB",
+              `Synced ${Object.keys(remoteData).length} active sensor bays from ${lotPath}.`
+            );
+            isInitialRemoteSync = false;
+          } else {
+            logRemoteTransitions(previousSlots, remoteData);
+          }
+        },
+        (error) => {
+          setConnectionStatus("error", "FIREBASE RTDB LISTENER ERROR");
+          addLogEntry("error", "RTDB", error.message);
+        }
+      );
+    }
+
+    function switchFacility(nextLotId) {
+      if (!nextLotId || nextLotId === activeLotId) return;
+      registerFacilityOption(nextLotId);
+      activeLotId = nextLotId;
+      isInitialRemoteSync = true;
+      renderedLayoutSignature = "";
+      selectedSlotId = "A01";
+      recentLocalWrites.clear();
+      updateFacilityLabels(nextLotId);
+      attachLotListener(nextLotId);
     }
 
     function logRemoteTransitions(previousSlots, nextSlots) {
@@ -2584,11 +2887,12 @@
     }
 
     function initializeSimulator() {
+      updateFacilityLabels(activeLotId);
       isFirebaseConfigured = hasValidFirebaseConfig(firebaseConfig);
 
       if (!isFirebaseConfigured) {
         setConnectionStatus("preview", "LOCAL PREVIEW MODE");
-        renderSlots();
+        attachLotListener(activeLotId);
         addLogEntry(
           "sync",
           "SYSTEM",
@@ -2600,16 +2904,10 @@
       try {
         const app = initializeApp(firebaseConfig);
         db = getDatabase(app, firebaseConfig.databaseURL);
-        let hasListenerError = false;
-        const initStartedAt = performance.now();
 
         setConnectionStatus("preview", "CONNECTING TO FIREBASE (EUROPE-WEST1)...");
-        addLogEntry("sync", "FIREBASE", `Initializing RTDB stream on ${LOT_PATH}`);
 
         onValue(ref(db, ".info/connected"), (connectedSnapshot) => {
-          if (hasListenerError) {
-            return;
-          }
           if (connectedSnapshot.val() === true) {
             setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
           } else {
@@ -2617,67 +2915,17 @@
           }
         });
 
-        const lotRef = ref(db, LOT_PATH);
-        onValue(
-          lotRef,
-          (snapshot) => {
-            hasListenerError = false;
-            setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
-            rtdbLastSync.textContent = formatTime(new Date().toISOString());
-            if (isInitialRemoteSync) {
-              const initLatency = Math.max(1, Math.round(performance.now() - initStartedAt));
-              rtdbLatency.textContent = `${initLatency} ms`;
+        // Discover any extra facility IDs written under live_slots/ (e.g. osm_*).
+        onValue(ref(db, "live_slots"), (rootSnapshot) => {
+          const val = rootSnapshot.val();
+          if (val && typeof val === "object") {
+            for (const key of Object.keys(val).sort()) {
+              registerFacilityOption(key);
             }
-
-            const remoteData = snapshot.val();
-            if (!remoteData) {
-              currentSlots = {};
-              renderSlots();
-              if (isInitialRemoteSync) {
-                addLogEntry(
-                  "sync",
-                  "RTDB",
-                  "live_slots/lot_01 is empty. Click 'Reset All Bays' to seed A01-B12."
-                );
-              }
-              isInitialRemoteSync = false;
-              return;
-            }
-
-            const previousSlots = currentSlots;
-            if (!isInitialRemoteSync) {
-              for (const [slotId, nextSlot] of Object.entries(remoteData)) {
-                const prevSlot = previousSlots[slotId];
-                const becameReserved =
-                  nextSlot?.status === "reserved" &&
-                  prevSlot?.status !== "reserved" &&
-                  hasActiveReservationMetadata(nextSlot);
-                if (becameReserved) {
-                  selectedSlotId = slotId;
-                  break;
-                }
-              }
-            }
-            currentSlots = remoteData;
-            renderSlots();
-
-            if (isInitialRemoteSync) {
-              addLogEntry(
-                "sync",
-                "RTDB",
-                `Synced ${Object.keys(remoteData).length} active sensor bays from ${LOT_PATH}.`
-              );
-              isInitialRemoteSync = false;
-            } else {
-              logRemoteTransitions(previousSlots, remoteData);
-            }
-          },
-          (error) => {
-            hasListenerError = true;
-            setConnectionStatus("error", "FIREBASE RTDB LISTENER ERROR");
-            addLogEntry("error", "RTDB", error.message);
           }
-        );
+        });
+
+        attachLotListener(activeLotId);
       } catch (error) {
         setConnectionStatus("error", "FIREBASE INITIALIZATION FAILED");
         renderSlots();
@@ -2699,8 +2947,12 @@
       );
     });
 
+    facilitySelect.addEventListener("change", (event) => {
+      switchFacility(event.target.value);
+    });
     autoSimBtn.addEventListener("click", toggleAutoSimulation);
     seedBtn.addEventListener("click", seedDefaultSlots);
+    seedAllLotsBtn.addEventListener("click", seedAllFacilities);
     clearLogBtn.addEventListener("click", () => {
       logList.innerHTML = '<div class="empty-state">Telemetry log buffer cleared.</div>';
     });

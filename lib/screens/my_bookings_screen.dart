@@ -102,9 +102,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   String _resolveRtdbLotId(String lotId) =>
-      (lotId.startsWith('osm_') || lotId.startsWith('fallback_'))
-          ? ParkingService.defaultLotId
-          : lotId;
+      ParkingService.normalizeLotId(lotId);
 
   Future<void> _endParkingAndReleaseSpot(BookingModel booking) async {
     if (_releasingBookingIds.contains(booking.bookingId)) {

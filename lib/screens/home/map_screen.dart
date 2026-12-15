@@ -98,7 +98,8 @@ class _MapScreenState extends State<MapScreen> {
       <String, List<ParkingSlotModel>>{};
   BitmapDescriptor? _currentLocationIcon;
   Stream<List<ParkingLotModel>>? _lotsStream;
-  StreamSubscription<List<ParkingSlotModel>>? _lot01SlotsSub;
+  final Map<String, StreamSubscription<List<ParkingSlotModel>>> _lotSlotsSubs =
+      <String, StreamSubscription<List<ParkingSlotModel>>>{};
 
   Timer? _searchDebounce;
   int _activeSearchToken = 0;
@@ -158,22 +159,38 @@ class _MapScreenState extends State<MapScreen> {
         (Firebase.apps.isNotEmpty || widget.parkingService != null);
     if (canStreamFirebase) {
       _lotsStream = _parkingService.streamParkingLots(onlyActive: true);
-      _lot01SlotsSub = _parkingService.streamSlots('lot_01').listen(
-        (slots) {
-          if (!mounted || slots.isEmpty) return;
-          setState(() {
-            _cachedLotSlots['lot_01'] = slots;
-          });
-        },
-        onError: (_) {},
-      );
+      for (final lot in ParkingSeedData.sampleLots) {
+        _ensureLiveSlotSubscription(lot.id);
+      }
     }
+  }
+
+  void _ensureLiveSlotSubscription(String lotId) {
+    final normalized = ParkingService.normalizeLotId(lotId);
+    if (_lotSlotsSubs.containsKey(normalized)) {
+      return;
+    }
+    _lotSlotsSubs[normalized] = _parkingService.streamSlots(normalized).listen(
+      (slots) {
+        if (!mounted || slots.isEmpty) return;
+        setState(() {
+          _cachedLotSlots[lotId] = slots;
+          if (normalized != lotId) {
+            _cachedLotSlots[normalized] = slots;
+          }
+        });
+      },
+      onError: (_) {},
+    );
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
-    _lot01SlotsSub?.cancel();
+    for (final sub in _lotSlotsSubs.values) {
+      sub.cancel();
+    }
+    _lotSlotsSubs.clear();
     if (_previousFlutterErrorHandler != null) {
       FlutterError.onError = _previousFlutterErrorHandler;
     }
@@ -775,10 +792,12 @@ class _MapScreenState extends State<MapScreen> {
     }
     for (final lot in lots) {
       if (!lot.id.startsWith('osm_') &&
-          !lot.id.startsWith('fallback_') &&
-          !_cachedLotSlots.containsKey(lot.id)) {
-        _cachedLotSlots[lot.id] = const <ParkingSlotModel>[];
-        unawaited(_prefetchLotSlots(lot.id));
+          !lot.id.startsWith('fallback_')) {
+        _ensureLiveSlotSubscription(lot.id);
+        if (!_cachedLotSlots.containsKey(lot.id)) {
+          _cachedLotSlots[lot.id] = const <ParkingSlotModel>[];
+          unawaited(_prefetchLotSlots(lot.id));
+        }
       }
     }
   }

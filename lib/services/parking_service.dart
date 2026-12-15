@@ -21,38 +21,118 @@ class ParkingService {
   /// Default parking lot identifier shared between the app and IoT simulator.
   static const String defaultLotId = 'lot_01';
 
+  /// Normalizes a lot identifier so it is safe as a Firebase RTDB key while
+  /// preserving distinct facility IDs (`lot_01`, `lot_02`, `lot_03`, `osm_*`, etc.).
+  static String normalizeLotId(String lotId) {
+    final trimmed = lotId.trim();
+    if (trimmed.isEmpty) {
+      return defaultLotId;
+    }
+    return trimmed.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
+  }
+
   /// Builds the canonical 24-bay (`A01`–`A12`, `B01`–`B12`) facility layout
-  /// matching `iot_simulator/index.html` (`DEFAULT_SLOTS`).
+  /// for `lot_01` matching `iot_simulator/index.html`.
   static Map<String, Map<String, dynamic>> buildDefaultLot01Slots({
     DateTime? timestamp,
   }) {
+    return buildDefaultSlotsForLot(defaultLotId, timestamp: timestamp);
+  }
+
+  /// Builds a 24-bay (`A01`–`A12`, `B01`–`B12`) facility layout tailored to [lotId]
+  /// (and optionally [lotName]) with Standard, EV 22kW, and ADA Accessible bays.
+  static Map<String, Map<String, dynamic>> buildDefaultSlotsForLot(
+    String lotId, {
+    String? lotName,
+    DateTime? timestamp,
+  }) {
     final iso = (timestamp ?? DateTime.now()).toUtc().toIso8601String();
-    const specs = <(String, String, String)>[
-      ('A01', 'available', 'standard'),
-      ('A02', 'occupied', 'standard'),
-      ('A03', 'available', 'standard'),
-      ('A04', 'occupied', 'standard'),
-      ('A05', 'available', 'standard'),
-      ('A06', 'reserved', 'standard'),
-      ('A07', 'available', 'standard'),
-      ('A08', 'occupied', 'standard'),
-      ('A09', 'available', 'standard'),
-      ('A10', 'occupied', 'standard'),
-      ('A11', 'available', 'disabled'),
-      ('A12', 'occupied', 'disabled'),
-      ('B01', 'available', 'ev_charging'),
-      ('B02', 'reserved', 'ev_charging'),
-      ('B03', 'occupied', 'ev_charging'),
-      ('B04', 'available', 'ev_charging'),
-      ('B05', 'occupied', 'ev_charging'),
-      ('B06', 'available', 'ev_charging'),
-      ('B07', 'occupied', 'standard'),
-      ('B08', 'available', 'standard'),
-      ('B09', 'available', 'standard'),
-      ('B10', 'reserved', 'standard'),
-      ('B11', 'available', 'standard'),
-      ('B12', 'occupied', 'standard'),
-    ];
+    final normalizedId = normalizeLotId(lotId).toLowerCase();
+    final lowerName = (lotName ?? '').toLowerCase();
+
+    final List<(String, String, String)> specs;
+    if (normalizedId == 'lot_02' || lowerName.contains('ev')) {
+      specs = const <(String, String, String)>[
+        ('A01', 'available', 'standard'),
+        ('A02', 'occupied', 'standard'),
+        ('A03', 'available', 'standard'),
+        ('A04', 'reserved', 'standard'),
+        ('A05', 'available', 'standard'),
+        ('A06', 'available', 'standard'),
+        ('A07', 'available', 'ev_charging'),
+        ('A08', 'occupied', 'ev_charging'),
+        ('A09', 'available', 'ev_charging'),
+        ('A10', 'available', 'ev_charging'),
+        ('A11', 'available', 'disabled'),
+        ('A12', 'occupied', 'disabled'),
+        ('B01', 'available', 'ev_charging'),
+        ('B02', 'reserved', 'ev_charging'),
+        ('B03', 'available', 'ev_charging'),
+        ('B04', 'available', 'ev_charging'),
+        ('B05', 'occupied', 'ev_charging'),
+        ('B06', 'available', 'ev_charging'),
+        ('B07', 'occupied', 'standard'),
+        ('B08', 'available', 'standard'),
+        ('B09', 'available', 'standard'),
+        ('B10', 'reserved', 'standard'),
+        ('B11', 'available', 'standard'),
+        ('B12', 'occupied', 'standard'),
+      ];
+    } else if (normalizedId == 'lot_03') {
+      specs = const <(String, String, String)>[
+        ('A01', 'available', 'standard'),
+        ('A02', 'available', 'standard'),
+        ('A03', 'occupied', 'standard'),
+        ('A04', 'available', 'standard'),
+        ('A05', 'available', 'standard'),
+        ('A06', 'reserved', 'standard'),
+        ('A07', 'available', 'standard'),
+        ('A08', 'available', 'standard'),
+        ('A09', 'occupied', 'standard'),
+        ('A10', 'available', 'standard'),
+        ('A11', 'available', 'disabled'),
+        ('A12', 'available', 'disabled'),
+        ('B01', 'available', 'ev_charging'),
+        ('B02', 'available', 'ev_charging'),
+        ('B03', 'occupied', 'ev_charging'),
+        ('B04', 'available', 'ev_charging'),
+        ('B05', 'available', 'standard'),
+        ('B06', 'occupied', 'standard'),
+        ('B07', 'available', 'standard'),
+        ('B08', 'occupied', 'standard'),
+        ('B09', 'available', 'standard'),
+        ('B10', 'reserved', 'standard'),
+        ('B11', 'available', 'standard'),
+        ('B12', 'occupied', 'standard'),
+      ];
+    } else {
+      specs = const <(String, String, String)>[
+        ('A01', 'available', 'standard'),
+        ('A02', 'occupied', 'standard'),
+        ('A03', 'available', 'standard'),
+        ('A04', 'occupied', 'standard'),
+        ('A05', 'available', 'standard'),
+        ('A06', 'reserved', 'standard'),
+        ('A07', 'available', 'standard'),
+        ('A08', 'occupied', 'standard'),
+        ('A09', 'available', 'standard'),
+        ('A10', 'occupied', 'standard'),
+        ('A11', 'available', 'disabled'),
+        ('A12', 'occupied', 'disabled'),
+        ('B01', 'available', 'ev_charging'),
+        ('B02', 'reserved', 'ev_charging'),
+        ('B03', 'occupied', 'ev_charging'),
+        ('B04', 'available', 'ev_charging'),
+        ('B05', 'occupied', 'ev_charging'),
+        ('B06', 'available', 'ev_charging'),
+        ('B07', 'occupied', 'standard'),
+        ('B08', 'available', 'standard'),
+        ('B09', 'available', 'standard'),
+        ('B10', 'reserved', 'standard'),
+        ('B11', 'available', 'standard'),
+        ('B12', 'occupied', 'standard'),
+      ];
+    }
 
     return <String, Map<String, dynamic>>{
       for (final (id, status, type) in specs)
@@ -134,11 +214,15 @@ class ParkingService {
     await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
   }
 
-  /// Seeds the canonical 24-bay (`A01`–`A12`, `B01`–`B12`) facility slots in RTDB.
-  Future<void> seedDefaultSlots({String lotId = defaultLotId}) async {
+  /// Seeds 24 facility slots (`A01`–`A12`, `B01`–`B12`) in RTDB under `live_slots/{lotId}`.
+  Future<void> seedDefaultSlots({
+    String lotId = defaultLotId,
+    String? lotName,
+  }) async {
+    final targetLotId = normalizeLotId(lotId);
     await _database
-        .ref('$liveSlotsPath/$lotId')
-        .set(buildDefaultLot01Slots());
+        .ref('$liveSlotsPath/$targetLotId')
+        .set(buildDefaultSlotsForLot(targetLotId, lotName: lotName));
   }
 
   /// Fetches parking lots from the Firestore `parking_lots` collection.
