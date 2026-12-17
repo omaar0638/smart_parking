@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_lot_model.dart';
@@ -14,6 +15,7 @@ import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/booking/booking_screen.dart';
 import 'package:smart_parking/screens/home/map_screen.dart';
+import 'package:smart_parking/screens/my_bookings_screen.dart';
 import 'package:smart_parking/screens/parking/slot_map_screen.dart';
 import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/parking_service.dart';
@@ -66,6 +68,15 @@ class _FakeParkingService extends ParkingService {
 
 class _FakeBookingService extends BookingService {
   Object? errorToThrow;
+  Object? modifyErrorToThrow;
+  final Map<String, BookingModel> storedBookings = <String, BookingModel>{};
+  int modifyCallCount = 0;
+  String? lastModifiedBookingId;
+  DateTime? lastModifiedStartTime;
+  DateTime? lastModifiedEndTime;
+  String? lastModifiedSlotId;
+  double? lastModifiedTotalPrice;
+  void Function(BookingModel updated)? onModified;
 
   @override
   Future<BookingModel> createBooking({
@@ -83,7 +94,7 @@ class _FakeBookingService extends BookingService {
     if (errorToThrow != null) {
       throw errorToThrow!;
     }
-    return BookingModel(
+    final created = BookingModel(
       bookingId: 'bk_test_001',
       userId: userId,
       lotId: lotId,
@@ -98,6 +109,57 @@ class _FakeBookingService extends BookingService {
       paymentMethod: paymentMethod,
       createdAt: startTime,
     );
+    storedBookings[created.bookingId] = created;
+    return created;
+  }
+
+  @override
+  Future<BookingModel> modifyBooking({
+    required String bookingId,
+    DateTime? newStartTime,
+    DateTime? newEndTime,
+    String? newSlotId,
+    double? newTotalPrice,
+  }) async {
+    modifyCallCount++;
+    lastModifiedBookingId = bookingId;
+    lastModifiedStartTime = newStartTime;
+    lastModifiedEndTime = newEndTime;
+    lastModifiedSlotId = newSlotId;
+    lastModifiedTotalPrice = newTotalPrice;
+
+    if (modifyErrorToThrow != null) {
+      throw modifyErrorToThrow!;
+    }
+
+    final existing = storedBookings[bookingId];
+    if (existing == null) {
+      throw StateError('Booking $bookingId was not found.');
+    }
+
+    final targetSlot =
+        (newSlotId != null && newSlotId.isNotEmpty) ? newSlotId : existing.slotId;
+    final targetStart = (newStartTime ?? existing.startTime).toUtc();
+    final targetEnd = (newEndTime ?? existing.endTime).toUtc();
+    if (!targetEnd.isAfter(targetStart)) {
+      throw ArgumentError.value(
+        newEndTime,
+        'newEndTime',
+        'Modified end time must be after start time.',
+      );
+    }
+
+    final updated = existing.copyWith(
+      slotId: targetSlot,
+      startTime: targetStart,
+      endTime: targetEnd,
+      totalPrice: newTotalPrice ?? existing.totalPrice,
+      qrCode:
+          'SPMS|$bookingId|${existing.lotId}|$targetSlot|${targetStart.millisecondsSinceEpoch}',
+    );
+    storedBookings[bookingId] = updated;
+    onModified?.call(updated);
+    return updated;
   }
 }
 
@@ -942,28 +1004,31 @@ void main() {
       await tester.tap(find.byKey(const Key('return_to_slots_button')));
       await tester.pumpAndSettle();
 
-      // Switch to My Bookings tab and confirm active reservation + seeded past reservation appear.
+      // Switch to My Bookings tab and confirm active pass + seeded past reservation appear.
       await tester.tap(find.text('My Bookings'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Active Reservations'), findsOneWidget);
-      expect(find.text('Past Reservations'), findsOneWidget);
-      expect(find.text('A01'), findsOneWidget);
+      expect(find.text('Active Passes (1)'), findsOneWidget);
+      expect(find.text('A01 (lot_01)'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Completed & Past (1)'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Completed & Past (1)'), findsOneWidget);
       expect(find.text('B04'), findsOneWidget);
 
-      // Cancel the active reservation and verify the slot returns to vacant state.
-      final cancelButton = find.text('Cancel').first;
-      await tester.ensureVisible(cancelButton);
+      // End the active parking session and verify the slot returns to vacant state.
+      final releaseButton = find.text('End Parking & Release Spot').first;
+      await tester.ensureVisible(releaseButton);
       await tester.pumpAndSettle();
-      await tester.tap(cancelButton);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Cancel Reservation?'), findsOneWidget);
-      await tester.tap(find.text('Cancel Booking'));
+      await tester.tap(releaseButton);
       await tester.pumpAndSettle();
 
       expect(find.text('No active reservations'), findsOneWidget);
-      expect(find.text('Find Parking Slot'), findsOneWidget);
+      expect(find.text('Find Parking Spot'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('browse_parking_from_bookings_button')));
       await tester.pumpAndSettle();
@@ -1158,6 +1223,198 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Welcome Back'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'MyBookingsScreen shows Modify Booking only on non-expired active passes, validates input, and invokes BookingService.modifyBooking',
+    (tester) async {
+      final now = DateTime.utc(2026, 12, 17, 12, 0);
+      final bookingsController =
+          StreamController<List<BookingModel>>.broadcast();
+      final slotsController =
+          StreamController<List<ParkingSlotModel>>.broadcast();
+      addTearDown(() async {
+        await bookingsController.close();
+        await slotsController.close();
+      });
+
+      final fakeParking = _FakeParkingService(slotsController)
+        ..currentSlots = ParkingSeedData.slotsForLot('lot_01');
+      final fakeBooking = _FakeBookingService();
+
+      final activeModifiable = BookingModel(
+        bookingId: 'BK-MOD-01',
+        userId: 'driver_mod',
+        lotId: 'lot_01',
+        slotId: 'A01',
+        startTime: now.subtract(const Duration(minutes: 15)),
+        endTime: now.add(const Duration(hours: 1, minutes: 45)),
+        totalPrice: 9.00,
+        paymentStatus: PaymentStatus.paid,
+        bookingStatus: BookingStatus.active,
+        qrCode:
+            'SPMS|BK-MOD-01|lot_01|A01|${now.subtract(const Duration(minutes: 15)).millisecondsSinceEpoch}',
+        plateNumber: '06PARQ99',
+        createdAt: now.subtract(const Duration(minutes: 15)),
+      );
+      final activeExpired = BookingModel(
+        bookingId: 'BK-EXP-01',
+        userId: 'driver_mod',
+        lotId: 'lot_01',
+        slotId: 'A05',
+        startTime: now.subtract(const Duration(hours: 3)),
+        endTime: now.subtract(const Duration(hours: 1)),
+        totalPrice: 9.00,
+        paymentStatus: PaymentStatus.paid,
+        bookingStatus: BookingStatus.active,
+        qrCode: 'SPMS|BK-EXP-01|lot_01|A05|1',
+        plateNumber: '06PARQ99',
+        createdAt: now.subtract(const Duration(hours: 3)),
+      );
+      final completedPast = BookingModel(
+        bookingId: 'BK-DONE-01',
+        userId: 'driver_mod',
+        lotId: 'lot_01',
+        slotId: 'B04',
+        startTime: now.subtract(const Duration(days: 1)),
+        endTime: now.subtract(const Duration(days: 1)).add(const Duration(hours: 2)),
+        totalPrice: 9.00,
+        paymentStatus: PaymentStatus.paid,
+        bookingStatus: BookingStatus.completed,
+        qrCode: 'SPMS|BK-DONE-01|lot_01|B04|2',
+        plateNumber: '06PARQ99',
+        createdAt: now.subtract(const Duration(days: 1)),
+      );
+
+      var currentBookings = <BookingModel>[
+        activeModifiable,
+        activeExpired,
+        completedPast,
+      ];
+      fakeBooking.storedBookings['BK-MOD-01'] = activeModifiable;
+      fakeBooking.onModified = (updated) {
+        currentBookings = currentBookings
+            .map((b) => b.bookingId == updated.bookingId ? updated : b)
+            .toList();
+        if (!bookingsController.isClosed) {
+          bookingsController.add(currentBookings);
+        }
+      };
+
+      await tester.pumpWidget(
+        AppStateScope(
+          controller: AppStateController(),
+          child: MaterialApp(
+            home: MyBookingsScreen(
+              bookingService: fakeBooking,
+              parkingService: fakeParking,
+              bookingsStreamOverride: bookingsController.stream,
+              slotStreamBuilder: (_, _) => Stream<ParkingSlotModel?>.value(null),
+              nowProvider: () => now,
+              firebaseAvailable: false,
+            ),
+          ),
+        ),
+      );
+
+      bookingsController.add(currentBookings);
+      await tester.pumpAndSettle();
+
+      // Modify Booking button appears ONLY on the active non-expired booking.
+      expect(find.byKey(const Key('modify_booking_BK-MOD-01')), findsOneWidget);
+      expect(find.byKey(const Key('modify_booking_BK-EXP-01')), findsNothing);
+      expect(find.byKey(const Key('modify_booking_BK-DONE-01')), findsNothing);
+
+      // Open the Modify Booking modal sheet.
+      await tester.ensureVisible(
+        find.byKey(const Key('modify_booking_BK-MOD-01')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('modify_booking_BK-MOD-01')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Total Duration (Hours)'), findsOneWidget);
+      expect(find.text('Assigned Bay'), findsAtLeastNWidgets(1));
+
+      // 1. Invalid duration (0) triggers validation error and does not call modifyBooking.
+      await tester.enterText(
+        find.byKey(const Key('modify_duration_hours_field')),
+        '0',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('confirm_modify_booking_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_modify_booking_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid duration between 1 and 24 hours.'),
+        findsOneWidget,
+      );
+      expect(fakeBooking.modifyCallCount, 0);
+
+      // 2. Invalid bay code (@@@) triggers validation error and does not call modifyBooking.
+      await tester.ensureVisible(
+        find.byKey(const Key('modify_duration_hours_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('modify_duration_hours_field')),
+        '3',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('modify_slot_id_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('modify_slot_id_field')),
+        '@@@',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('confirm_modify_booking_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_modify_booking_button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter a valid bay code (e.g. A01, B04).'),
+        findsOneWidget,
+      );
+      expect(fakeBooking.modifyCallCount, 0);
+
+      // 3. Valid update: 4h duration + vacant bay A03 -> calls modifyBooking and updates UI.
+      await tester.ensureVisible(
+        find.byKey(const Key('modify_duration_hours_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('modify_duration_hours_field')),
+        '4',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('modify_slot_id_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('modify_slot_id_field')),
+        'A03',
+      );
+      await tester.ensureVisible(
+        find.byKey(const Key('confirm_modify_booking_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_modify_booking_button')));
+      await tester.pumpAndSettle();
+
+      expect(fakeBooking.modifyCallCount, 1);
+      expect(fakeBooking.lastModifiedBookingId, 'BK-MOD-01');
+      expect(
+        fakeBooking.lastModifiedEndTime,
+        activeModifiable.startTime.add(const Duration(hours: 4)),
+      );
+      expect(fakeBooking.lastModifiedSlotId, 'A03');
+      expect(fakeBooking.lastModifiedTotalPrice, 18.0);
+
+      expect(find.text('A03 (lot_01)'), findsOneWidget);
+      expect(find.text('₺18.00'), findsOneWidget);
+      expect(find.textContaining('Booking updated successfully.'), findsOneWidget);
     },
   );
 

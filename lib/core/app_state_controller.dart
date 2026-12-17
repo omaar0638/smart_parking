@@ -853,6 +853,47 @@ class AppStateController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Updates an existing reservation in `My Bookings` (e.g. after [BookingService.modifyBooking])
+  /// and synchronizes offline preview slot overrides when the bay changes.
+  void updateBookingRecord(
+    BookingModel updatedBooking, {
+    String? previousSlotId,
+    SlotType? updatedSlotType,
+  }) {
+    final index = _bookings.indexWhere(
+      (r) => r.booking.bookingId == updatedBooking.bookingId,
+    );
+    final lotId = updatedBooking.lotId;
+    final resolvedPrevSlot =
+        previousSlotId ?? (index >= 0 ? _bookings[index].booking.slotId : null);
+
+    if (index >= 0) {
+      final current = _bookings[index];
+      final durationMinutes = updatedBooking.endTime
+          .toUtc()
+          .difference(updatedBooking.startTime.toUtc())
+          .inMinutes;
+      final newHours = (durationMinutes / 60.0).round().clamp(1, 24);
+      _bookings[index] = current.copyWith(
+        booking: updatedBooking,
+        durationHours: newHours,
+        slotType: updatedSlotType ?? current.slotType,
+      );
+    }
+
+    if (resolvedPrevSlot != null &&
+        resolvedPrevSlot != updatedBooking.slotId) {
+      final lotMap = _previewSlotOverrides.putIfAbsent(
+        lotId,
+        () => <String, SlotStatus>{},
+      );
+      lotMap[resolvedPrevSlot] = SlotStatus.available;
+      lotMap[updatedBooking.slotId] = SlotStatus.reserved;
+    }
+
+    notifyListeners();
+  }
+
   /// Marks a reservation cancelled in `My Bookings` and releases preview slot override.
   void markBookingCancelled(String bookingId) {
     for (var i = 0; i < _bookings.length; i++) {

@@ -264,6 +264,27 @@ class AppLocalizations {
       'driverLabel': 'Driver',
       'plateLabel': 'Plate',
       'amountPaid': 'Paid',
+
+      // Modify Booking Sheet
+      'modifyBooking': 'Modify Booking',
+      'modifyBookingSubtitle':
+          'Extend or adjust duration, or switch to another vacant bay.',
+      'durationHoursLabel': 'Total Duration (Hours)',
+      'durationHoursHint': '1 to 24 hours',
+      'assignedBayLabel': 'Assigned Bay',
+      'assignedBayHint': 'e.g. A01 or B04',
+      'vacantBaysQuickPick': 'Available Bays',
+      'newEndTimeLabel': 'New End Time',
+      'updatedTotalLabel': 'Updated Total',
+      'saveModification': 'Save Changes',
+      'savingModification': 'Updating...',
+      'bookingModifiedSuccess': 'Booking updated successfully.',
+      'modifyInvalidDuration': 'Enter a valid duration between 1 and 24 hours.',
+      'modifyEndTimePast': 'New end time must be in the future.',
+      'modifyInvalidSlot': 'Enter a valid bay code (e.g. A01, B04).',
+      'modifySlotUnavailable': 'Selected bay is currently unavailable.',
+      'modifyNoChanges':
+          'Adjust duration or choose a different bay before saving.',
     },
     'ar': <String, String>{
       // Brand
@@ -433,6 +454,26 @@ class AppLocalizations {
       'driverLabel': 'السائق',
       'plateLabel': 'اللوحة',
       'amountPaid': 'المدفوع',
+
+      // Modify Booking Sheet
+      'modifyBooking': 'تعديل الحجز',
+      'modifyBookingSubtitle':
+          'مدّد أو عدّل مدة الحجز، أو بدّل إلى خانة شاغرة أخرى.',
+      'durationHoursLabel': 'المدة الإجمالية (ساعات)',
+      'durationHoursHint': 'من 1 إلى 24 ساعة',
+      'assignedBayLabel': 'الخانة المخصصة',
+      'assignedBayHint': 'مثال: A01 أو B04',
+      'vacantBaysQuickPick': 'الخانات المتاحة',
+      'newEndTimeLabel': 'وقت الانتهاء الجديد',
+      'updatedTotalLabel': 'الإجمالي المحدّث',
+      'saveModification': 'حفظ التعديلات',
+      'savingModification': 'جارٍ التحديث...',
+      'bookingModifiedSuccess': 'تم تحديث الحجز بنجاح.',
+      'modifyInvalidDuration': 'أدخل مدة صالحة بين 1 و24 ساعة.',
+      'modifyEndTimePast': 'يجب أن يكون وقت الانتهاء الجديد في المستقبل.',
+      'modifyInvalidSlot': 'أدخل رمز خانة صالحاً (مثل A01 أو B04).',
+      'modifySlotUnavailable': 'الخانة المختارة غير متاحة حالياً.',
+      'modifyNoChanges': 'عدّل المدة أو اختر خانة مختلفة قبل الحفظ.',
     },
   };
 }

@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/app_localizations.dart';
 import '../core/app_state_controller.dart';
 import '../models/booking_model.dart';
 import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
 import '../services/parking_service.dart';
 import '../services/user_session_helper.dart';
+import '../widgets/app_theme.dart';
+import '../widgets/parking_seed_data.dart';
 
 /// Displays active **Smart Entry/Exit QR Pass** cards and completed booking
 /// history streamed in real time from Firebase.
@@ -103,6 +107,193 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
   String _resolveRtdbLotId(String lotId) =>
       ParkingService.normalizeLotId(lotId);
+
+  Future<List<ParkingSlotModel>> _loadSlotsForModify(String rtdbLotId) async {
+    final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+    if (widget.parkingService != null || hasLiveFirebase) {
+      final ps = widget.parkingService ?? ParkingService();
+      try {
+        final remoteSlots = await ps
+            .fetchSlotsOnce(rtdbLotId)
+            .timeout(const Duration(seconds: 3));
+        if (remoteSlots.isNotEmpty) {
+          return remoteSlots;
+        }
+      } catch (_) {
+        // Fall back to deterministic local 24-bay catalog when RTDB is unreachable.
+      }
+    }
+    return ParkingSeedData.slotsForLot(rtdbLotId);
+  }
+
+  Future<BookingModel> _executeModifyBooking({
+    required BookingModel booking,
+    required DateTime newEndTimeUtc,
+    required String newSlotId,
+    required double newTotalPrice,
+    SlotType? updatedSlotType,
+  }) async {
+    final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+    final rtdbLotId = _resolveRtdbLotId(booking.lotId);
+    final targetSlot = newSlotId.trim().toUpperCase();
+    final previousSlot = booking.slotId.trim().toUpperCase();
+    final slotChanged = targetSlot != previousSlot;
+
+    BookingModel updated;
+    if (widget.bookingService != null || hasLiveFirebase) {
+      final service = widget.bookingService ?? BookingService();
+      try {
+        updated = await service
+            .modifyBooking(
+              bookingId: booking.bookingId,
+              newEndTime: newEndTimeUtc,
+              newSlotId: slotChanged ? targetSlot : null,
+              newTotalPrice: newTotalPrice,
+            )
+            .timeout(const Duration(seconds: 6));
+      } on StateError {
+        rethrow;
+      } on ArgumentError {
+        rethrow;
+      } on FirebaseException {
+        if (slotChanged && (widget.parkingService != null || hasLiveFirebase)) {
+          await _swapRtdbSlotFallback(
+            rtdbLotId: rtdbLotId,
+            oldSlotId: previousSlot,
+            newSlotId: targetSlot,
+          );
+        }
+        updated = booking.copyWith(
+          slotId: targetSlot,
+          endTime: newEndTimeUtc,
+          totalPrice: newTotalPrice,
+          qrCode:
+              'SPMS|${booking.bookingId}|$rtdbLotId|$targetSlot|${booking.startTime.toUtc().millisecondsSinceEpoch}',
+        );
+      } on TimeoutException {
+        if (slotChanged && (widget.parkingService != null || hasLiveFirebase)) {
+          await _swapRtdbSlotFallback(
+            rtdbLotId: rtdbLotId,
+            oldSlotId: previousSlot,
+            newSlotId: targetSlot,
+          );
+        }
+        updated = booking.copyWith(
+          slotId: targetSlot,
+          endTime: newEndTimeUtc,
+          totalPrice: newTotalPrice,
+          qrCode:
+              'SPMS|${booking.bookingId}|$rtdbLotId|$targetSlot|${booking.startTime.toUtc().millisecondsSinceEpoch}',
+        );
+      }
+    } else {
+      updated = booking.copyWith(
+        slotId: targetSlot,
+        endTime: newEndTimeUtc,
+        totalPrice: newTotalPrice,
+        qrCode:
+            'SPMS|${booking.bookingId}|$rtdbLotId|$targetSlot|${booking.startTime.toUtc().millisecondsSinceEpoch}',
+      );
+    }
+
+    if (!mounted) {
+      return updated;
+    }
+
+    AppStateScope.maybeOf(context)?.updateBookingRecord(
+      updated,
+      previousSlotId: previousSlot,
+      updatedSlotType: updatedSlotType,
+    );
+    setState(() {
+      for (var i = 0; i < _standaloneBookings.length; i++) {
+        if (_standaloneBookings[i].bookingId == updated.bookingId) {
+          _standaloneBookings[i] = updated;
+        }
+      }
+    });
+
+    return updated;
+  }
+
+  Future<void> _swapRtdbSlotFallback({
+    required String rtdbLotId,
+    required String oldSlotId,
+    required String newSlotId,
+  }) async {
+    final ps = widget.parkingService ?? ParkingService();
+    try {
+      await ps
+          .updateSlotStatus(
+            lotId: rtdbLotId,
+            slotId: oldSlotId,
+            status: SlotStatus.available,
+          )
+          .timeout(const Duration(seconds: 5));
+      await ps
+          .updateSlotStatus(
+            lotId: rtdbLotId,
+            slotId: newSlotId,
+            status: SlotStatus.reserved,
+          )
+          .timeout(const Duration(seconds: 5));
+    } on FirebaseException catch (error) {
+      if (error.code != 'no-app') {
+        rethrow;
+      }
+    }
+  }
+
+  Future<void> _openModifyBookingSheet(BookingModel booking) async {
+    final rtdbLotId = _resolveRtdbLotId(booking.lotId);
+    final slots = await _loadSlotsForModify(rtdbLotId);
+    if (!mounted) {
+      return;
+    }
+
+    final result = await showModalBottomSheet<BookingModel>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _ModifyBookingSheet(
+        booking: booking,
+        knownSlots: slots,
+        nowProvider: widget.nowProvider,
+        onSubmit: ({
+          required DateTime newEndTimeUtc,
+          required String newSlotId,
+          required double newTotalPrice,
+          SlotType? updatedSlotType,
+        }) {
+          return _executeModifyBooking(
+            booking: booking,
+            newEndTimeUtc: newEndTimeUtc,
+            newSlotId: newSlotId,
+            newTotalPrice: newTotalPrice,
+            updatedSlotType: updatedSlotType,
+          );
+        },
+      ),
+    );
+
+    if (!mounted || result == null) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            '${l10n.t('bookingModifiedSuccess')} (${result.slotId})',
+          ),
+        ),
+      );
+  }
 
   Future<void> _endParkingAndReleaseSpot(BookingModel booking) async {
     if (_releasingBookingIds.contains(booking.bookingId)) {
@@ -392,6 +583,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 booking: booking,
                 isReleasing:
                     _releasingBookingIds.contains(booking.bookingId),
+                onModifyPressed: () => _openModifyBookingSheet(booking),
                 onReleasePressed: () => _endParkingAndReleaseSpot(booking),
                 parkingService: widget.parkingService,
                 slotStreamBuilder: widget.slotStreamBuilder,
@@ -449,6 +641,7 @@ class _SectionHeader extends StatelessWidget {
 class _ActiveQrPassCard extends StatefulWidget {
   final BookingModel booking;
   final bool isReleasing;
+  final VoidCallback onModifyPressed;
   final VoidCallback onReleasePressed;
   final ParkingService? parkingService;
   final Stream<ParkingSlotModel?> Function(String lotId, String slotId)?
@@ -460,6 +653,7 @@ class _ActiveQrPassCard extends StatefulWidget {
     super.key,
     required this.booking,
     required this.isReleasing,
+    required this.onModifyPressed,
     required this.onReleasePressed,
     this.parkingService,
     this.slotStreamBuilder,
@@ -776,6 +970,30 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (booking.bookingStatus == BookingStatus.active &&
+                    !isExpired) ...[
+                  OutlinedButton.icon(
+                    key: Key('modify_booking_${booking.bookingId}'),
+                    onPressed: isReleasing
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            widget.onModifyPressed();
+                          },
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    icon: const Icon(Icons.edit_calendar_outlined),
+                    label: Text(
+                      AppLocalizations.of(context).t('modifyBooking'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 FilledButton.tonalIcon(
                   onPressed: isReleasing ? null : widget.onReleasePressed,
                   style: FilledButton.styleFrom(
@@ -1090,4 +1308,657 @@ String _formatLocalDateTime(DateTime dt) {
   final hour = local.hour.toString().padLeft(2, '0');
   final minute = local.minute.toString().padLeft(2, '0');
   return '$day $month ${local.year}, $hour:$minute';
+}
+
+class _ModifyBookingSheet extends StatefulWidget {
+  final BookingModel booking;
+  final List<ParkingSlotModel> knownSlots;
+  final DateTime Function()? nowProvider;
+  final Future<BookingModel> Function({
+    required DateTime newEndTimeUtc,
+    required String newSlotId,
+    required double newTotalPrice,
+    SlotType? updatedSlotType,
+  }) onSubmit;
+
+  const _ModifyBookingSheet({
+    required this.booking,
+    required this.knownSlots,
+    required this.onSubmit,
+    this.nowProvider,
+  });
+
+  @override
+  State<_ModifyBookingSheet> createState() => _ModifyBookingSheetState();
+}
+
+class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
+  static const int _minHours = 1;
+  static const int _maxHours = 24;
+  static final RegExp _bayPattern = RegExp(r'^[A-Z][0-9]{1,2}$');
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  late final TextEditingController _durationController;
+  late final TextEditingController _slotController;
+
+  bool _isSubmitting = false;
+  String? _submitError;
+
+  double get _originalHours {
+    final minutes = widget.booking.endTime
+        .toUtc()
+        .difference(widget.booking.startTime.toUtc())
+        .inMinutes;
+    if (minutes <= 0) {
+      return 1.0;
+    }
+    return (minutes / 60.0).clamp(_minHours.toDouble(), _maxHours.toDouble());
+  }
+
+  double get _hourlyRate {
+    if (widget.booking.totalPrice > 0 && _originalHours > 0) {
+      return widget.booking.totalPrice / _originalHours;
+    }
+    final normalizedLot = ParkingService.normalizeLotId(widget.booking.lotId);
+    for (final lot in ParkingSeedData.sampleLots) {
+      if (lot.id == normalizedLot && lot.pricePerHour > 0) {
+        return lot.pricePerHour;
+      }
+    }
+    return 4.50;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final initialHours = _originalHours;
+    final initialText = initialHours == initialHours.roundToDouble()
+        ? initialHours.round().toString()
+        : initialHours.toStringAsFixed(1);
+    _durationController = TextEditingController(text: initialText);
+    _slotController = TextEditingController(
+      text: widget.booking.slotId.trim().toUpperCase(),
+    );
+    _durationController.addListener(_onInputChanged);
+    _slotController.addListener(_onInputChanged);
+  }
+
+  @override
+  void dispose() {
+    _durationController.removeListener(_onInputChanged);
+    _slotController.removeListener(_onInputChanged);
+    _durationController.dispose();
+    _slotController.dispose();
+    super.dispose();
+  }
+
+  void _onInputChanged() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      if (_submitError != null) {
+        _submitError = null;
+      }
+    });
+  }
+
+  double? _parsedHours() {
+    final raw = _durationController.text.trim().replaceAll(',', '.');
+    final value = double.tryParse(raw);
+    if (value == null || !value.isFinite) {
+      return null;
+    }
+    return value;
+  }
+
+  DateTime? _computedEndTimeUtc() {
+    final hours = _parsedHours();
+    if (hours == null || hours < _minHours || hours > _maxHours) {
+      return null;
+    }
+    final minutes = (hours * 60).round();
+    if (minutes <= 0) {
+      return null;
+    }
+    return widget.booking.startTime.toUtc().add(Duration(minutes: minutes));
+  }
+
+  double _computedTotalPrice() {
+    final hours = _parsedHours();
+    if (hours == null || hours < _minHours || hours > _maxHours) {
+      return widget.booking.totalPrice;
+    }
+    return double.parse((hours * _hourlyRate).toStringAsFixed(2));
+  }
+
+  ParkingSlotModel? _findKnownSlot(String slotId) {
+    final normalized = slotId.trim().toUpperCase();
+    for (final slot in widget.knownSlots) {
+      if (slot.slotId.trim().toUpperCase() == normalized) {
+        return slot;
+      }
+    }
+    return null;
+  }
+
+  void _setHours(double nextHours) {
+    final clamped =
+        nextHours.clamp(_minHours.toDouble(), _maxHours.toDouble());
+    final formatted = clamped == clamped.roundToDouble()
+        ? clamped.round().toString()
+        : clamped.toStringAsFixed(1);
+    HapticFeedback.selectionClick();
+    _durationController.text = formatted;
+  }
+
+  void _adjustHours(int delta) {
+    final current = _parsedHours() ?? _originalHours;
+    _setHours((current + delta).roundToDouble());
+  }
+
+  void _selectSlotChip(String slotId) {
+    HapticFeedback.selectionClick();
+    _slotController.text = slotId.trim().toUpperCase();
+  }
+
+  String _readableError(Object error) {
+    final raw = error.toString().trim();
+    if (raw.startsWith('Bad state: ')) {
+      return raw.substring('Bad state: '.length);
+    }
+    if (raw.startsWith('Invalid argument')) {
+      return raw.replaceFirst(RegExp(r'^Invalid argument[^:]*:\s*'), '');
+    }
+    return raw;
+  }
+
+  Future<void> _submit() async {
+    if (_isSubmitting) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context);
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final targetEndUtc = _computedEndTimeUtc();
+    if (targetEndUtc == null ||
+        !targetEndUtc.isAfter(widget.booking.startTime.toUtc())) {
+      setState(() {
+        _submitError = l10n.t('modifyInvalidDuration');
+      });
+      return;
+    }
+
+    final nowUtc = (widget.nowProvider ?? DateTime.now)().toUtc();
+    if (!targetEndUtc.isAfter(nowUtc)) {
+      setState(() {
+        _submitError = l10n.t('modifyEndTimePast');
+      });
+      return;
+    }
+
+    final targetSlot = _slotController.text.trim().toUpperCase();
+    final originalSlot = widget.booking.slotId.trim().toUpperCase();
+    final originalEndUtc = widget.booking.endTime.toUtc();
+    final endChanged =
+        targetEndUtc.difference(originalEndUtc).abs().inMinutes >= 1;
+    final slotChanged = targetSlot != originalSlot;
+
+    if (!endChanged && !slotChanged) {
+      setState(() {
+        _submitError = l10n.t('modifyNoChanges');
+      });
+      return;
+    }
+
+    final totalPrice = _computedTotalPrice();
+    final matchedKnownSlot = _findKnownSlot(targetSlot);
+
+    setState(() {
+      _isSubmitting = true;
+      _submitError = null;
+    });
+
+    try {
+      final updated = await widget.onSubmit(
+        newEndTimeUtc: targetEndUtc,
+        newSlotId: targetSlot,
+        newTotalPrice: totalPrice,
+        updatedSlotType: matchedKnownSlot?.type,
+      );
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(updated);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isSubmitting = false;
+        _submitError = _readableError(error);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    final currentSlotId = widget.booking.slotId.trim().toUpperCase();
+    final quickPickSlots = <ParkingSlotModel>[
+      for (final slot in widget.knownSlots)
+        if (slot.slotId.toUpperCase() == currentSlotId || slot.isAvailable)
+          slot,
+    ];
+    final selectedSlot = _slotController.text.trim().toUpperCase();
+    final previewEnd = _computedEndTimeUtc() ?? widget.booking.endTime;
+    final previewTotal = _computedTotalPrice();
+    final currentHours = _parsedHours() ?? _originalHours;
+
+    return Directionality(
+      textDirection: l10n.textDirection,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, bottomInset + 20),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colorScheme.outlineVariant,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.edit_calendar_outlined,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        l10n.t('modifyBooking'),
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontFamily: AppTheme.parqFontFamily,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        widget.booking.lotId.toUpperCase(),
+                        style: TextStyle(
+                          fontFamily: AppTheme.parqFontFamily,
+                          fontFeatures: AppTheme.tabularFigures,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.t('modifyBookingSubtitle'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: AppTheme.parqFontFamily,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Duration field + stepper + quick extension chips
+                Text(
+                  l10n.t('durationHoursLabel'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontFamily: AppTheme.parqFontFamily,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    IconButton.filledTonal(
+                      key: const Key('modify_decrease_hours_button'),
+                      onPressed: _isSubmitting || currentHours <= _minHours
+                          ? null
+                          : () => _adjustHours(-1),
+                      icon: const Icon(Icons.remove_rounded),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        key: const Key('modify_duration_hours_field'),
+                        controller: _durationController,
+                        enabled: !_isSubmitting,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontFamily: AppTheme.parqFontFamily,
+                          fontFeatures: AppTheme.tabularFigures,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: l10n.t('durationHoursHint'),
+                          suffixText: 'h',
+                        ),
+                        validator: (value) {
+                          final raw =
+                              (value ?? '').trim().replaceAll(',', '.');
+                          final parsed = double.tryParse(raw);
+                          if (parsed == null ||
+                              !parsed.isFinite ||
+                              parsed < _minHours ||
+                              parsed > _maxHours) {
+                            return l10n.t('modifyInvalidDuration');
+                          }
+                          final end = widget.booking.startTime.toUtc().add(
+                                Duration(minutes: (parsed * 60).round()),
+                              );
+                          final nowUtc =
+                              (widget.nowProvider ?? DateTime.now)().toUtc();
+                          if (!end.isAfter(widget.booking.startTime.toUtc()) ||
+                              !end.isAfter(nowUtc)) {
+                            return l10n.t('modifyEndTimePast');
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filledTonal(
+                      key: const Key('modify_increase_hours_button'),
+                      onPressed: _isSubmitting || currentHours >= _maxHours
+                          ? null
+                          : () => _adjustHours(1),
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final addHours in const <int>[1, 2, 4])
+                      ActionChip(
+                        key: Key('modify_add_${addHours}h'),
+                        label: Text(
+                          '+${addHours}h',
+                          style: const TextStyle(
+                            fontFamily: AppTheme.parqFontFamily,
+                            fontFeatures: AppTheme.tabularFigures,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => _adjustHours(addHours),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Assigned bay field + quick-pick vacant bays
+                Text(
+                  l10n.t('assignedBayLabel'),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontFamily: AppTheme.parqFontFamily,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  key: const Key('modify_slot_id_field'),
+                  controller: _slotController,
+                  enabled: !_isSubmitting,
+                  textCapitalization: TextCapitalization.characters,
+                  inputFormatters: [
+                    _UpperCaseSlotFormatter(),
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  style: const TextStyle(
+                    fontFamily: AppTheme.parqFontFamily,
+                    fontFeatures: AppTheme.tabularFigures,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: l10n.t('assignedBayHint'),
+                    prefixIcon: const Icon(Icons.local_parking_rounded),
+                  ),
+                  validator: (value) {
+                    final normalized = (value ?? '').trim().toUpperCase();
+                    if (!_bayPattern.hasMatch(normalized)) {
+                      return l10n.t('modifyInvalidSlot');
+                    }
+                    if (normalized != currentSlotId) {
+                      final known = _findKnownSlot(normalized);
+                      if (known != null && !known.isAvailable) {
+                        return l10n.t('modifySlotUnavailable');
+                      }
+                    }
+                    return null;
+                  },
+                ),
+                if (quickPickSlots.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.t('vacantBaysQuickPick'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontFamily: AppTheme.parqFontFamily,
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: quickPickSlots.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) {
+                        final slot = quickPickSlots[index];
+                        final isSelected =
+                            slot.slotId.toUpperCase() == selectedSlot;
+                        return ChoiceChip(
+                          key: Key('modify_pick_slot_${slot.slotId}'),
+                          label: Text(
+                            slot.slotId,
+                            style: const TextStyle(
+                              fontFamily: AppTheme.parqFontFamily,
+                              fontFeatures: AppTheme.tabularFigures,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          selected: isSelected,
+                          onSelected: _isSubmitting
+                              ? null
+                              : (_) => _selectSlotChip(slot.slotId),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+
+                // Live Preview Summary Card
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest.withAlpha(120),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colorScheme.outlineVariant),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            l10n.t('newEndTimeLabel'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            _formatLocalDateTime(previewEnd),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              fontFeatures: AppTheme.tabularFigures,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            l10n.t('assignedBayLabel'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            selectedSlot.isEmpty ? currentSlotId : selectedSlot,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              fontFeatures: AppTheme.tabularFigures,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            l10n.t('updatedTotalLabel'),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            '₺${previewTotal.toStringAsFixed(2)}',
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontFamily: AppTheme.parqFontFamily,
+                              fontFeatures: AppTheme.tabularFigures,
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                if (_submitError != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const Key('modify_booking_error_banner'),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colorScheme.errorContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      _submitError!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: AppTheme.parqFontFamily,
+                        color: colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _isSubmitting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        child: Text(l10n.t('cancel')),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton(
+                        key: const Key('confirm_modify_booking_button'),
+                        onPressed: _isSubmitting ? null : _submit,
+                        child: _isSubmitting
+                            ? Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(l10n.t('savingModification')),
+                                ],
+                              )
+                            : Text(l10n.t('saveModification')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpperCaseSlotFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(text: newValue.text.toUpperCase());
+  }
 }
