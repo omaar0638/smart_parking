@@ -7,7 +7,7 @@
 ## Key Capabilities
 
 - **Interactive 24-Bay Architectural CAD Floorplan (`SlotMapScreen`, `CadFloorplanCanvas`)**: Pinch-to-zoom blueprint grid rendering 24 bays (`A01`–`A12`, `B01`–`B12`) across 6 physical zones (North Perimeter, East Perimeter, West ADA Zone, Central EV 22kW Dual Island, and South Perimeter) with live status updates (`VACANT`, `OCCUPIED`, `RESERVED`, `MAINTENANCE`) and bay-type filters (`All`, `Standard`, `EV 22kW`, `ADA`).
-- **Open-Source Map Discovery & Explicit Routing (`MapScreen`, `NominatimSearchHelper`)**: Keyless OpenStreetMap raster tiles (`flutter_map`), dark-mode tile inversion filter, global EN/AR Nominatim place search with soft Ankara/camera proximity bias, Overpass API dynamic nearby `amenity=parking` discovery, non-blocking 6-second GPS geolocation, and explicit on-tap OSRM driving polylines and ETA calculation.
+- **Open-Source Map Discovery & Explicit Routing (`MapScreen`, `NominatimSearchHelper`)**: Keyless OpenStreetMap raster tiles (`flutter_map`) rendered in their original natural colors across Light and Dark Mode (while UI chrome follows `AppTheme` Dark Mode), global EN/AR Nominatim place search with soft Ankara/camera proximity bias, Overpass API dynamic nearby `amenity=parking` discovery, non-blocking 6-second GPS geolocation, and explicit on-tap OSRM driving polylines and ETA calculation.
 - **Transactional Reservations & Digital Gate Passes (`BookingService`, `BookingScreen`, `MyBookingsScreen`)**: Double-booking prevention using Cloud Firestore Transactions and `slot_locks` documents, synchronized with Firebase Realtime Database (`live_slots/{lotId}/{slotId}`), 15-minute arrival grace period tracking, deterministic 21×21 QR code generation (`SPMS|<bookingId>|<lotId>|<slotId>|<startMs>`), live 1-second `HH:MM:SS` countdowns, and early bay release.
 - **4-Module Parq Manager Dashboard (`ManagerDashboardScreen`)**: Dedicated admin console (`admin@parq.com` or `UserRole.admin`) featuring multi-lot KPIs (`Overview`), live booking monitoring with `Force End & Release Bay` (`Live Bookings`), ticket validation & barrier entry simulation (`QR Gate`), and remote bay maintenance/force-clear controls (`Bay Control`), plus a 1-tap switch between Driver View and Manager View.
 - **Bilingual & Theme-Aware UX (`AppLocalizations`, `AppStateController`, `AppTheme`)**: Full English (`en`, LTR) and Arabic (`ar`, RTL) localization, Light / Dark / System `ThemeMode` switching, and saved vehicle/payment preference management.
@@ -44,8 +44,8 @@ This repository has **no standalone REST backend server** (no Express, FastAPI, 
 |    CLOUD FIRESTORE      |  | FIREBASE REALTIME DB     |  | OPEN-SOURCE GEO APIS    |
 |                         |  |                          |  |                         |
 | - users/{uid}           |  | live_slots/              |  | - tile.openstreetmap.org|
-| - parking_lots/{lotId}  |  |  ├── lot_01/{A01..B12}   |  |   (Keyless OSM tiles +  |
-| - bookings/{bookingId}  |  |  ├── lot_02/{A01..B12}   |  |    dark matrix filter)  |
+| - parking_lots/{lotId}  |  |  ├── lot_01/{A01..B12}   |  |   (Keyless OSM tiles in |
+| - bookings/{bookingId}  |  |  ├── lot_02/{A01..B12}   |  |    original colors)     |
 | - slot_locks/{lot}_{bay}|  |  ├── lot_03/{A01..B12}   |  | - nominatim.openstreetmap
 |                         |  |  └── osm_*/...           |  |   (Place search EN/AR)  |
 | (Transactions prevent   |  +------------+-------------+  | - overpass-api.de       |
@@ -64,7 +64,7 @@ This repository has **no standalone REST backend server** (no Express, FastAPI, 
                            +----------------------------------+
 ```
 
-> **Map Tile Clarification:** `MapScreen` uses keyless OpenStreetMap raster tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`) with `userAgentPackageName: 'com.parq.smart_parking'` and applies `ColorFilter.matrix(MapScreen.darkTileColorMatrix)` in Dark Mode—it does **not** use CartoDB tile URLs.
+> **Map Tile Clarification:** `MapScreen` renders keyless OpenStreetMap raster tiles (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`) with `userAgentPackageName: 'com.parq.smart_parking'` in their original natural colors in both Light and Dark Mode (no `ColorFiltered` tile inversion), while surrounding UI surfaces (search bar, filter chips, bottom sheets, navigation bar, and buttons) follow `AppTheme` Dark Mode—and it does **not** use CartoDB tile URLs.
 
 ---
 
@@ -383,9 +383,9 @@ flutter build apk --release
 - **Maintenance Status in the Browser Simulator**: `ParkingSlotModel`, `ParkingService`, `CadFloorplanCanvas`, and `ManagerDashboardScreen` all support `SlotStatus.maintenance`, whereas `iot_simulator/index.html` currently cycles only `available`, `occupied`, and `reserved`.
 - **Local Preference Persistence**: On Flutter Web, `AppStateController` persists theme, profile, vehicles, cards, and language to `window.localStorage` (`lib/core/local_kv_store_web.dart`); on mobile/desktop (`lib/core/local_kv_store_stub.dart`), persistence is in-memory only for the current app session.
 - **Automated Verification Status**:
-  - `flutter analyze`: `No issues found! (ran in 2.2s)`.
-  - `flutter test test/widget_test.dart`: `14/14` tests passed (including `MainShellScreen` → `MyBookingsScreen` lifecycle assertions and `Modify Booking` visibility, validation, and submission coverage).
-  - `flutter test test/manager_dashboard_test.dart`: `5/5` tests passed (`admin@parq.com` routing and all 4 Manager Dashboard modules; `19/19` tests passing across both suites).
+  - `flutter analyze`: `No issues found! (ran in 6.8s)`.
+  - `flutter test test/widget_test.dart`: `15/15` tests passed (including `MainShellScreen` → `MyBookingsScreen` lifecycle assertions, `Modify Booking` coverage, and Dark Mode natural-color `TileLayer` verification).
+  - `flutter test test/manager_dashboard_test.dart`: `5/5` tests passed (`admin@parq.com` routing and all 4 Manager Dashboard modules; `20/20` tests passing across both suites).
 - **Physical Device End-to-End Verification**: The existing `build/app/outputs/flutter-apk/app-release.apk` on disk was built prior to the `Modify Booking` UI and test updates, so it should be rebuilt with `flutter build apk --release` before final distribution and physical-device end-to-end testing alongside `iot_simulator/index.html`.
 
 ---

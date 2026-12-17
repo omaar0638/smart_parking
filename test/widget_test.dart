@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +20,7 @@ import 'package:smart_parking/screens/my_bookings_screen.dart';
 import 'package:smart_parking/screens/parking/slot_map_screen.dart';
 import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/parking_service.dart';
+import 'package:smart_parking/widgets/app_theme.dart';
 import 'package:smart_parking/widgets/nominatim_search_helper.dart';
 import 'package:smart_parking/widgets/parking_seed_data.dart';
 import 'package:smart_parking/widgets/user_location_types.dart';
@@ -1415,6 +1417,47 @@ void main() {
       expect(find.text('A03 (lot_01)'), findsOneWidget);
       expect(find.text('₺18.00'), findsOneWidget);
       expect(find.textContaining('Booking updated successfully.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'MapScreen renders OpenStreetMap tiles in natural colors without ColorFiltered inversion in Dark Mode while preserving Dark Mode UI surfaces',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: const MapScreen(
+            firebaseAvailable: false,
+            enableNativeMapView: true,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final tileLayerFinder = find.byType(TileLayer);
+      expect(tileLayerFinder, findsOneWidget);
+
+      final tileLayer = tester.widget<TileLayer>(tileLayerFinder);
+      expect(
+        tileLayer.urlTemplate,
+        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      );
+      expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
+
+      expect(
+        find.ancestor(
+          of: tileLayerFinder,
+          matching: find.byType(ColorFiltered),
+        ),
+        findsNothing,
+      );
+
+      final mapTheme = Theme.of(tester.element(find.byType(MapScreen)));
+      expect(mapTheme.brightness, Brightness.dark);
+      expect(mapTheme.colorScheme.surface, AppTheme.darkSurface);
+      expect(find.text('Search here or Ankara places...'), findsOneWidget);
     },
   );
 

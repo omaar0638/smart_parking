@@ -30,10 +30,10 @@ enum LotSortOption {
 }
 
 /// Global open-source **Parq** map screen powered by `flutter_map` + `latlong2`
-/// with keyless OpenStreetMap tiles (obsidian `ColorFiltered` dark mode),
-/// floating glassmorphic controls, global AR/EN Nominatim search, dynamic
-/// Overpass parking discovery alongside live `LOT-01`, non-blocking 6s GPS,
-/// and explicit OSRM route polylines.
+/// with keyless OpenStreetMap tiles in their original natural colors across
+/// Light and Dark Mode, floating glassmorphic controls, global AR/EN Nominatim
+/// search, dynamic Overpass parking discovery alongside live `LOT-01`,
+/// non-blocking 6s GPS, and explicit OSRM route polylines.
 class MapScreen extends StatefulWidget {
   /// Default fallback center in Ankara (`39.9412, 32.8543`) when GPS is unavailable.
   static const LatLng ankaraCenter = LatLng(39.9412, 32.8543);
@@ -47,14 +47,6 @@ class MapScreen extends StatefulWidget {
 
   /// Package identifier required by OpenStreetMap tile usage policy.
   static const String osmUserAgentPackageName = 'com.parq.smart_parking';
-
-  /// Obsidian dark-mode color inversion matrix applied to OSM tiles in Dark Mode.
-  static const List<double> darkTileColorMatrix = <double>[
-    -0.26, -0.50, -0.10, 0, 228,
-    -0.25, -0.49, -0.10, 0, 228,
-    -0.23, -0.46, -0.09, 0, 224,
-    0,     0,     0,     1, 0,
-  ];
 
   /// Primary cobalt accent used for user GPS halo and active route polylines.
   static const Color mapsBlue = AppTheme.darkPrimaryAccent;
@@ -86,7 +78,7 @@ class MapScreen extends StatefulWidget {
   /// Optional callback to switch directly to the Settings tab.
   final VoidCallback? onOpenSettings;
 
-  /// Controls whether live network CartoDB tiles are mounted (disabled in offline widget tests).
+  /// Controls whether live network OpenStreetMap tiles are mounted (disabled in offline widget tests).
   final bool enableNativeMapView;
 
   /// Creates a [MapScreen].
@@ -954,20 +946,10 @@ class _MapScreenState extends State<MapScreen> {
         ),
         children: <Widget>[
           if (widget.enableNativeMapView)
-            isDark
-                ? ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(
-                      MapScreen.darkTileColorMatrix,
-                    ),
-                    child: TileLayer(
-                      urlTemplate: MapScreen.osmTileUrl,
-                      userAgentPackageName: MapScreen.osmUserAgentPackageName,
-                    ),
-                  )
-                : TileLayer(
-                    urlTemplate: MapScreen.osmTileUrl,
-                    userAgentPackageName: MapScreen.osmUserAgentPackageName,
-                  ),
+            TileLayer(
+              urlTemplate: MapScreen.osmTileUrl,
+              userAgentPackageName: MapScreen.osmUserAgentPackageName,
+            ),
           if (_userLocation != null)
             CircleLayer(
               circles: <CircleMarker>[
