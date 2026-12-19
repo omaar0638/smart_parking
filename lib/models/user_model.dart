@@ -45,6 +45,18 @@ class UserModel {
   /// Optional Firebase Cloud Messaging device token for push notifications.
   final String? fcmToken;
 
+  /// Optional profile photo URL (for example, from Google Sign-In).
+  final String? photoUrl;
+
+  /// Whether the user session is currently marked online in Firestore presence.
+  final bool isOnline;
+
+  /// Optional UTC timestamp of the user's latest activity heartbeat.
+  final DateTime? lastActiveAt;
+
+  /// Raw Firestore directory role (`owner`, `user`, or `guest`).
+  final String? directoryRole;
+
   /// Timestamp when the user profile was created.
   final DateTime createdAt;
 
@@ -57,8 +69,15 @@ class UserModel {
     required this.plateNumber,
     this.role = UserRole.driver,
     this.fcmToken,
+    this.photoUrl,
+    this.isOnline = false,
+    this.lastActiveAt,
+    this.directoryRole,
     required this.createdAt,
   });
+
+  /// Convenience alias matching the Firestore `displayName` directory field.
+  String get displayName => fullName;
 
   /// Creates a [UserModel] from a Firestore document snapshot.
   factory UserModel.fromFirestore(
@@ -78,18 +97,26 @@ class UserModel {
     final resolvedUid = (uid != null && uid.isNotEmpty)
         ? uid
         : (map['uid']?.toString() ?? '');
+    final rawRole = map['role']?.toString().trim();
 
     return UserModel(
       uid: resolvedUid,
-      fullName:
-          map['fullName']?.toString() ?? map['full_name']?.toString() ?? '',
+      fullName: map['fullName']?.toString() ??
+          map['full_name']?.toString() ??
+          map['displayName']?.toString() ??
+          '',
       email: map['email']?.toString() ?? '',
       phone: map['phone']?.toString() ?? '',
       plateNumber: map['plateNumber']?.toString() ??
           map['plate_number']?.toString() ??
           '',
-      role: UserRole.fromString(map['role']?.toString()),
+      role: UserRole.fromString(rawRole),
       fcmToken: (map['fcmToken'] ?? map['fcm_token'])?.toString(),
+      photoUrl: (map['photoUrl'] ?? map['photo_url'])?.toString(),
+      isOnline: map['isOnline'] == true,
+      lastActiveAt:
+          _parseNullableDateTime(map['lastActiveAt'] ?? map['last_active_at']),
+      directoryRole: (rawRole != null && rawRole.isNotEmpty) ? rawRole : null,
       createdAt: _parseDateTime(map['createdAt'] ?? map['created_at']),
     );
   }
@@ -98,12 +125,17 @@ class UserModel {
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'uid': uid,
+      'displayName': fullName,
       'fullName': fullName,
       'email': email,
       'phone': phone,
       'plateNumber': plateNumber,
-      'role': role.value,
+      'role': directoryRole ?? role.value,
       'fcmToken': fcmToken,
+      if (photoUrl != null) 'photoUrl': photoUrl,
+      'isOnline': isOnline,
+      if (lastActiveAt != null)
+        'lastActiveAt': Timestamp.fromDate(lastActiveAt!.toUtc()),
       'createdAt': Timestamp.fromDate(createdAt.toUtc()),
     };
   }
@@ -117,6 +149,10 @@ class UserModel {
     String? plateNumber,
     UserRole? role,
     String? fcmToken,
+    String? photoUrl,
+    bool? isOnline,
+    DateTime? lastActiveAt,
+    String? directoryRole,
     DateTime? createdAt,
   }) {
     return UserModel(
@@ -127,21 +163,29 @@ class UserModel {
       plateNumber: plateNumber ?? this.plateNumber,
       role: role ?? this.role,
       fcmToken: fcmToken ?? this.fcmToken,
+      photoUrl: photoUrl ?? this.photoUrl,
+      isOnline: isOnline ?? this.isOnline,
+      lastActiveAt: lastActiveAt ?? this.lastActiveAt,
+      directoryRole: directoryRole ?? this.directoryRole,
       createdAt: createdAt ?? this.createdAt,
     );
   }
 
-  static DateTime _parseDateTime(dynamic value) {
+  static DateTime? _parseNullableDateTime(dynamic value) {
+    if (value == null) return null;
     if (value is DateTime) return value.toUtc();
     if (value is Timestamp) return value.toDate().toUtc();
     if (value is int) {
       return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true);
     }
     if (value is String) {
-      final parsed = DateTime.tryParse(value);
-      if (parsed != null) return parsed.toUtc();
+      return DateTime.tryParse(value)?.toUtc();
     }
-    return DateTime.now().toUtc();
+    return null;
+  }
+
+  static DateTime _parseDateTime(dynamic value) {
+    return _parseNullableDateTime(value) ?? DateTime.now().toUtc();
   }
 
   @override

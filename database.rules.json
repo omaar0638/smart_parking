@@ -1,0 +1,16 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live_slots": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.token.email != null && auth.token.email.toLowerCase() == 'adminparq@gmail.com'",
+      "$lotId": {
+        "$slotId": {
+          ".write": "auth != null && ((auth.token.email != null && auth.token.email.toLowerCase() == 'adminparq@gmail.com') || (data.child('status').val() != 'maintenance' && (newData.child('status').val() == 'available' || newData.child('status').val() == 'reserved')))",
+          ".validate": "newData.hasChildren(['slot_id', 'status', 'last_updated']) && (newData.child('status').val() == 'available' || newData.child('status').val() == 'occupied' || newData.child('status').val() == 'reserved' || newData.child('status').val() == 'maintenance')"
+        }
+      }
+    }
+  }
+}

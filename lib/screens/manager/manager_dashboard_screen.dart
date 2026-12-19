@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../models/booking_model.dart';
@@ -184,11 +187,8 @@ class ManagerDashboardScreen extends StatefulWidget {
   /// Whether Firebase is initialized and available on this device.
   final bool firebaseAvailable;
 
-  /// Signed-in or preview manager [UserModel] profile.
+  /// Signed-in owner [UserModel] profile.
   final UserModel? currentUserProfile;
-
-  /// Callback switching the user back to the driver [MainShellScreen].
-  final VoidCallback? onSwitchToDriverView;
 
   /// Callback invoked when the manager signs out.
   final VoidCallback? onSignedOut;
@@ -205,6 +205,9 @@ class ManagerDashboardScreen extends StatefulWidget {
   /// Initial module tab index (0: Overview, 1: Bookings, 2: QR Gate, 3: Bay Control).
   final int initialTabIndex;
 
+  /// Optional callback invoked on root double-back exit when pushed as a root route.
+  final VoidCallback? onExitApp;
+
   /// Creates a [ManagerDashboardScreen].
   const ManagerDashboardScreen({
     super.key,
@@ -213,12 +216,12 @@ class ManagerDashboardScreen extends StatefulWidget {
     this.authService,
     this.firebaseAvailable = true,
     this.currentUserProfile,
-    this.onSwitchToDriverView,
     this.onSignedOut,
     this.lotsSlotsStreamOverride,
     this.bookingsStreamOverride,
     this.nowProvider,
     this.initialTabIndex = 0,
+    this.onExitApp,
   });
 
   @override
@@ -231,6 +234,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   late int _selectedTabIndex;
   String? _overviewLotFilter; // null => All Lots
   String _bayControlLotId = ParkingService.defaultLotId;
+  DateTime? _lastBackPressedAt;
 
   late ParkingService _parkingService;
   late BookingService _bookingService;
@@ -255,6 +259,22 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   bool get _hasLiveFirebase =>
       widget.firebaseAvailable && Firebase.apps.isNotEmpty;
 
+  User? get _currentFirebaseUser {
+    if (widget.authService == null && !_hasLiveFirebase) {
+      return null;
+    }
+    try {
+      return (widget.authService ?? AuthService()).currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isAuthorizedOwner => AppConfig.isOwner(
+        firebaseUser: _currentFirebaseUser,
+        userProfile: widget.currentUserProfile,
+      );
+
   bool get _useLiveSlotsStream =>
       widget.lotsSlotsStreamOverride != null ||
       widget.parkingService != null ||
@@ -272,7 +292,9 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     _now = (widget.nowProvider ?? DateTime.now)();
     _parkingService = widget.parkingService ?? ParkingService();
     _bookingService = widget.bookingService ?? BookingService();
-    _initStreams();
+    if (_isAuthorizedOwner) {
+      _initStreams();
+    }
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) {
         return;
@@ -292,11 +314,16 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     if (oldWidget.bookingService != widget.bookingService) {
       _bookingService = widget.bookingService ?? BookingService();
     }
-    if (oldWidget.lotsSlotsStreamOverride != widget.lotsSlotsStreamOverride ||
-        oldWidget.bookingsStreamOverride != widget.bookingsStreamOverride ||
-        oldWidget.parkingService != widget.parkingService ||
-        oldWidget.bookingService != widget.bookingService ||
-        oldWidget.firebaseAvailable != widget.firebaseAvailable) {
+    if (_isAuthorizedOwner &&
+        (_lotsSlotsStream == null ||
+            oldWidget.lotsSlotsStreamOverride !=
+                widget.lotsSlotsStreamOverride ||
+            oldWidget.bookingsStreamOverride != widget.bookingsStreamOverride ||
+            oldWidget.parkingService != widget.parkingService ||
+            oldWidget.bookingService != widget.bookingService ||
+            oldWidget.firebaseAvailable != widget.firebaseAvailable ||
+            oldWidget.currentUserProfile?.email !=
+                widget.currentUserProfile?.email)) {
       _initStreams();
     }
   }
@@ -947,12 +974,53 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   }
 
   Future<void> _handleSignOut() async {
-    if (_hasLiveFirebase) {
+    if (widget.authService != null || _hasLiveFirebase) {
       try {
         await (widget.authService ?? AuthService()).signOut();
       } catch (_) {}
     }
     widget.onSignedOut?.call();
+  }
+
+  void _handleBackPress(bool didPop, Object? result) {
+    if (didPop) {
+      return;
+    }
+
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+      return;
+    }
+
+    if (_selectedTabIndex != 0) {
+      setState(() {
+        _selectedTabIndex = 0;
+        _lastBackPressedAt = null;
+      });
+      return;
+    }
+
+    final now = (widget.nowProvider ?? DateTime.now)();
+    final previous = _lastBackPressedAt;
+    if (previous != null &&
+        now.difference(previous) <= const Duration(seconds: 2)) {
+      _lastBackPressedAt = null;
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      (widget.onExitApp ?? SystemNavigator.pop)();
+      return;
+    }
+
+    _lastBackPressedAt = now;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.t('pressBackAgainToExit')),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -961,6 +1029,67 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     final l10n = AppLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = _ParqPalette.fromBrightness(isDark);
+
+    if (!_isAuthorizedOwner) {
+      return Directionality(
+        textDirection: l10n.textDirection,
+        child: Scaffold(
+          key: const Key('manager_unauthorized_view'),
+          backgroundColor: palette.background,
+          appBar: AppBar(
+            backgroundColor: palette.surface,
+            title: Text(l10n.t('managerDashboard')),
+          ),
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 48,
+                      color: AppTheme.parqOccupiedColor,
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      l10n.t('ownerAccessDeniedTitle'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTheme.parqFontFamily,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: palette.textStrong,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      l10n.t('ownerAccessDeniedBody'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppTheme.parqFontFamily,
+                        fontSize: 13.5,
+                        color: palette.textMuted,
+                      ),
+                    ),
+                    if (widget.onSignedOut != null) ...[
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: _handleSignOut,
+                        icon: const Icon(Icons.logout_rounded),
+                        label: Text(l10n.t('signOut')),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Directionality(
       textDirection: l10n.isArabic ? TextDirection.rtl : TextDirection.ltr,
@@ -983,9 +1112,12 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                   .where((b) => b.bookingStatus == BookingStatus.active)
                   .length;
 
-              return Scaffold(
-                backgroundColor: palette.background,
-                appBar: _buildAppBar(
+              return PopScope<Object?>(
+                canPop: false,
+                onPopInvokedWithResult: _handleBackPress,
+                child: Scaffold(
+                  backgroundColor: palette.background,
+                  appBar: _buildAppBar(
                   context,
                   l10n: l10n,
                   palette: palette,
@@ -1070,6 +1202,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                     ),
                   ],
                 ),
+                ),
               );
             },
           );
@@ -1086,12 +1219,6 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     required bool isDark,
     required bool isLive,
   }) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final showFullSwitchLabel = screenWidth >= 540;
-    final switchLabel = showFullSwitchLabel
-        ? (l10n.isArabic ? 'واجهة السائق' : 'Switch to Driver View')
-        : l10n.t('switchToDriverView');
-
     return AppBar(
       backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
@@ -1150,7 +1277,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isLive ? l10n.t('liveSync') : l10n.t('demoMode'),
+                      isLive ? l10n.t('liveSync') : l10n.t('offlineStatus'),
                       style: TextStyle(
                         fontFamily: AppTheme.parqFontFamily,
                         fontSize: 10,
@@ -1202,30 +1329,6 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             ),
           ),
         ],
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: FilledButton.tonalIcon(
-            key: const Key('switch_to_driver_view_button'),
-            onPressed: () {
-              if (widget.onSwitchToDriverView != null) {
-                widget.onSwitchToDriverView!();
-              } else {
-                Navigator.of(context).maybePop();
-              }
-            },
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              textStyle: const TextStyle(
-                fontFamily: AppTheme.parqFontFamily,
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            icon: const Icon(Icons.directions_car_outlined, size: 16),
-            label: Text(switchLabel),
-          ),
-        ),
         if (widget.onSignedOut != null)
           IconButton(
             key: const Key('manager_sign_out_button'),

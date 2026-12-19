@@ -1,11 +1,16 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../services/booking_service.dart';
+import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
-import '../manager/manager_dashboard_screen.dart';
+import '../owner/owner_dashboard_screen.dart';
 
 /// Account & Settings hub managing driver profile, saved vehicles, payment
 /// methods, app-wide [ThemeMode], notification/language preferences, and sign-out.
@@ -13,22 +18,30 @@ class SettingsScreen extends StatefulWidget {
   /// Optional injected [AuthService] used when signing out of Firebase Auth.
   final AuthService? authService;
 
+  /// Optional injected [ParkingService] forwarded to [OwnerDashboardScreen].
+  final ParkingService? parkingService;
+
+  /// Optional injected [BookingService] forwarded to [OwnerDashboardScreen].
+  final BookingService? bookingService;
+
   /// Whether Firebase is initialized and available on this device.
   final bool firebaseAvailable;
 
+  /// Optional signed-in user profile used for centralized owner verification.
+  final UserModel? currentUserProfile;
+
   /// Callback invoked after the user confirms logging out.
   final VoidCallback? onSignedOut;
-
-  /// Optional callback to switch directly into [ManagerDashboardScreen] during demos.
-  final VoidCallback? onOpenManagerDashboard;
 
   /// Creates a [SettingsScreen].
   const SettingsScreen({
     super.key,
     this.authService,
+    this.parkingService,
+    this.bookingService,
     this.firebaseAvailable = true,
+    this.currentUserProfile,
     this.onSignedOut,
-    this.onOpenManagerDashboard,
   });
 
   @override
@@ -36,6 +49,50 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  AuthService? _ownedAuthService;
+
+  AuthService get _authService =>
+      widget.authService ?? (_ownedAuthService ??= AuthService());
+
+  bool get _hasLiveFirebase =>
+      widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+
+  User? get _currentFirebaseUser {
+    if (widget.authService == null && !_hasLiveFirebase) {
+      return null;
+    }
+    try {
+      return _authService.currentUser;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isOwnerUser => AppConfig.isOwner(
+        firebaseUser: _currentFirebaseUser,
+        userProfile: widget.currentUserProfile,
+      );
+
+  void _openOwnerDashboard() {
+    if (!_isOwnerUser) {
+      return;
+    }
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OwnerDashboardScreen(
+          authService: (widget.authService != null || _hasLiveFirebase)
+              ? _authService
+              : null,
+          parkingService: widget.parkingService,
+          bookingService: widget.bookingService,
+          firebaseAvailable: widget.firebaseAvailable,
+          currentUserProfile: widget.currentUserProfile,
+          onSignedOut: widget.onSignedOut,
+        ),
+      ),
+    );
+  }
+
   void _showSnackBar(String message) {
     if (!mounted) {
       return;
@@ -180,9 +237,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    if (widget.firebaseAvailable && Firebase.apps.isNotEmpty) {
+    if (widget.authService != null || _hasLiveFirebase) {
       try {
-        await (widget.authService ?? AuthService()).signOut();
+        await _authService.signOut();
       } catch (_) {
         // Continue invoking local sign-out callback cleanly.
       }
@@ -553,53 +610,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-
-                // 5.5 Quick Demo Switch to Manager Dashboard
-                Card(
-                  key: const Key('open_manager_dashboard_card'),
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    leading: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: AppTheme.maintenanceColor.withValues(
-                          alpha: 0.14,
+                if (_isOwnerUser) ...[
+                  const SizedBox(height: 14),
+                  Card(
+                    key: const Key('open_owner_dashboard_card'),
+                    child: ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: colorScheme.primaryContainer,
+                        child: Icon(
+                          Icons.admin_panel_settings_rounded,
+                          color: colorScheme.onPrimaryContainer,
                         ),
-                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(
-                        Icons.admin_panel_settings_rounded,
-                        color: AppTheme.maintenanceColor,
+                      title: Text(
+                        l10n.t('openOwnerDashboard'),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
+                      subtitle: Text(l10n.t('openOwnerDashboardSubtitle')),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: _openOwnerDashboard,
                     ),
-                    title: Text(
-                      l10n.t('settingsManagerTitle'),
-                      style: const TextStyle(fontWeight: FontWeight.w800),
-                    ),
-                    subtitle: Text(l10n.t('settingsManagerSubtitle')),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () {
-                      if (widget.onOpenManagerDashboard != null) {
-                        widget.onOpenManagerDashboard!();
-                      } else {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ManagerDashboardScreen(
-                              authService: widget.authService,
-                              firebaseAvailable: widget.firebaseAvailable,
-                              onSignedOut: widget.onSignedOut,
-                            ),
-                          ),
-                        );
-                      }
-                    },
                   ),
-                ),
+                ],
                 const SizedBox(height: 18),
 
                 // 6. Log Out Button

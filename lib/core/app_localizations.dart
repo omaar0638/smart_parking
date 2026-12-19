@@ -88,6 +88,28 @@ class AppLocalizations {
         : 'Default Plate: $plate';
   }
 
+  /// Formats a concise relative timestamp (e.g., `Just now`, `3m ago`, `منذ 3 د`).
+  String formatRelativeTime(DateTime? timestamp, {DateTime? now}) {
+    if (timestamp == null) {
+      return t('inactiveLabel');
+    }
+    final referenceUtc = (now ?? DateTime.now()).toUtc();
+    final elapsed = referenceUtc.difference(timestamp.toUtc());
+    if (elapsed.isNegative || elapsed.inMinutes < 1) {
+      return t('justNow');
+    }
+    if (elapsed.inMinutes < 60) {
+      final mins = elapsed.inMinutes;
+      return isArabic ? 'منذ $mins د' : '${mins}m ago';
+    }
+    if (elapsed.inHours < 24) {
+      final hours = elapsed.inHours;
+      return isArabic ? 'منذ $hours س' : '${hours}h ago';
+    }
+    final days = elapsed.inDays;
+    return isArabic ? 'منذ $days ي' : '${days}d ago';
+  }
+
   /// Formats `Expires {expiry}` for saved payment cards.
   String expiresLabel(String expiry) {
     return isArabic ? 'تنتهي في $expiry' : 'Expires $expiry';
@@ -198,10 +220,6 @@ class AppLocalizations {
 
       // Parq Manager Dashboard
       'managerDashboard': 'Parq Manager',
-      'switchToDriverView': 'Driver View',
-      'settingsManagerTitle': 'Manager Dashboard',
-      'settingsManagerSubtitle':
-          'Open live KPIs, bookings, QR gate & bay control',
       'managerTabOverview': 'Overview',
       'managerTabBookings': 'Live Bookings',
       'managerTabQrGate': 'QR Gate',
@@ -217,7 +235,7 @@ class AppLocalizations {
       'reserved': 'Reserved',
       'maintenance': 'Maintenance',
       'liveSync': 'LIVE RTDB',
-      'demoMode': 'DEMO SYNC',
+      'offlineStatus': 'OFFLINE',
       'recentReservations': 'Recent & Completed',
       'noActiveBookings': 'No active reservations at the moment.',
       'forceEndReleaseBay': 'Force End & Release Bay',
@@ -285,6 +303,98 @@ class AppLocalizations {
       'modifySlotUnavailable': 'Selected bay is currently unavailable.',
       'modifyNoChanges':
           'Adjust duration or choose a different bay before saving.',
+
+      // Auth & Owner Guard
+      'welcomeTitle': 'Welcome to Parq',
+      'welcomeSubtitle':
+          'Find live parking bays, reserve instantly, and scan in seamlessly.',
+      'continueWithGoogle': 'Continue with Google',
+      'continueAsGuest': 'Continue as Guest',
+      'googleSyncNote':
+          'Booking and history synchronization works best when signed in with Google.',
+      'signInWithEmail': 'Sign in with Email',
+      'hideEmailSignIn': 'Hide Email Sign-In',
+      'emailAddress': 'Email Address',
+      'emailHint': 'driver@example.com',
+      'passwordLabel': 'Password',
+      'passwordHint': 'Enter your password',
+      'signInButton': 'Sign In',
+      'noAccountPrompt': 'Do not have an account?',
+      'createAccount': 'Create Account',
+      'emailRequired': 'Please enter your email address.',
+      'emailInvalid': 'Please enter a valid email address.',
+      'passwordRequired': 'Please enter your password.',
+      'passwordTooShort': 'Password must be at least 6 characters.',
+      'guestAuthDisabledError':
+          'Guest access is currently disabled in Firebase Console (enable Anonymous Sign-In).',
+      'googleSignInFailed':
+          'Google Sign-In could not be completed. Please try again.',
+      'signInGenericError': 'Unable to sign in right now. Please try again.',
+      'showPassword': 'Show password',
+      'hidePassword': 'Hide password',
+      'ownerAccessDeniedTitle': 'Owner Access Required',
+      'ownerAccessDeniedBody':
+          'This console is restricted to the authorized Parq owner account.',
+      'guestProfileName': 'Guest',
+
+      // Owner Control Center & Users Directory
+      'ownerDashboardTitle': 'Owner Control Center',
+      'ownerDashboardSubtitle':
+          'Users directory, live activity & parking operations',
+      'openOwnerDashboard': 'Owner Dashboard',
+      'openOwnerDashboardSubtitle':
+          'Manage users, live activity, bookings & bays',
+      'parkingOperations': 'Parking Operations',
+      'parkingOperationsSubtitle': 'Live KPIs, bookings, QR gate & bay control',
+      'openOperations': 'Open Console',
+      'kpiTotalUsers': 'Total Users',
+      'kpiActiveNow': 'Active Now',
+      'kpiGuests': 'Guests',
+      'filterAllUsers': 'All Users',
+      'filterActiveNow': 'Active Now',
+      'filterGuests': 'Guests',
+      'searchUsersHint': 'Search by name, email, or UID...',
+      'roleOwner': 'Owner',
+      'roleUser': 'User',
+      'roleGuest': 'Guest',
+      'guestSessionBadge': 'Guest account',
+      'loadingUsers': 'Loading user directory...',
+      'noUsersFound': 'No matching users found.',
+      'noUsersYet': 'No registered users yet.',
+      'usersLoadErrorTitle': 'Unable to load users',
+      'usersLoadErrorBody':
+          'Check your connection or Firestore rules and try again.',
+      'justNow': 'Just now',
+      'inactiveLabel': 'Inactive',
+      'pressBackAgainToExit': 'Press back again to exit',
+
+      // Expandable Search & History
+      'recentSearches': 'Recent Searches',
+      'clearHistory': 'Clear History',
+      'searchFilterParqLots': 'Parq Lots',
+      'searchFilterAvailableNow': 'Available Now',
+      'searchFilterNearbyParking': 'Nearby Parking',
+      'parqBadge': 'Parq',
+      'localParqResults': 'Parq Live Facilities',
+      'externalPlaceResults': 'Places & Addresses',
+      'searchingPlaces': 'Searching places...',
+      'noSearchResults': 'No matching parking lots or places found.',
+      'searchRateLimited':
+          'Search is temporarily rate-limited. Showing local matches.',
+      'typeToSearchHint': 'Search Parq lots, districts, or landmarks',
+
+      // Offline Cache & Retry States
+      'offlineBannerText': 'No internet connection — showing cached data',
+      'cachedDataLabel': 'Cached data',
+      'cachedUpdatedPrefix': 'Cached • Updated',
+      'searchErrorTitle': 'Address search failed',
+      'overpassErrorMessage': 'Nearby parking unavailable. Showing saved lots.',
+      'osrmErrorMessage':
+          'Route service unavailable — showing estimated distance.',
+      'tileLoadWarning': 'Some map tiles failed to load.',
+      'gpsErrorBanner': 'Unable to get GPS location.',
+      'firebaseLotsError': 'Unable to sync live parking lots.',
+      'bookingsLoadError': 'Unable to load live bookings.',
     },
     'ar': <String, String>{
       // Brand
@@ -388,10 +498,6 @@ class AppLocalizations {
 
       // Parq Manager Dashboard
       'managerDashboard': 'لوحة تحكم المدير',
-      'switchToDriverView': 'واجهة السائق',
-      'settingsManagerTitle': 'لوحة تحكم المدير',
-      'settingsManagerSubtitle':
-          'التبديل إلى المؤشرات الحية، الحجوزات، بوابة QR وإدارة الخانات',
       'managerTabOverview': 'نظرة عامة',
       'managerTabBookings': 'الحجوزات الحية',
       'managerTabQrGate': 'فحص تذاكر الدخول',
@@ -407,7 +513,7 @@ class AppLocalizations {
       'reserved': 'محجوز',
       'maintenance': 'صيانة',
       'liveSync': 'مباشر',
-      'demoMode': 'وضع تجريبي',
+      'offlineStatus': 'غير متصل',
       'recentReservations': 'الحجوزات السابقة والمكتملة',
       'noActiveBookings': 'لا توجد حجوزات نشطة حالياً.',
       'forceEndReleaseBay': 'إنهاء وتحرير الخانة',
@@ -474,6 +580,98 @@ class AppLocalizations {
       'modifyInvalidSlot': 'أدخل رمز خانة صالحاً (مثل A01 أو B04).',
       'modifySlotUnavailable': 'الخانة المختارة غير متاحة حالياً.',
       'modifyNoChanges': 'عدّل المدة أو اختر خانة مختلفة قبل الحفظ.',
+
+      // Auth & Owner Guard
+      'welcomeTitle': 'مرحباً بك في Parq',
+      'welcomeSubtitle':
+          'اعثر على المواقف الشاغرة مباشرة، احجز فوراً، وادخل بكل سهولة.',
+      'continueWithGoogle': 'المتابعة بحساب Google',
+      'continueAsGuest': 'الدخول كزائر',
+      'googleSyncNote':
+          'تعمل مزامنة الحجوزات والسجل بأفضل شكل عند تسجيل الدخول بحساب Google.',
+      'signInWithEmail': 'تسجيل الدخول بالبريد الإلكتروني',
+      'hideEmailSignIn': 'إخفاء تسجيل الدخول بالبريد',
+      'emailAddress': 'البريد الإلكتروني',
+      'emailHint': 'driver@example.com',
+      'passwordLabel': 'كلمة المرور',
+      'passwordHint': 'أدخل كلمة المرور',
+      'signInButton': 'تسجيل الدخول',
+      'noAccountPrompt': 'ليس لديك حساب؟',
+      'createAccount': 'إنشاء حساب',
+      'emailRequired': 'يرجى إدخال البريد الإلكتروني.',
+      'emailInvalid': 'يرجى إدخال بريد إلكتروني صالح.',
+      'passwordRequired': 'يرجى إدخال كلمة المرور.',
+      'passwordTooShort': 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
+      'guestAuthDisabledError':
+          'الدخول كزائر معطّل حالياً في Firebase Console (يرجى تفعيل Anonymous Sign-In).',
+      'googleSignInFailed':
+          'تعذر إتمام تسجيل الدخول بحساب Google. يرجى المحاولة مرة أخرى.',
+      'signInGenericError': 'تعذر تسجيل الدخول حالياً. يرجى المحاولة مرة أخرى.',
+      'showPassword': 'إظهار كلمة المرور',
+      'hidePassword': 'إخفاء كلمة المرور',
+      'ownerAccessDeniedTitle': 'صلاحية المالك مطلوبة',
+      'ownerAccessDeniedBody':
+          'هذه اللوحة مخصصة لحساب مالك Parq المصرّح به فقط.',
+      'guestProfileName': 'زائر',
+
+      // Owner Control Center & Users Directory
+      'ownerDashboardTitle': 'لوحة تحكم المالك',
+      'ownerDashboardSubtitle':
+          'دليل المستخدمين والنشاط المباشر وإدارة المواقف',
+      'openOwnerDashboard': 'لوحة المالك',
+      'openOwnerDashboardSubtitle':
+          'إدارة المستخدمين والنشاط المباشر والحجوزات والمواقف',
+      'parkingOperations': 'إدارة المواقف',
+      'parkingOperationsSubtitle':
+          'المؤشرات الحية والحجوزات وبوابة QR والتحكم بالمواقف',
+      'openOperations': 'فتح اللوحة',
+      'kpiTotalUsers': 'إجمالي المستخدمين',
+      'kpiActiveNow': 'النشطون الآن',
+      'kpiGuests': 'الزوار',
+      'filterAllUsers': 'الكل',
+      'filterActiveNow': 'النشطون الآن',
+      'filterGuests': 'الزوار',
+      'searchUsersHint': 'ابحث بالاسم أو البريد أو المعرف...',
+      'roleOwner': 'المالك',
+      'roleUser': 'مستخدم',
+      'roleGuest': 'زائر',
+      'guestSessionBadge': 'حساب زائر',
+      'loadingUsers': 'جارٍ تحميل دليل المستخدمين...',
+      'noUsersFound': 'لم يتم العثور على مستخدمين مطابقين.',
+      'noUsersYet': 'لا يوجد مستخدمون مسجلون بعد.',
+      'usersLoadErrorTitle': 'تعذر تحميل قائمة المستخدمين',
+      'usersLoadErrorBody':
+          'تحقق من الاتصال أو قواعد Firestore ثم أعد المحاولة.',
+      'justNow': 'الآن',
+      'inactiveLabel': 'غير نشط',
+      'pressBackAgainToExit': 'اضغط مرة أخرى للخروج',
+
+      // Expandable Search & History
+      'recentSearches': 'عمليات البحث الأخيرة',
+      'clearHistory': 'مسح السجل',
+      'searchFilterParqLots': 'مواقف Parq',
+      'searchFilterAvailableNow': 'متاح الآن',
+      'searchFilterNearbyParking': 'مواقف قريبة',
+      'parqBadge': 'Parq',
+      'localParqResults': 'مواقف Parq المباشرة',
+      'externalPlaceResults': 'الأماكن والعناوين',
+      'searchingPlaces': 'جارٍ البحث عن الأماكن...',
+      'noSearchResults': 'لم يتم العثور على مواقف أو أماكن مطابقة.',
+      'searchRateLimited':
+          'تم تقييد البحث مؤقتاً. يتم عرض النتائج المحلية.',
+      'typeToSearchHint': 'ابحث عن مواقف Parq أو الأحياء أو المعالم',
+
+      // Offline Cache & Retry States
+      'offlineBannerText': 'لا يوجد اتصال بالإنترنت — يتم عرض آخر بيانات محفوظة',
+      'cachedDataLabel': 'بيانات محفوظة',
+      'cachedUpdatedPrefix': 'بيانات محفوظة • آخر تحديث',
+      'searchErrorTitle': 'تعذر البحث عن العناوين',
+      'overpassErrorMessage': 'تعذر تحميل المواقف القريبة. يتم عرض المواقف المحفوظة.',
+      'osrmErrorMessage': 'خدمة المسار غير متاحة — يتم عرض المسافة التقديرية.',
+      'tileLoadWarning': 'تعذر تحميل بعض أجزاء الخريطة.',
+      'gpsErrorBanner': 'تعذر تحديد الموقع الجغرافي.',
+      'firebaseLotsError': 'تعذر مزامنة المواقف المباشرة.',
+      'bookingsLoadError': 'تعذر تحميل الحجوزات المباشرة.',
     },
   };
 }

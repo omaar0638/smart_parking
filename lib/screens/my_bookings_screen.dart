@@ -70,6 +70,7 @@ class MyBookingsScreen extends StatefulWidget {
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
   String? _resolvedUserId;
   bool _resolvingUser = true;
+  int _streamRetryAttempt = 0;
   final Set<String> _releasingBookingIds = <String>{};
   final List<BookingModel> _standaloneBookings = <BookingModel>[];
 
@@ -467,6 +468,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
 
     return StreamBuilder<List<BookingModel>>(
+      key: ValueKey<int>(_streamRetryAttempt),
       stream: stream,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting &&
@@ -475,16 +477,51 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         }
 
         if (snapshot.hasError) {
+          final l10n = AppLocalizations.of(context);
           if (appState != null) {
             final localBookings = _mergeWithLocalBookings(
               const <BookingModel>[],
               appState,
             );
-            return _buildBookingsList(context, localBookings);
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: MaterialBanner(
+                    key: const Key('bookings_error_banner'),
+                    content: Text(l10n.t('bookingsLoadError')),
+                    leading: const Icon(
+                      Icons.cloud_off_rounded,
+                      color: AppTheme.occupiedColor,
+                    ),
+                    actions: [
+                      TextButton(
+                        key: const Key('bookings_retry_button'),
+                        onPressed: () {
+                          setState(() {
+                            _streamRetryAttempt++;
+                          });
+                        },
+                        child: Text(l10n.t('retry')),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: _buildBookingsList(context, localBookings),
+                ),
+              ],
+            );
           }
           return _EmptyBookingsView(
-            title: 'Unable to Load Bookings',
+            title: l10n.t('bookingsLoadError'),
             subtitle: snapshot.error.toString(),
+            actionLabel: l10n.t('retry'),
+            onAction: () {
+              setState(() {
+                _streamRetryAttempt++;
+              });
+            },
           );
         }
 

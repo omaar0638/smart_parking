@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:smart_parking/core/app_config.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
+import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/manager/manager_dashboard_screen.dart';
+import 'package:smart_parking/screens/owner/owner_dashboard_screen.dart';
 import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/parking_service.dart';
 import 'package:smart_parking/widgets/app_theme.dart';
@@ -120,6 +123,19 @@ Map<String, List<ParkingSlotModel>> _buildSeededMultiLotSlots() {
   };
 }
 
+UserModel _buildOwnerProfile() {
+  return UserModel(
+    uid: 'owner_uid_01',
+    fullName: 'Parq Owner',
+    email: AppConfig.ownerEmail,
+    phone: '',
+    plateNumber: '',
+    role: UserRole.driver,
+    directoryRole: 'owner',
+    createdAt: DateTime.utc(2026, 12, 15, 10, 0),
+  );
+}
+
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -127,7 +143,7 @@ void main() {
 
   group('Parq Manager Dashboard', () {
     testWidgets(
-      'routes admin@parq.com login directly to ManagerDashboardScreen and supports 1-tap role switching',
+      'routes normalized owner email (Adminparq@gmail.com) directly to OwnerDashboardScreen with operations console access and no driver-view toggle',
       (tester) async {
         await tester.pumpWidget(
           const SmartParkingApp(
@@ -138,53 +154,267 @@ void main() {
         await tester.pump(const Duration(milliseconds: 2600));
         await tester.pumpAndSettle();
 
-        expect(find.text('Welcome Back'), findsOneWidget);
+        expect(find.text('Welcome to Parq'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(const Key('toggle_email_signin_button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('toggle_email_signin_button')));
+        await tester.pumpAndSettle();
 
         await tester.enterText(
-          find.byType(TextFormField).first,
-          'admin@parq.com',
+          find.byKey(const Key('email_signin_field')),
+          'Adminparq@gmail.com',
         );
         await tester.enterText(
-          find.byType(TextFormField).last,
+          find.byKey(const Key('password_signin_field')),
           'admin123',
         );
-        final signInButton = find.text('Sign In');
+        final signInButton = find.byKey(const Key('email_signin_submit'));
         await tester.ensureVisible(signInButton);
         await tester.pumpAndSettle();
         await tester.tap(signInButton);
         await tester.pumpAndSettle();
 
+        expect(find.byType(OwnerDashboardScreen), findsOneWidget);
+        expect(find.text('Owner Control Center'), findsOneWidget);
+        expect(find.byKey(const Key('owner_kpi_total_users')), findsOneWidget);
+        expect(
+          find.byKey(const Key('switch_to_driver_view_button')),
+          findsNothing,
+        );
+
+        await tester.tap(
+          find.byKey(const Key('open_manager_operations_button')),
+        );
+        await tester.pumpAndSettle();
+
         expect(find.byType(ManagerDashboardScreen), findsOneWidget);
         expect(find.text('Parq Manager'), findsOneWidget);
         expect(find.byKey(const Key('manager_bottom_navigation')), findsOneWidget);
-        expect(
-          find.byKey(const Key('switch_to_driver_view_button')),
-          findsOneWidget,
-        );
+      },
+    );
 
-        // Switch to Driver View in one tap.
-        await tester.tap(find.byKey(const Key('switch_to_driver_view_button')));
+    testWidgets(
+      'hides owner entrypoints from non-owners in SettingsScreen and blocks unauthorized ManagerDashboardScreen and OwnerDashboardScreen access',
+      (tester) async {
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pumpAndSettle();
+
+        final guestBtn = find.byKey(const Key('continue_as_guest_button'));
+        await tester.ensureVisible(guestBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(guestBtn);
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('main_bottom_navigation')), findsOneWidget);
-        expect(find.text('Map'), findsOneWidget);
-
-        // Open Settings and tap the Manager Dashboard quick switch card.
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-
-        final managerCard = find.byKey(const Key('open_manager_dashboard_card'));
         await tester.scrollUntilVisible(
-          managerCard,
+          find.byKey(const Key('logout_button')),
           250,
-          scrollable: find.byType(Scrollable).last,
+          scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-        await tester.tap(managerCard);
+        expect(
+          find.byKey(const Key('open_owner_dashboard_card')),
+          findsNothing,
+        );
+
+        // Direct navigation with a non-owner profile renders the owner access guard.
+        final nonOwner = UserModel(
+          uid: 'user_01',
+          fullName: 'Regular Driver',
+          email: 'driver@example.com',
+          phone: '',
+          plateNumber: '',
+          role: UserRole.admin,
+          createdAt: DateTime.utc(2026, 12, 15, 10, 0),
+        );
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: ManagerDashboardScreen(
+                firebaseAvailable: false,
+                currentUserProfile: nonOwner,
+              ),
+            ),
+          ),
+        );
         await tester.pumpAndSettle();
 
+        expect(find.byKey(const Key('manager_unauthorized_view')), findsOneWidget);
+        expect(find.text('Owner Access Required'), findsOneWidget);
+        expect(find.byKey(const Key('manager_bottom_navigation')), findsNothing);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: OwnerDashboardScreen(
+                firebaseAvailable: false,
+                currentUserProfile: nonOwner,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('owner_unauthorized_view')), findsOneWidget);
+        expect(find.text('Owner Access Required'), findsOneWidget);
+        expect(find.byKey(const Key('owner_kpi_total_users')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'OwnerDashboardScreen displays KPI counts, Active/Guest filters, search, error retry, and pops cleanly from ManagerDashboardScreen',
+      (tester) async {
+        final fixedNow = DateTime.utc(2026, 12, 17, 19, 0);
+        final controller = StreamController<List<UserModel>>.broadcast();
+        addTearDown(() async {
+          await controller.close();
+        });
+
+        final sampleUsers = <UserModel>[
+          UserModel(
+            uid: 'u_owner',
+            fullName: 'Parq Owner',
+            email: AppConfig.ownerEmail,
+            phone: '',
+            plateNumber: '',
+            directoryRole: 'owner',
+            isOnline: true,
+            lastActiveAt: fixedNow.subtract(const Duration(minutes: 1)),
+            createdAt: fixedNow.subtract(const Duration(days: 10)),
+          ),
+          UserModel(
+            uid: 'u_active_driver',
+            fullName: 'Lina Yilmaz',
+            email: 'lina@example.com',
+            phone: '',
+            plateNumber: '06LIN99',
+            directoryRole: 'user',
+            isOnline: true,
+            lastActiveAt: fixedNow.subtract(const Duration(minutes: 2)),
+            createdAt: fixedNow.subtract(const Duration(days: 3)),
+          ),
+          UserModel(
+            uid: 'u_stale_driver',
+            fullName: 'Tariq Demir',
+            email: 'tariq@example.com',
+            phone: '',
+            plateNumber: '06TAR44',
+            directoryRole: 'user',
+            isOnline: false,
+            lastActiveAt: fixedNow.subtract(const Duration(minutes: 25)),
+            createdAt: fixedNow.subtract(const Duration(days: 5)),
+          ),
+          UserModel(
+            uid: 'u_guest_01',
+            fullName: 'Guest Visitor',
+            email: '',
+            phone: '',
+            plateNumber: '',
+            directoryRole: 'guest',
+            isOnline: true,
+            lastActiveAt: fixedNow.subtract(const Duration(minutes: 3)),
+            createdAt: fixedNow.subtract(const Duration(minutes: 15)),
+          ),
+        ];
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: OwnerDashboardScreen(
+                firebaseAvailable: false,
+                currentUserProfile: _buildOwnerProfile(),
+                usersStreamOverride: controller.stream,
+                nowProvider: () => fixedNow,
+              ),
+            ),
+          ),
+        );
+
+        expect(find.byKey(const Key('owner_users_loading')), findsOneWidget);
+
+        // Emit error first and verify Retry button recovers on next emission.
+        controller.addError(StateError('Temporary network hiccup'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('owner_users_error')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('owner_users_retry_button')));
+        await tester.pump();
+        controller.add(sampleUsers);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('owner_kpi_total_users')),
+            matching: find.text('4'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('owner_kpi_active_now')),
+            matching: find.text('3'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('owner_kpi_guests')),
+            matching: find.text('1'),
+          ),
+          findsOneWidget,
+        );
+
+        // Filter: Active Now (3 active within 5m; stale user excluded).
+        await tester.tap(find.byKey(const Key('owner_filter_active')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('owner_user_row_u_active_driver')), findsOneWidget);
+        expect(find.byKey(const Key('owner_user_row_u_stale_driver')), findsNothing);
+
+        // Filter: Guests (only u_guest_01).
+        await tester.tap(find.byKey(const Key('owner_filter_guests')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('owner_user_row_u_guest_01')), findsOneWidget);
+        expect(find.byKey(const Key('owner_user_row_u_owner')), findsNothing);
+
+        // Reset filter to All Users and search by UID.
+        await tester.tap(find.byKey(const Key('owner_filter_all')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('owner_user_search_field')),
+          'u_stale_driver',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('owner_user_row_u_stale_driver')), findsOneWidget);
+        expect(find.byKey(const Key('owner_user_row_u_owner')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('owner_user_search_clear')));
+        await tester.pumpAndSettle();
+
+        // Open ManagerDashboardScreen from OwnerDashboardScreen and pop back with system back.
+        await tester.tap(
+          find.byKey(const Key('open_manager_operations_button')),
+        );
+        await tester.pumpAndSettle();
         expect(find.byType(ManagerDashboardScreen), findsOneWidget);
-        expect(find.text('Parq Manager'), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(ManagerDashboardScreen), findsNothing);
+        expect(find.byType(OwnerDashboardScreen), findsOneWidget);
       },
     );
 
@@ -260,6 +490,7 @@ void main() {
               home: ManagerDashboardScreen(
                 parkingService: fakeParking,
                 bookingService: fakeBooking,
+                currentUserProfile: _buildOwnerProfile(),
                 lotsSlotsStreamOverride: lotsController.stream,
                 bookingsStreamOverride: bookingsController.stream,
                 nowProvider: () => now,
@@ -354,6 +585,7 @@ void main() {
               home: ManagerDashboardScreen(
                 parkingService: fakeParking,
                 bookingService: fakeBooking,
+                currentUserProfile: _buildOwnerProfile(),
                 lotsSlotsStreamOverride: lotsController.stream,
                 bookingsStreamOverride: bookingsController.stream,
                 nowProvider: () => now,
@@ -448,6 +680,7 @@ void main() {
               home: ManagerDashboardScreen(
                 parkingService: fakeParking,
                 bookingService: fakeBooking,
+                currentUserProfile: _buildOwnerProfile(),
                 lotsSlotsStreamOverride: lotsController.stream,
                 bookingsStreamOverride: bookingsController.stream,
                 nowProvider: () => now,
@@ -526,6 +759,7 @@ void main() {
               home: ManagerDashboardScreen(
                 parkingService: fakeParking,
                 bookingService: fakeBooking,
+                currentUserProfile: _buildOwnerProfile(),
                 lotsSlotsStreamOverride: lotsController.stream,
                 bookingsStreamOverride: bookingsController.stream,
                 initialTabIndex: 3,

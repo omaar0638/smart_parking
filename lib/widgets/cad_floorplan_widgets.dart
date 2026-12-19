@@ -127,21 +127,19 @@ class CadZoneLayout {
 
 /// Paints the subtle minor (`20px`) and major (`100px`) cyan architectural blueprint grid.
 class BlueprintGridPainter extends CustomPainter {
+  static final Paint _bgPaint = Paint()..color = CadColors.scaffoldBg;
+  static final Paint _minorPaint = Paint()
+    ..color = CadColors.cyan.withAlpha(11)
+    ..strokeWidth = 1;
+  static final Paint _majorPaint = Paint()
+    ..color = CadColors.cyan.withAlpha(22)
+    ..strokeWidth = 1;
+
   const BlueprintGridPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()..color = CadColors.scaffoldBg,
-    );
-
-    final minorPaint = Paint()
-      ..color = CadColors.cyan.withAlpha(11)
-      ..strokeWidth = 1;
-    final majorPaint = Paint()
-      ..color = CadColors.cyan.withAlpha(22)
-      ..strokeWidth = 1;
+    canvas.drawRect(Offset.zero & size, _bgPaint);
 
     const minorStep = 20.0;
     const majorStep = 100.0;
@@ -151,7 +149,7 @@ class BlueprintGridPainter extends CustomPainter {
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, size.height),
-        isMajor ? majorPaint : minorPaint,
+        isMajor ? _majorPaint : _minorPaint,
       );
     }
 
@@ -160,7 +158,7 @@ class BlueprintGridPainter extends CustomPainter {
       canvas.drawLine(
         Offset(0, y),
         Offset(size.width, y),
-        isMajor ? majorPaint : minorPaint,
+        isMajor ? _majorPaint : _minorPaint,
       );
     }
   }

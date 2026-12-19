@@ -1,14 +1,17 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import 'core/app_config.dart';
 import 'core/app_localizations.dart';
 import 'core/app_state_controller.dart';
 import 'firebase_options.dart';
 import 'models/user_model.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/home/main_shell_screen.dart';
-import 'screens/manager/manager_dashboard_screen.dart';
+import 'screens/owner/owner_dashboard_screen.dart';
 import 'screens/splash_screen.dart';
 import 'services/auth_service.dart';
 import 'widgets/app_theme.dart';
@@ -58,6 +61,9 @@ class SmartParkingApp extends StatefulWidget {
   /// Whether theme and user preferences persist to local storage.
   final bool persistPreferences;
 
+  /// Optional injected [AuthService] for deterministic tests.
+  final AuthService? authService;
+
   /// Creates the root [SmartParkingApp] widget.
   const SmartParkingApp({
     super.key,
@@ -65,6 +71,7 @@ class SmartParkingApp extends StatefulWidget {
     this.initializationError,
     this.enableNativeMapView = true,
     this.persistPreferences = false,
+    this.authService,
   });
 
   @override
@@ -117,6 +124,7 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
             home: SplashScreen(
               nextScreen: AuthRoutingGate(
                 firebaseAvailable: hasActiveFirebaseApp,
+                authService: widget.authService,
                 enableNativeMapView: widget.enableNativeMapView,
               ),
             ),
@@ -127,8 +135,8 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
   }
 }
 
-/// Listens to Firebase Authentication state changes or manages a local preview session
-/// when native Firebase configuration is not present yet.
+/// Listens to Firebase Authentication state changes, manages app-lifecycle
+/// presence updates, and routes authenticated users by centralized owner check.
 class AuthRoutingGate extends StatefulWidget {
   /// Whether a live [FirebaseApp] instance is initialized.
   final bool firebaseAvailable;
@@ -136,7 +144,7 @@ class AuthRoutingGate extends StatefulWidget {
   /// Optional injected [AuthService] instance.
   final AuthService? authService;
 
-  /// Whether map views should mount the native GoogleMap platform widget.
+  /// Whether map views should mount the native map view.
   final bool enableNativeMapView;
 
   /// Creates an [AuthRoutingGate].
@@ -151,89 +159,119 @@ class AuthRoutingGate extends StatefulWidget {
   State<AuthRoutingGate> createState() => _AuthRoutingGateState();
 }
 
-class _AuthRoutingGateState extends State<AuthRoutingGate> {
-  UserModel? _previewSessionUser;
-  bool? _managerViewOverride;
+class _AuthRoutingGateState extends State<AuthRoutingGate>
+    with WidgetsBindingObserver {
+  UserModel? _localSessionUser;
+  String? _syncedPresenceUid;
+  AuthService? _ownedAuthService;
+  String? _profileFutureUid;
+  Future<UserModel?>? _profileFuture;
 
-  AuthService get _authService => widget.authService ?? AuthService();
+  AuthService get _authService =>
+      widget.authService ?? (_ownedAuthService ??= AuthService());
+  bool get _hasAuthBackend =>
+      widget.firebaseAvailable || widget.authService != null;
 
-  bool _isAdminUser(UserModel? profile, {String? fallbackEmail}) {
-    if (profile?.role == UserRole.admin) {
-      return true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_hasAuthBackend) {
+      return;
     }
-    return LoginScreen.isAdminEmail(profile?.email ?? fallbackEmail);
+    String? uid;
+    try {
+      uid = _authService.currentUser?.uid;
+    } catch (_) {
+      uid = null;
+    }
+    if (uid == null || uid.isEmpty) {
+      return;
+    }
+
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(_authService.updatePresence(isOnline: true, uid: uid));
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        unawaited(_authService.updatePresence(isOnline: false, uid: uid));
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  void _syncInitialPresence(User firebaseUser) {
+    if (_syncedPresenceUid == firebaseUser.uid) {
+      return;
+    }
+    _syncedPresenceUid = firebaseUser.uid;
+    unawaited(_authService.updatePresence(isOnline: true, uid: firebaseUser.uid));
   }
 
   Widget _buildRoleDestination({
     required bool firebaseAvailable,
+    User? firebaseUser,
     UserModel? userProfile,
     String? fallbackEmail,
     VoidCallback? onSignedOut,
   }) {
-    final showManager = _managerViewOverride ??
-        _isAdminUser(userProfile, fallbackEmail: fallbackEmail);
-    if (showManager) {
-      return ManagerDashboardScreen(
-        authService: firebaseAvailable ? _authService : null,
+    final showOwnerDashboard = AppConfig.isOwner(
+      firebaseUser: firebaseUser,
+      userProfile: userProfile,
+      email: fallbackEmail,
+    );
+
+    if (showOwnerDashboard) {
+      return OwnerDashboardScreen(
+        authService: _hasAuthBackend ? _authService : null,
         firebaseAvailable: firebaseAvailable,
         currentUserProfile: userProfile,
-        onSwitchToDriverView: () {
-          setState(() {
-            _managerViewOverride = false;
-          });
-        },
         onSignedOut: onSignedOut,
       );
     }
+
     return MainShellScreen(
-      authService: firebaseAvailable ? _authService : null,
+      authService: _hasAuthBackend ? _authService : null,
       firebaseAvailable: firebaseAvailable,
       currentUserProfile: userProfile,
       enableNativeMapView: widget.enableNativeMapView,
-      onOpenManagerDashboard: () {
-        setState(() {
-          _managerViewOverride = true;
-        });
-      },
       onSignedOut: onSignedOut,
-    );
-  }
-
-  UserModel _defaultPreviewUser() {
-    return UserModel(
-      uid: 'preview_driver_01',
-      fullName: 'Preview Driver',
-      email: 'driver.preview@smartparking.app',
-      phone: '+1 555 0142',
-      plateNumber: '34SPM101',
-      role: UserRole.driver,
-      createdAt: DateTime.now().toUtc(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_previewSessionUser != null) {
-      return _buildRoleDestination(
-        firebaseAvailable: widget.firebaseAvailable,
-        userProfile: _previewSessionUser,
-        fallbackEmail: _previewSessionUser?.email,
-        onSignedOut: () {
-          setState(() {
-            _previewSessionUser = null;
-            _managerViewOverride = null;
-          });
-        },
-      );
-    }
+    if (!_hasAuthBackend) {
+      if (_localSessionUser != null) {
+        return _buildRoleDestination(
+          firebaseAvailable: false,
+          userProfile: _localSessionUser,
+          fallbackEmail: _localSessionUser?.email,
+          onSignedOut: () {
+            setState(() {
+              _localSessionUser = null;
+            });
+          },
+        );
+      }
 
-    if (!widget.firebaseAvailable) {
       return LoginScreen(
         firebaseAvailable: false,
-        onSignedIn: (previewUser) {
+        onSignedIn: (user) {
+          if (user == null) return;
           setState(() {
-            _managerViewOverride = null;
-            _previewSessionUser = previewUser ?? _defaultPreviewUser();
+            _localSessionUser = user;
           });
         },
       );
@@ -251,35 +289,29 @@ class _AuthRoutingGateState extends State<AuthRoutingGate> {
 
         final firebaseUser = snapshot.data;
         if (firebaseUser == null) {
+          _syncedPresenceUid = null;
+          _profileFutureUid = null;
+          _profileFuture = null;
           return LoginScreen(
             authService: _authService,
-            firebaseAvailable: true,
-            onSignedIn: (user) {
-              if (user != null &&
-                  (user.uid == 'preview_driver_01' ||
-                      user.uid == 'preview_admin_01' ||
-                      _isAdminUser(user))) {
-                setState(() {
-                  _managerViewOverride = null;
-                  _previewSessionUser = user;
-                });
-              }
-            },
+            firebaseAvailable: widget.firebaseAvailable,
           );
         }
 
+        _syncInitialPresence(firebaseUser);
+        if (_profileFutureUid != firebaseUser.uid || _profileFuture == null) {
+          _profileFutureUid = firebaseUser.uid;
+          _profileFuture = _authService.getUserProfile(firebaseUser.uid);
+        }
+
         return FutureBuilder<UserModel?>(
-          future: _authService.getUserProfile(firebaseUser.uid),
+          future: _profileFuture,
           builder: (context, profileSnapshot) {
             return _buildRoleDestination(
-              firebaseAvailable: true,
+              firebaseAvailable: widget.firebaseAvailable,
+              firebaseUser: firebaseUser,
               userProfile: profileSnapshot.data,
               fallbackEmail: firebaseUser.email,
-              onSignedOut: () {
-                setState(() {
-                  _managerViewOverride = null;
-                });
-              },
             );
           },
         );

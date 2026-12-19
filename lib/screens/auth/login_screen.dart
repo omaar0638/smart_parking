@@ -1,29 +1,31 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
-import '../../widgets/state_views.dart';
 import '../splash_screen.dart';
 import 'register_screen.dart';
 
-/// Material 3 authentication screen for signing in existing Smart Parking users.
+enum _AuthAction {
+  none,
+  google,
+  guest,
+  email,
+}
+
+/// Material 3 Welcome & Authentication screen supporting Google Sign-In,
+/// Anonymous Guest access, and secondary Email/Password login.
 class LoginScreen extends StatefulWidget {
-  /// Demo/production administrator email routed directly to [ManagerDashboardScreen].
-  static const String adminEmail = 'admin@parq.com';
-
-  /// Returns `true` when [email] matches the Parq manager account (`admin@parq.com`).
-  static bool isAdminEmail(String? email) =>
-      email?.trim().toLowerCase() == adminEmail;
-
   /// Optional injected [AuthService] instance.
   final AuthService? authService;
 
   /// Whether Firebase is initialized and ready for live authentication calls.
   final bool firebaseAvailable;
 
-  /// Optional callback invoked when a user signs in (including preview fallback mode).
+  /// Optional callback invoked when a user signs in.
   final ValueChanged<UserModel?>? onSignedIn;
 
   /// Creates a [LoginScreen].
@@ -43,11 +45,17 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
 
+  bool _showEmailForm = false;
   bool _obscurePassword = true;
-  bool _isSubmitting = false;
+  _AuthAction _activeAction = _AuthAction.none;
   String? _errorMessage;
+  AuthService? _ownedAuthService;
 
-  AuthService get _authService => widget.authService ?? AuthService();
+  bool get _isSubmitting => _activeAction != _AuthAction.none;
+  bool get _useAuthService =>
+      widget.authService != null || widget.firebaseAvailable;
+  AuthService get _authService =>
+      widget.authService ?? (_ownedAuthService ??= AuthService());
 
   @override
   void dispose() {
@@ -56,99 +64,167 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  Future<void> _handleSignIn() async {
+  Future<void> _handleGoogleSignIn() async {
+    if (_isSubmitting) return;
     FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    final l10n = AppLocalizations.of(context);
 
-    final trimmedEmail = _emailController.text.trim();
-    if (!widget.firebaseAvailable) {
-      _enterPreviewSession(email: trimmedEmail);
+    if (!_useAuthService) {
+      setState(() {
+        _errorMessage = l10n.t('googleSignInFailed');
+      });
       return;
     }
 
     setState(() {
-      _isSubmitting = true;
+      _activeAction = _AuthAction.google;
       _errorMessage = null;
     });
 
     try {
-      final profile = await _authService.signIn(
-        email: trimmedEmail,
-        password: _passwordController.text,
-      );
+      final profile = await _authService.signInWithGoogle();
       if (!mounted) return;
-      if (LoginScreen.isAdminEmail(trimmedEmail)) {
-        final adminProfile = profile != null
-            ? profile.copyWith(role: UserRole.admin)
-            : UserModel(
-                uid: _authService.currentUser?.uid ?? 'preview_admin_01',
-                fullName: 'Parq Facility Manager',
-                email: LoginScreen.adminEmail,
-                phone: '+90 555 010 0001',
-                plateNumber: 'ADMIN01',
-                role: UserRole.admin,
-                createdAt: DateTime.now().toUtc(),
-              );
-        widget.onSignedIn?.call(adminProfile);
-        return;
+      if (profile != null) {
+        widget.onSignedIn?.call(profile);
       }
-      widget.onSignedIn?.call(profile);
+    } on GoogleSignInException catch (error) {
+      if (!mounted) return;
+      if (error.code != GoogleSignInExceptionCode.canceled) {
+        setState(() {
+          _errorMessage = l10n.t('googleSignInFailed');
+        });
+      }
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
-      if (LoginScreen.isAdminEmail(trimmedEmail)) {
-        _enterPreviewSession(email: LoginScreen.adminEmail);
-        return;
-      }
       setState(() {
         _errorMessage = AuthService.getReadableErrorMessage(error);
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      if (LoginScreen.isAdminEmail(trimmedEmail)) {
-        _enterPreviewSession(email: LoginScreen.adminEmail);
-        return;
-      }
       setState(() {
-        _errorMessage = 'Unable to sign in right now. Please try again.';
+        _errorMessage = l10n.t('googleSignInFailed');
       });
     } finally {
       if (mounted) {
         setState(() {
-          _isSubmitting = false;
+          _activeAction = _AuthAction.none;
         });
       }
     }
   }
 
-  void _enterPreviewSession({String? email}) {
-    final resolvedEmail = (email != null && email.isNotEmpty)
-        ? email
-        : 'driver.preview@smartparking.app';
-    if (LoginScreen.isAdminEmail(resolvedEmail)) {
-      final adminUser = UserModel(
-        uid: 'preview_admin_01',
-        fullName: 'Parq Facility Manager',
-        email: LoginScreen.adminEmail,
-        phone: '+90 555 010 0001',
-        plateNumber: 'ADMIN01',
-        role: UserRole.admin,
+  Future<void> _handleGuestSignIn() async {
+    if (_isSubmitting) return;
+    FocusScope.of(context).unfocus();
+    final l10n = AppLocalizations.of(context);
+
+    if (!_useAuthService) {
+      final localGuest = UserModel(
+        uid: 'guest_local_01',
+        fullName: l10n.t('guestProfileName'),
+        email: '',
+        phone: '',
+        plateNumber: '',
+        role: UserRole.driver,
+        directoryRole: 'guest',
+        isOnline: true,
+        lastActiveAt: DateTime.now().toUtc(),
         createdAt: DateTime.now().toUtc(),
       );
-      widget.onSignedIn?.call(adminUser);
+      widget.onSignedIn?.call(localGuest);
       return;
     }
-    final previewUser = UserModel(
-      uid: 'preview_driver_01',
-      fullName: 'Preview Driver',
-      email: resolvedEmail,
-      phone: '+1 555 0142',
-      plateNumber: '34SPM101',
-      role: UserRole.driver,
-      createdAt: DateTime.now().toUtc(),
-    );
-    widget.onSignedIn?.call(previewUser);
+
+    setState(() {
+      _activeAction = _AuthAction.guest;
+      _errorMessage = null;
+    });
+
+    try {
+      final guestProfile = await _authService.signInAsGuest();
+      if (!mounted) return;
+      widget.onSignedIn?.call(guestProfile);
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        if (error.code == 'operation-not-allowed' ||
+            error.code == 'admin-restricted-operation') {
+          _errorMessage = l10n.t('guestAuthDisabledError');
+        } else {
+          _errorMessage = AuthService.getReadableErrorMessage(error);
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = l10n.t('signInGenericError');
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _activeAction = _AuthAction.none;
+        });
+      }
+    }
+  }
+
+  Future<void> _handleEmailSignIn() async {
+    if (_isSubmitting) return;
+    FocusScope.of(context).unfocus();
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context);
+    final normalizedEmail = _emailController.text.trim().toLowerCase();
+
+    if (!_useAuthService) {
+      final isOwnerUser = AppConfig.isOwnerEmail(normalizedEmail);
+      final localUser = UserModel(
+        uid: isOwnerUser ? 'owner_local_01' : 'driver_local_01',
+        fullName: isOwnerUser ? 'Parq Owner' : normalizedEmail.split('@').first,
+        email: normalizedEmail,
+        phone: '',
+        plateNumber: '',
+        role: UserRole.driver,
+        directoryRole: isOwnerUser ? 'owner' : 'user',
+        isOnline: true,
+        lastActiveAt: DateTime.now().toUtc(),
+        createdAt: DateTime.now().toUtc(),
+      );
+      widget.onSignedIn?.call(localUser);
+      return;
+    }
+
+    setState(() {
+      _activeAction = _AuthAction.email;
+      _errorMessage = null;
+    });
+
+    try {
+      final profile = await _authService.signIn(
+        email: normalizedEmail,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      widget.onSignedIn?.call(profile);
+    } on FirebaseAuthException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = AuthService.getReadableErrorMessage(error);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _errorMessage = l10n.t('signInGenericError');
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _activeAction = _AuthAction.none;
+        });
+      }
+    }
   }
 
   Future<void> _openRegisterScreen() async {
@@ -168,80 +244,72 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Column(
-                      children: [
-                        const ParqEmblem(
-                          size: 80,
-                          borderRadius: 20,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'Parq',
-                          style: textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
+    return Directionality(
+      textDirection: l10n.textDirection,
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Column(
+                        children: [
+                          const ParqEmblem(
+                            size: 80,
+                            borderRadius: 20,
                           ),
-                        ),
-                        Text(
-                          AppLocalizations.of(context).t('appTagline'),
-                          style: textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                          const SizedBox(height: 12),
+                          Text(
+                            l10n.t('appName'),
+                            style: textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                            ),
                           ),
-                        ),
-                      ],
+                          Text(
+                            l10n.t('appTagline'),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    'Welcome Back',
-                    style: textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+                    const SizedBox(height: 20),
+                    Text(
+                      l10n.t('welcomeTitle'),
+                      style: textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Sign in to locate nearby smart parking lots and reserve live slots.',
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
+                    const SizedBox(height: 6),
+                    Text(
+                      l10n.t('welcomeSubtitle'),
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 24),
-                  if (!widget.firebaseAvailable) ...[
-                    InfoNoticeBanner(
-                      icon: Icons.cloud_off_rounded,
-                      message:
-                          'Firebase is not configured on this device yet. Signing in will launch local preview mode using seed parking data.',
-                      actionLabel: 'Preview',
-                      onAction: _enterPreviewSession,
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(22),
-                      child: Form(
-                        key: _formKey,
+                    const SizedBox(height: 24),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(22),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (_errorMessage != null) ...[
                               Container(
+                                key: const Key('login_error_banner'),
                                 padding: const EdgeInsets.all(12),
                                 decoration: BoxDecoration(
                                   color: colorScheme.errorContainer,
@@ -269,111 +337,207 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                               const SizedBox(height: 16),
                             ],
-                            TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.email],
-                              decoration: const InputDecoration(
-                                labelText: 'Email Address',
-                                hintText: 'driver@example.com',
-                                prefixIcon: Icon(Icons.email_outlined),
-                              ),
-                              validator: (value) {
-                                final trimmed = value?.trim() ?? '';
-                                if (trimmed.isEmpty) {
-                                  return 'Please enter your email address.';
-                                }
-                                final emailRegex = RegExp(
-                                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                                );
-                                if (!emailRegex.hasMatch(trimmed)) {
-                                  return 'Please enter a valid email address.';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 16),
-                            TextFormField(
-                              controller: _passwordController,
-                              obscureText: _obscurePassword,
-                              textInputAction: TextInputAction.done,
-                              autofillHints: const [AutofillHints.password],
-                              onFieldSubmitted: (_) => _handleSignIn(),
-                              decoration: InputDecoration(
-                                labelText: 'Password',
-                                hintText: 'Enter your password',
-                                prefixIcon: const Icon(Icons.lock_outline),
-                                suffixIcon: IconButton(
-                                  tooltip: _obscurePassword
-                                      ? 'Show password'
-                                      : 'Hide password',
-                                  onPressed: () {
-                                    setState(() {
-                                      _obscurePassword = !_obscurePassword;
-                                    });
-                                  },
-                                  icon: Icon(
-                                    _obscurePassword
-                                        ? Icons.visibility_outlined
-                                        : Icons.visibility_off_outlined,
-                                  ),
-                                ),
-                              ),
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter your password.';
-                                }
-                                if (value.length < 6) {
-                                  return 'Password must be at least 6 characters.';
-                                }
-                                return null;
-                              },
-                            ),
-                            const SizedBox(height: 22),
-                            FilledButton(
-                              onPressed: _isSubmitting ? null : _handleSignIn,
-                              child: _isSubmitting
+                            FilledButton.icon(
+                              key: const Key('continue_with_google_button'),
+                              onPressed:
+                                  _isSubmitting ? null : _handleGoogleSignIn,
+                              icon: _activeAction == _AuthAction.google
                                   ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
+                                      width: 18,
+                                      height: 18,
                                       child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
+                                        strokeWidth: 2.2,
+                                        color: Colors.white,
                                       ),
                                     )
-                                  : const Text('Sign In'),
+                                  : const Icon(Icons.login_rounded),
+                              label: Text(l10n.t('continueWithGoogle')),
                             ),
-                            if (widget.onSignedIn != null) ...[
-                              const SizedBox(height: 10),
-                              OutlinedButton.icon(
-                                onPressed: _enterPreviewSession,
-                                icon: const Icon(Icons.explore_outlined),
-                                label: const Text('Continue in Demo Mode'),
+                            const SizedBox(height: 12),
+                            OutlinedButton.icon(
+                              key: const Key('continue_as_guest_button'),
+                              onPressed:
+                                  _isSubmitting ? null : _handleGuestSignIn,
+                              icon: _activeAction == _AuthAction.guest
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: colorScheme.primary,
+                                      ),
+                                    )
+                                  : const Icon(Icons.person_outline_rounded),
+                              label: Text(l10n.t('continueAsGuest')),
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.sync_rounded,
+                                  size: 16,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    l10n.t('googleSyncNote'),
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            const Divider(height: 12),
+                            TextButton.icon(
+                              key: const Key('toggle_email_signin_button'),
+                              onPressed: _isSubmitting
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _showEmailForm = !_showEmailForm;
+                                        _errorMessage = null;
+                                      });
+                                    },
+                              icon: Icon(
+                                _showEmailForm
+                                    ? Icons.expand_less_rounded
+                                    : Icons.email_outlined,
+                                size: 19,
+                              ),
+                              label: Text(
+                                _showEmailForm
+                                    ? l10n.t('hideEmailSignIn')
+                                    : l10n.t('signInWithEmail'),
+                              ),
+                            ),
+                            if (_showEmailForm) ...[
+                              const SizedBox(height: 12),
+                              Form(
+                                key: _formKey,
+                                child: Column(
+                                  key: const Key('email_signin_form'),
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    TextFormField(
+                                      key: const Key('email_signin_field'),
+                                      controller: _emailController,
+                                      keyboardType: TextInputType.emailAddress,
+                                      textInputAction: TextInputAction.next,
+                                      autofillHints: const [
+                                        AutofillHints.email,
+                                      ],
+                                      decoration: InputDecoration(
+                                        labelText: l10n.t('emailAddress'),
+                                        hintText: l10n.t('emailHint'),
+                                        prefixIcon:
+                                            const Icon(Icons.email_outlined),
+                                      ),
+                                      validator: (value) {
+                                        final trimmed = value?.trim() ?? '';
+                                        if (trimmed.isEmpty) {
+                                          return l10n.t('emailRequired');
+                                        }
+                                        final emailRegex = RegExp(
+                                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                        );
+                                        if (!emailRegex.hasMatch(trimmed)) {
+                                          return l10n.t('emailInvalid');
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                    const SizedBox(height: 14),
+                                    TextFormField(
+                                      key: const Key('password_signin_field'),
+                                      controller: _passwordController,
+                                      obscureText: _obscurePassword,
+                                      textInputAction: TextInputAction.done,
+                                      autofillHints: const [
+                                        AutofillHints.password,
+                                      ],
+                                      onFieldSubmitted: (_) =>
+                                          _handleEmailSignIn(),
+                                      decoration: InputDecoration(
+                                        labelText: l10n.t('passwordLabel'),
+                                        hintText: l10n.t('passwordHint'),
+                                        prefixIcon:
+                                            const Icon(Icons.lock_outline),
+                                        suffixIcon: IconButton(
+                                          tooltip: _obscurePassword
+                                              ? l10n.t('showPassword')
+                                              : l10n.t('hidePassword'),
+                                          onPressed: () {
+                                            setState(() {
+                                              _obscurePassword =
+                                                  !_obscurePassword;
+                                            });
+                                          },
+                                          icon: Icon(
+                                            _obscurePassword
+                                                ? Icons.visibility_outlined
+                                                : Icons.visibility_off_outlined,
+                                          ),
+                                        ),
+                                      ),
+                                      validator: (value) {
+                                        if (value == null || value.isEmpty) {
+                                          return l10n.t('passwordRequired');
+                                        }
+                                        if (value.length < 6) {
+                                          return l10n.t('passwordTooShort');
+                                        }
+                                        return null;
+                                      },
+                                    ),
+                                    const SizedBox(height: 18),
+                                    FilledButton(
+                                      key: const Key('email_signin_submit'),
+                                      onPressed: _isSubmitting
+                                          ? null
+                                          : _handleEmailSignIn,
+                                      child: _activeAction == _AuthAction.email
+                                          ? const SizedBox(
+                                              width: 22,
+                                              height: 22,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2.4,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Text(l10n.t('signInButton')),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ],
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        'Do not have an account?',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
+                    const SizedBox(height: 16),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          l10n.t('noAccountPrompt'),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      TextButton(
-                        onPressed: _isSubmitting ? null : _openRegisterScreen,
-                        child: const Text('Create Account'),
-                      ),
-                    ],
-                  ),
-                ],
+                        TextButton(
+                          onPressed: _isSubmitting ? null : _openRegisterScreen,
+                          child: Text(l10n.t('createAccount')),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

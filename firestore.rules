@@ -1,0 +1,72 @@
+rules_version = '2';
+
+// Draft Cloud Firestore Security Rules for Parq (smart_parking).
+// NOTE: For stricter production hardening with Google/Email auth, also require
+// `request.auth.token.email_verified == true` inside `isOwner()`.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return isSignedIn()
+          && request.auth.token.email != null
+          && request.auth.token.email.lower() == 'adminparq@gmail.com';
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAllowedNonOwnerRole() {
+      return !('role' in request.resource.data)
+          || request.resource.data.role in ['user', 'guest', 'driver'];
+    }
+
+    function preservesCreatedAt() {
+      return !('createdAt' in resource.data)
+          || !('createdAt' in request.resource.data)
+          || request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /users/{uid} {
+      allow get: if isSelf(uid) || isOwner();
+      allow list: if isOwner();
+      allow create: if isOwner()
+          || (isSelf(uid) && isAllowedNonOwnerRole());
+      allow update: if isOwner()
+          || (isSelf(uid) && isAllowedNonOwnerRole() && preservesCreatedAt());
+      allow delete: if isOwner();
+    }
+
+    match /parking_lots/{lotId} {
+      allow read: if isSignedIn();
+      allow create, delete: if isOwner();
+      allow update: if isOwner()
+          || (isSignedIn()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availableSlots']));
+    }
+
+    match /bookings/{bookingId} {
+      allow read: if isOwner()
+          || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isOwner()
+          || (isSignedIn() && request.resource.data.userId == request.auth.uid);
+      allow update: if isOwner()
+          || (isSignedIn()
+              && resource.data.userId == request.auth.uid
+              && request.resource.data.userId == resource.data.userId);
+      allow delete: if isOwner();
+    }
+
+    match /slot_locks/{lockId} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isOwner();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

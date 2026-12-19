@@ -286,7 +286,9 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
           child: Stack(
             children: [
               const Positioned.fill(
-                child: CustomPaint(painter: BlueprintGridPainter()),
+                child: RepaintBoundary(
+                  child: CustomPaint(painter: BlueprintGridPainter()),
+                ),
               ),
               Positioned.fill(
                 child: InteractiveViewer(
@@ -299,11 +301,14 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                       padding: const EdgeInsets.all(8),
                       child: FittedBox(
                         fit: BoxFit.contain,
-                        child: CadFloorplanCanvas(
-                          slots: slots,
-                          selectedSlotId: activeSelection?.slotId,
-                          activeTypeFilter: _selectedTypeFilter,
-                          onSelectSlot: _handleBayTap,
+                        child: RepaintBoundary(
+                          key: const Key('cad_floorplan_repaint_boundary'),
+                          child: CadFloorplanCanvas(
+                            slots: slots,
+                            selectedSlotId: activeSelection?.slotId,
+                            activeTypeFilter: _selectedTypeFilter,
+                            onSelectSlot: _handleBayTap,
+                          ),
                         ),
                       ),
                     ),

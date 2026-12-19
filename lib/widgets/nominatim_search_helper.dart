@@ -1,10 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/parking_lot_model.dart';
 import 'parking_seed_data.dart';
+
+/// Active filter inside the expandable Google Maps-style search overlay.
+enum SearchOverlayFilter {
+  all,
+  parqLots,
+  availableNow,
+  nearbyParking,
+}
 
 /// Represents a geocoded Ankara/nearby location returned by OpenStreetMap Nominatim.
 class NominatimPlace {
@@ -19,6 +29,12 @@ class NominatimPlace {
 
   /// Optional street or suburb extracted from Nominatim `address` details.
   final String? areaName;
+
+  /// Optional concise district/city subtitle formatted for result rows.
+  final String? districtSubtitle;
+
+  /// Optional OSM place category/type (`parking`, `amenity`, `road`, etc.).
+  final String? category;
 
   /// Geographic latitude coordinate.
   final double lat;
@@ -38,6 +54,8 @@ class NominatimPlace {
     required this.lng,
     required this.distanceFromAnkaraKm,
     this.areaName,
+    this.districtSubtitle,
+    this.category,
   });
 
   /// Parses a [NominatimPlace] from a Nominatim JSON object, or returns `null` if invalid.
@@ -68,6 +86,8 @@ class NominatimPlace {
         explicitName.isNotEmpty ? explicitName : firstSegment;
 
     String? extractedArea;
+    String? extractedDistrict;
+    String? extractedCity;
     final rawAddress = json['address'];
     if (rawAddress is Map<String, dynamic>) {
       extractedArea = _firstNonEmpty(<String?>[
@@ -78,8 +98,38 @@ class NominatimPlace {
         rawAddress['town']?.toString(),
         rawAddress['city_district']?.toString(),
       ]);
+      extractedDistrict = _firstNonEmpty(<String?>[
+        rawAddress['city_district']?.toString(),
+        rawAddress['suburb']?.toString(),
+        rawAddress['town']?.toString(),
+        rawAddress['neighbourhood']?.toString(),
+      ]);
+      extractedCity = _firstNonEmpty(<String?>[
+        rawAddress['city']?.toString(),
+        rawAddress['province']?.toString(),
+        rawAddress['state']?.toString(),
+      ]);
     }
     extractedArea ??= segments.length > 1 ? segments[1] : resolvedTitle;
+
+    final subtitleParts = <String>[
+      if (extractedDistrict != null &&
+          extractedDistrict.toLowerCase() != resolvedTitle.toLowerCase())
+        extractedDistrict,
+      if (extractedCity != null &&
+          extractedCity.toLowerCase() != resolvedTitle.toLowerCase() &&
+          extractedCity.toLowerCase() != extractedDistrict?.toLowerCase())
+        extractedCity,
+    ];
+    final resolvedSubtitle = subtitleParts.isNotEmpty
+        ? subtitleParts.join(', ')
+        : (segments.length > 1 ? segments.skip(1).take(2).join(', ') : null);
+
+    final category = _firstNonEmpty(<String?>[
+      json['type']?.toString(),
+      json['category']?.toString(),
+      json['class']?.toString(),
+    ]);
 
     final placeId = json['place_id']?.toString() ??
         '${lat.toStringAsFixed(4)}_${lng.toStringAsFixed(4)}';
@@ -96,6 +146,8 @@ class NominatimPlace {
       title: resolvedTitle,
       displayName: rawDisplay,
       areaName: extractedArea,
+      districtSubtitle: resolvedSubtitle,
+      category: category,
       lat: lat,
       lng: lng,
       distanceFromAnkaraKm: distanceFromCenter,
@@ -114,11 +166,19 @@ class NominatimSearchResult {
   /// Whether [places] came from offline Ankara fallback coordinates.
   final bool usedOfflineFallback;
 
+  /// Whether Nominatim returned HTTP 429 rate-limiting.
+  final bool isRateLimited;
+
+  /// Whether the failure indicates lost network connectivity rather than HTTP/timeout error.
+  final bool isNetworkOffline;
+
   /// Creates a [NominatimSearchResult].
   const NominatimSearchResult({
     required this.places,
     this.errorMessage,
     this.usedOfflineFallback = false,
+    this.isRateLimited = false,
+    this.isNetworkOffline = false,
   });
 }
 
@@ -136,12 +196,16 @@ class OverpassParkingResult {
   /// Optional informational notice when fallback data is shown.
   final String? noticeMessage;
 
+  /// Whether the failure indicates lost network connectivity.
+  final bool isNetworkOffline;
+
   /// Creates an [OverpassParkingResult].
   const OverpassParkingResult({
     required this.parkingLots,
     required this.distanceByLotId,
     this.usedFallback = false,
     this.noticeMessage,
+    this.isNetworkOffline = false,
   });
 }
 
@@ -188,6 +252,18 @@ class NominatimSearchHelper {
   static const String userAgent =
       'ParqSmartParking/1.0 (https://github.com/omaar0638/smart_parking)';
 
+  static const Duration _cacheTtl = Duration(minutes: 5);
+  static const Duration _minLiveRequestSpacing = Duration(milliseconds: 900);
+  static final Map<String, _CachedNominatimResponse> _searchCache =
+      <String, _CachedNominatimResponse>{};
+  static DateTime? _lastLiveRequestAt;
+
+  /// Clears the in-memory query cache and live request spacing clock for tests.
+  static void resetCacheForTesting() {
+    _searchCache.clear();
+    _lastLiveRequestAt = null;
+  }
+
   final http.Client? _injectedClient;
 
   /// Creates a [NominatimSearchHelper] with an optional [http.Client] for testing.
@@ -201,6 +277,8 @@ class NominatimSearchHelper {
     double? biasLat,
     double? biasLng,
     String languageCode = 'en',
+    bool Function()? isCancelled,
+    bool bypassRateLimit = false,
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) {
@@ -209,6 +287,24 @@ class NominatimSearchHelper {
 
     final refLat = biasLat ?? ankaraCenterLat;
     final refLng = biasLng ?? ankaraCenterLng;
+    final cacheKey =
+        '${languageCode}_${refLat.toStringAsFixed(2)}_${refLng.toStringAsFixed(2)}_${trimmed.toLowerCase()}';
+    final cached = _searchCache[cacheKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.cachedAt) <= _cacheTtl) {
+      return cached.result;
+    }
+
+    if (_injectedClient == null && !bypassRateLimit && _lastLiveRequestAt != null) {
+      final elapsed = DateTime.now().difference(_lastLiveRequestAt!);
+      if (elapsed < _minLiveRequestSpacing) {
+        await Future<void>.delayed(_minLiveRequestSpacing - elapsed);
+      }
+      if (isCancelled?.call() == true) {
+        return const NominatimSearchResult(places: <NominatimPlace>[]);
+      }
+    }
+
     final viewbox =
         '${(refLng - 0.35).toStringAsFixed(4)},${(refLat + 0.30).toStringAsFixed(4)},'
         '${(refLng + 0.35).toStringAsFixed(4)},${(refLat - 0.30).toStringAsFixed(4)}';
@@ -236,9 +332,24 @@ class NominatimSearchHelper {
     final shouldCloseClient = _injectedClient == null;
 
     try {
+      _lastLiveRequestAt = DateTime.now();
       final response = await client
           .get(uri, headers: headers)
           .timeout(const Duration(seconds: 7));
+
+      if (isCancelled?.call() == true) {
+        return const NominatimSearchResult(places: <NominatimPlace>[]);
+      }
+
+      if (response.statusCode == 429) {
+        final fallback = _offlineAnkaraMatches(trimmed);
+        return NominatimSearchResult(
+          places: fallback,
+          usedOfflineFallback: fallback.isNotEmpty,
+          isRateLimited: true,
+          errorMessage: 'Search temporarily rate-limited (HTTP 429).',
+        );
+      }
 
       if (response.statusCode != 200) {
         final fallback = _offlineAnkaraMatches(trimmed);
@@ -280,14 +391,38 @@ class NominatimSearchHelper {
       final globalHits =
           places.where((p) => p.distanceFromAnkaraKm > 80.0).toList();
 
-      return NominatimSearchResult(
+      final result = NominatimSearchResult(
         places: <NominatimPlace>[...localHits, ...globalHits],
+      );
+      _searchCache[cacheKey] = _CachedNominatimResponse(
+        result: result,
+        cachedAt: DateTime.now(),
+      );
+      return result;
+    } on TimeoutException {
+      final fallback = _offlineAnkaraMatches(trimmed);
+      return NominatimSearchResult(
+        places: fallback,
+        usedOfflineFallback: fallback.isNotEmpty,
+        isNetworkOffline: false,
+        errorMessage: fallback.isNotEmpty
+            ? 'Live address search timed out. Showing local matches.'
+            : 'Address search timed out. Please try again.',
+      );
+    } on FormatException {
+      final fallback = _offlineAnkaraMatches(trimmed);
+      return NominatimSearchResult(
+        places: fallback,
+        usedOfflineFallback: fallback.isNotEmpty,
+        isNetworkOffline: false,
+        errorMessage: 'Unexpected address search response. Please try again.',
       );
     } catch (_) {
       final fallback = _offlineAnkaraMatches(trimmed);
       return NominatimSearchResult(
         places: fallback,
         usedOfflineFallback: fallback.isNotEmpty,
+        isNetworkOffline: true,
         errorMessage: fallback.isNotEmpty
             ? 'Network unavailable for live geocoding. Showing built-in locations.'
             : 'Unable to reach OpenStreetMap search. Check your internet connection and try again.',
@@ -297,6 +432,82 @@ class NominatimSearchHelper {
         client.close();
       }
     }
+  }
+
+  /// Combines and ranks local live Parq/Firebase lots FIRST above external
+  /// Nominatim results while honoring [filter] and proximity to origin.
+  static List<CombinedSearchItem> buildCombinedResults({
+    required String query,
+    required SearchOverlayFilter filter,
+    required List<ParkingLotModel> localLots,
+    required List<NominatimPlace> externalPlaces,
+    required double originLat,
+    required double originLng,
+    double nearbyRadiusKm = 10.0,
+  }) {
+    final normalizedQuery = query.trim().toLowerCase();
+
+    final matchingLots = <CombinedSearchItem>[];
+    for (final lot in localLots) {
+      if (filter == SearchOverlayFilter.availableNow && lot.availableSlots <= 0) {
+        continue;
+      }
+      final distKm = ParkingSeedData.distanceInKm(
+        fromLat: originLat,
+        fromLng: originLng,
+        toLat: lot.lat,
+        toLng: lot.lng,
+      );
+      if (filter == SearchOverlayFilter.nearbyParking &&
+          distKm > nearbyRadiusKm) {
+        continue;
+      }
+      if (normalizedQuery.isNotEmpty) {
+        final haystacks = <String>[
+          lot.name.toLowerCase(),
+          lot.address.toLowerCase(),
+          lot.id.toLowerCase(),
+          lot.id.replaceAll('_', '-').toLowerCase(),
+        ];
+        final matched = haystacks.any((h) => h.contains(normalizedQuery));
+        if (!matched) {
+          continue;
+        }
+      }
+      matchingLots.add(
+        CombinedSearchItem.localLot(lot: lot, distanceKm: distKm),
+      );
+    }
+    matchingLots.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+
+    if (filter == SearchOverlayFilter.parqLots ||
+        filter == SearchOverlayFilter.availableNow) {
+      return matchingLots;
+    }
+
+    final matchingPlaces = <CombinedSearchItem>[];
+    for (final place in externalPlaces) {
+      final distKm = ParkingSeedData.distanceInKm(
+        fromLat: originLat,
+        fromLng: originLng,
+        toLat: place.lat,
+        toLng: place.lng,
+      );
+      if (filter == SearchOverlayFilter.nearbyParking) {
+        final isParkingCategory =
+            place.category?.toLowerCase().contains('park') == true ||
+                place.title.toLowerCase().contains('park') ||
+                place.title.toLowerCase().contains('otopark');
+        if (!isParkingCategory && distKm > nearbyRadiusKm) {
+          continue;
+        }
+      }
+      matchingPlaces.add(
+        CombinedSearchItem.externalPlace(place: place, distanceKm: distKm),
+      );
+    }
+
+    return <CombinedSearchItem>[...matchingLots, ...matchingPlaces];
   }
 
   /// Queries the OpenStreetMap Overpass API for real `amenity=parking` nodes and ways
@@ -466,13 +677,23 @@ class NominatimSearchHelper {
           for (final entry in lotsWithDistance) entry.lot.id: entry.distanceKm,
         },
       );
+    } on TimeoutException {
+      return _buildFallbackNearbyParking(
+        lat: lat,
+        lng: lng,
+        areaHint: areaHint,
+        isNetworkOffline: false,
+        reason:
+            'Overpass parking lookup timed out. Showing fallback nearby parking lots.',
+      );
     } catch (_) {
       return _buildFallbackNearbyParking(
         lat: lat,
         lng: lng,
         areaHint: areaHint,
+        isNetworkOffline: true,
         reason:
-            'Overpass parking lookup timed out or is offline. Showing fallback nearby parking lots.',
+            'Overpass parking lookup is offline. Showing fallback nearby parking lots.',
       );
     } finally {
       if (shouldCloseClient) {
@@ -593,6 +814,7 @@ class NominatimSearchHelper {
     required double lng,
     required String? areaHint,
     required String reason,
+    bool isNetworkOffline = false,
   }) {
     final hasArea = areaHint != null && areaHint.trim().isNotEmpty;
     final area = hasArea ? areaHint.trim() : 'Nearby';
@@ -637,6 +859,7 @@ class NominatimSearchHelper {
       distanceByLotId: distances,
       usedFallback: true,
       noticeMessage: reason,
+      isNetworkOffline: isNetworkOffline,
     );
   }
 
@@ -978,4 +1201,156 @@ String? _firstNonEmpty(List<String?> candidates) {
     }
   }
   return null;
+}
+
+class _CachedNominatimResponse {
+  final NominatimSearchResult result;
+  final DateTime cachedAt;
+
+  const _CachedNominatimResponse({
+    required this.result,
+    required this.cachedAt,
+  });
+}
+
+/// Unified search row wrapping either a local Parq facility or a Nominatim place.
+class CombinedSearchItem {
+  /// Local Parq facility when [isLocalParqLot] is `true`.
+  final ParkingLotModel? lot;
+
+  /// External Nominatim place when [isLocalParqLot] is `false`.
+  final NominatimPlace? place;
+
+  /// Straight-line distance in kilometers from the current reference origin.
+  final double distanceKm;
+
+  /// Creates a local Parq facility search item.
+  const CombinedSearchItem.localLot({
+    required ParkingLotModel this.lot,
+    required this.distanceKm,
+  }) : place = null;
+
+  /// Creates an external Nominatim place search item.
+  const CombinedSearchItem.externalPlace({
+    required NominatimPlace this.place,
+    required this.distanceKm,
+  }) : lot = null;
+
+  /// Whether this item represents a live Parq parking facility.
+  bool get isLocalParqLot => lot != null;
+}
+
+/// Persisted recent search record stored via [SearchHistoryManager].
+class SearchHistoryEntry {
+  final String query;
+  final String title;
+  final String subtitle;
+  final double lat;
+  final double lng;
+  final String? lotId;
+  final bool isParqLot;
+  final int savedAtMs;
+
+  const SearchHistoryEntry({
+    required this.query,
+    required this.title,
+    required this.subtitle,
+    required this.lat,
+    required this.lng,
+    this.lotId,
+    this.isParqLot = false,
+    required this.savedAtMs,
+  });
+
+  factory SearchHistoryEntry.fromJson(Map<String, dynamic> json) {
+    return SearchHistoryEntry(
+      query: json['query']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      subtitle: json['subtitle']?.toString() ?? '',
+      lat: (json['lat'] as num?)?.toDouble() ?? 0.0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0.0,
+      lotId: json['lotId']?.toString(),
+      isParqLot: json['isParqLot'] == true,
+      savedAtMs: (json['savedAtMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'query': query,
+        'title': title,
+        'subtitle': subtitle,
+        'lat': lat,
+        'lng': lng,
+        if (lotId != null) 'lotId': lotId,
+        'isParqLot': isParqLot,
+        'savedAtMs': savedAtMs,
+      };
+}
+
+/// Persists the most recent [maxEntries] (8) searches in [SharedPreferences].
+class SearchHistoryManager {
+  /// SharedPreferences key storing recent searches JSON array.
+  static const String storageKey = 'parq_recent_searches_v1';
+
+  /// Maximum number of saved recent searches.
+  static const int maxEntries = 8;
+
+  /// Creates a [SearchHistoryManager].
+  const SearchHistoryManager();
+
+  /// Loads persisted recent searches ordered most-recent first.
+  Future<List<SearchHistoryEntry>> load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(storageKey);
+      if (raw == null || raw.isEmpty) {
+        return const <SearchHistoryEntry>[];
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List<dynamic>) {
+        return const <SearchHistoryEntry>[];
+      }
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map(SearchHistoryEntry.fromJson)
+          .where((e) => e.title.trim().isNotEmpty)
+          .take(maxEntries)
+          .toList(growable: false);
+    } catch (_) {
+      return const <SearchHistoryEntry>[];
+    }
+  }
+
+  /// Inserts [entry] at the top, deduplicates repeats, and caps at [maxEntries].
+  Future<List<SearchHistoryEntry>> saveEntry(SearchHistoryEntry entry) async {
+    final existing = await load();
+    final updated = <SearchHistoryEntry>[
+      entry,
+      ...existing.where((item) {
+        if (entry.lotId != null && item.lotId != null) {
+          return item.lotId != entry.lotId;
+        }
+        return item.title.trim().toLowerCase() !=
+            entry.title.trim().toLowerCase();
+      }),
+    ].take(maxEntries).toList(growable: false);
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        storageKey,
+        jsonEncode(updated.map((e) => e.toJson()).toList(growable: false)),
+      );
+    } catch (_) {}
+
+    return updated;
+  }
+
+  /// Clears all saved search history entries.
+  Future<void> clear() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(storageKey);
+    } catch (_) {}
+  }
 }

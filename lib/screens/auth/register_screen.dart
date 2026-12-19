@@ -38,7 +38,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
-  UserRole _selectedRole = UserRole.driver;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _isSubmitting = false;
@@ -70,7 +69,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _emailController.text.trim(),
         phone: _phoneController.text.trim(),
         plateNumber: _plateNumberController.text.trim().toUpperCase(),
-        role: _selectedRole,
+        role: UserRole.driver,
         createdAt: DateTime.now().toUtc(),
       );
       if (widget.onRegistered != null) {
@@ -93,7 +92,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         fullName: _fullNameController.text.trim(),
         phone: _phoneController.text.trim(),
         plateNumber: _plateNumberController.text.trim().toUpperCase(),
-        role: _selectedRole,
+        role: UserRole.driver,
       );
       if (!mounted) return;
       if (widget.onRegistered != null) {
@@ -292,36 +291,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               },
                             ),
                             const SizedBox(height: 14),
-                            Text(
-                              'Account Role',
-                              style: textTheme.labelLarge?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SegmentedButton<UserRole>(
-                              segments: const <ButtonSegment<UserRole>>[
-                                ButtonSegment<UserRole>(
-                                  value: UserRole.driver,
-                                  icon: Icon(Icons.drive_eta_outlined),
-                                  label: Text('Driver'),
-                                ),
-                                ButtonSegment<UserRole>(
-                                  value: UserRole.admin,
-                                  icon: Icon(
-                                    Icons.admin_panel_settings_outlined,
-                                  ),
-                                  label: Text('Admin'),
-                                ),
-                              ],
-                              selected: <UserRole>{_selectedRole},
-                              onSelectionChanged: (selection) {
-                                setState(() {
-                                  _selectedRole = selection.first;
-                                });
-                              },
-                            ),
-                            const SizedBox(height: 16),
                             TextFormField(
                               controller: _passwordController,
                               obscureText: _obscurePassword,

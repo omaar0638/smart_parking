@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
@@ -54,11 +55,14 @@ class MainShellScreen extends StatefulWidget {
   /// Optional callback invoked when the user signs out.
   final VoidCallback? onSignedOut;
 
-  /// Optional callback to switch directly into [ManagerDashboardScreen] during demos.
-  final VoidCallback? onOpenManagerDashboard;
-
   /// Controls whether the native [GoogleMap] platform widget mounts on [MapScreen].
   final bool enableNativeMapView;
+
+  /// Optional deterministic clock callback for double-back-to-exit handling.
+  final DateTime Function()? nowProvider;
+
+  /// Optional callback invoked when the user confirms exiting from root Home.
+  final VoidCallback? onExitApp;
 
   /// Creates a [MainShellScreen].
   const MainShellScreen({
@@ -69,8 +73,9 @@ class MainShellScreen extends StatefulWidget {
     this.firebaseAvailable = true,
     this.currentUserProfile,
     this.onSignedOut,
-    this.onOpenManagerDashboard,
     this.enableNativeMapView = true,
+    this.nowProvider,
+    this.onExitApp,
   });
 
   @override
@@ -80,7 +85,9 @@ class MainShellScreen extends StatefulWidget {
 class _MainShellScreenState extends State<MainShellScreen> {
   final GlobalKey<NavigatorState> _parkingNavigatorKey =
       GlobalKey<NavigatorState>();
+  final MapBackController _mapBackController = MapBackController();
   int _selectedIndex = 0;
+  DateTime? _lastBackPressedAt;
 
   @override
   void initState() {
@@ -117,7 +124,60 @@ class _MainShellScreenState extends State<MainShellScreen> {
     }
     setState(() {
       _selectedIndex = index;
+      _lastBackPressedAt = null;
     });
+  }
+
+  void _handleBackPress(bool didPop, Object? result) {
+    if (didPop) {
+      return;
+    }
+
+    if (_selectedIndex == 0) {
+      final nestedNavigator = _parkingNavigatorKey.currentState;
+      if (nestedNavigator != null && nestedNavigator.canPop()) {
+        nestedNavigator.maybePop();
+        return;
+      }
+      if (_mapBackController.dismissActiveOverlay()) {
+        return;
+      }
+    }
+
+    final rootNavigator = Navigator.maybeOf(context);
+    if (rootNavigator != null && rootNavigator.canPop()) {
+      rootNavigator.maybePop();
+      return;
+    }
+
+    if (_selectedIndex != 0) {
+      setState(() {
+        _selectedIndex = 0;
+        _lastBackPressedAt = null;
+      });
+      return;
+    }
+
+    final now = (widget.nowProvider ?? DateTime.now)();
+    final previous = _lastBackPressedAt;
+    if (previous != null &&
+        now.difference(previous) <= const Duration(seconds: 2)) {
+      _lastBackPressedAt = null;
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      (widget.onExitApp ?? SystemNavigator.pop)();
+      return;
+    }
+
+    _lastBackPressedAt = now;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.t('pressBackAgainToExit')),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   @override
@@ -129,13 +189,8 @@ class _MainShellScreenState extends State<MainShellScreen> {
     return MainShellScope(
       openTab: _openTab,
       child: PopScope<Object?>(
-        canPop: _selectedIndex != 0 ||
-            !(_parkingNavigatorKey.currentState?.canPop() ?? false),
-        onPopInvokedWithResult: (didPop, result) {
-          if (!didPop && _selectedIndex == 0) {
-            _parkingNavigatorKey.currentState?.maybePop();
-          }
-        },
+        canPop: false,
+        onPopInvokedWithResult: _handleBackPress,
         child: Scaffold(
           resizeToAvoidBottomInset: false,
           body: IndexedStack(
@@ -154,6 +209,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     onOpenBookings: () => _openTab(1),
                     onOpenSettings: () => _openTab(2),
                     enableNativeMapView: widget.enableNativeMapView,
+                    backController: _mapBackController,
                   ),
                 ),
               ),
@@ -166,9 +222,11 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
               SettingsScreen(
                 authService: widget.authService,
+                parkingService: widget.parkingService,
+                bookingService: widget.bookingService,
                 firebaseAvailable: widget.firebaseAvailable,
+                currentUserProfile: widget.currentUserProfile,
                 onSignedOut: widget.onSignedOut,
-                onOpenManagerDashboard: widget.onOpenManagerDashboard,
               ),
             ],
           ),

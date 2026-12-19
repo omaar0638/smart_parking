@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smart_parking/core/app_config.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
@@ -15,10 +17,15 @@ import 'package:smart_parking/models/parking_lot_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/booking/booking_screen.dart';
+import 'package:smart_parking/screens/home/main_shell_screen.dart';
 import 'package:smart_parking/screens/home/map_screen.dart';
 import 'package:smart_parking/screens/my_bookings_screen.dart';
+import 'package:smart_parking/screens/owner/owner_dashboard_screen.dart';
 import 'package:smart_parking/screens/parking/slot_map_screen.dart';
+import 'package:smart_parking/screens/settings/settings_screen.dart';
+import 'package:smart_parking/screens/splash_screen.dart';
 import 'package:smart_parking/services/booking_service.dart';
+import 'package:smart_parking/services/local_cache_service.dart';
 import 'package:smart_parking/services/parking_service.dart';
 import 'package:smart_parking/widgets/app_theme.dart';
 import 'package:smart_parking/widgets/nominatim_search_helper.dart';
@@ -170,6 +177,11 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    NominatimSearchHelper.resetCacheForTesting();
+  });
+
   testWidgets(
     'SmartParkingApp plays automatic 2.8s Parq SplashScreen, routes to LoginScreen, and navigates through MapScreen and SlotMapScreen',
     (tester) async {
@@ -188,22 +200,33 @@ void main() {
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('Parq'), findsOneWidget);
       expect(find.text('Smart Parking'), findsOneWidget);
-      expect(find.text('Welcome Back'), findsNothing);
+      expect(find.text('Welcome to Parq'), findsNothing);
 
       // Advance past the automatic 2.8-second intro sequence into LoginScreen.
       await tester.pump(const Duration(milliseconds: 2600));
       await tester.pumpAndSettle();
 
-      // Verify LoginScreen renders automatically after splash with Parq icon asset.
-      expect(find.text('Welcome Back'), findsOneWidget);
+      // Verify LoginScreen renders Google + Guest auth options and zero Demo Mode UI.
+      expect(find.text('Welcome to Parq'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
-      expect(find.text('Continue in Demo Mode'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Continue as Guest'), findsOneWidget);
+      expect(find.text('Continue in Demo Mode'), findsNothing);
 
-      // Enter demo mode to transition to MapScreen.
-      final demoButton = find.text('Continue in Demo Mode');
-      await tester.ensureVisible(demoButton);
+      // Verify secondary Email sign-in toggle expands the email form cleanly.
+      await tester.ensureVisible(
+        find.byKey(const Key('toggle_email_signin_button')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(demoButton);
+      await tester.tap(find.byKey(const Key('toggle_email_signin_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('email_signin_form')), findsOneWidget);
+
+      // Enter as Guest to transition to MapScreen.
+      final guestButton = find.byKey(const Key('continue_as_guest_button'));
+      await tester.ensureVisible(guestButton);
+      await tester.pumpAndSettle();
+      await tester.tap(guestButton);
       await tester.pumpAndSettle();
 
       // Verify default Ankara fallback center & keyless OpenStreetMap tile configuration.
@@ -415,7 +438,7 @@ void main() {
 
       // Type lowercase 'ulus' without 'Ankara'.
       await tester.enterText(find.byType(TextField), 'ulus');
-      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 700));
       await tester.pumpAndSettle();
 
       // Verify global search query with soft proximity bias (bounded=0) and User-Agent header.
@@ -979,10 +1002,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2600));
       await tester.pumpAndSettle();
 
-      final demoButton = find.text('Continue in Demo Mode');
-      await tester.ensureVisible(demoButton);
+      final guestButton = find.byKey(const Key('continue_as_guest_button'));
+      await tester.ensureVisible(guestButton);
       await tester.pumpAndSettle();
-      await tester.tap(demoButton);
+      await tester.tap(guestButton);
       await tester.pumpAndSettle();
 
       // Persistent Material 3 bottom NavigationBar with 3 destinations.
@@ -1053,10 +1076,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 2600));
       await tester.pumpAndSettle();
 
-      final demoButton = find.text('Continue in Demo Mode');
-      await tester.ensureVisible(demoButton);
+      final guestButton = find.byKey(const Key('continue_as_guest_button'));
+      await tester.ensureVisible(guestButton);
       await tester.pumpAndSettle();
-      await tester.tap(demoButton);
+      await tester.tap(guestButton);
       await tester.pumpAndSettle();
 
       // Open Settings tab.
@@ -1224,7 +1247,7 @@ void main() {
       await tester.tap(find.byKey(const Key('confirm_logout_button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Welcome Back'), findsOneWidget);
+      expect(find.text('Welcome to Parq'), findsOneWidget);
     },
   );
 
@@ -1567,5 +1590,526 @@ void main() {
       expect(restored.role, UserRole.driver);
       expect(restored.fcmToken, 'fcm_sample_token');
     });
+
+    test('AppConfig.isOwner normalizes email and isActiveNow checks 5-minute window', () {
+      expect(AppConfig.ownerEmail, 'adminparq@gmail.com');
+      expect(AppConfig.isOwner(email: 'adminparq@gmail.com'), isTrue);
+      expect(AppConfig.isOwner(email: '  Adminparq@gmail.com  '), isTrue);
+      expect(AppConfig.isOwner(email: 'admin@parq.com'), isFalse);
+      expect(isOwner(email: 'user@example.com'), isFalse);
+
+      final now = DateTime.utc(2026, 12, 17, 15, 0);
+      expect(
+        AppConfig.isActiveNow(
+          now.subtract(const Duration(minutes: 4, seconds: 59)),
+          referenceTime: now,
+        ),
+        isTrue,
+      );
+      expect(
+        AppConfig.isActiveNow(
+          now.subtract(const Duration(minutes: 5, seconds: 1)),
+          referenceTime: now,
+        ),
+        isFalse,
+      );
+      expect(AppConfig.isActiveNow(null, referenceTime: now), isFalse);
+    });
+
+    testWidgets(
+      'MainShellScreen PopScope pops inner route, switches non-home tab to Map, and requires double-back to exit',
+      (tester) async {
+        var exitCallCount = 0;
+        var currentTime = DateTime.utc(2026, 12, 17, 19, 30, 0);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: MainShellScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+                nowProvider: () => currentTime,
+                onExitApp: () => exitCallCount++,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1) Open SlotMapScreen from MapScreen and verify Back pops only 1 screen.
+        await tester.tap(find.text('View Slots').first);
+        await tester.pumpAndSettle();
+        expect(find.byType(SlotMapScreen), findsOneWidget);
+        expect(exitCallCount, 0);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(SlotMapScreen), findsNothing);
+        expect(find.byType(MapScreen), findsOneWidget);
+        expect(exitCallCount, 0);
+
+        // 2) Switch to Settings tab (index 2) and verify Back switches back to Map tab (index 0).
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsScreen), findsOneWidget);
+
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        final navBar = tester.widget<NavigationBar>(
+          find.byKey(const Key('main_bottom_navigation')),
+        );
+        expect(navBar.selectedIndex, 0);
+        expect(exitCallCount, 0);
+
+        // 3) Root Home tab requires double-back within 2s and shows SnackBar feedback.
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.text('Press back again to exit'), findsOneWidget);
+        expect(exitCallCount, 0);
+
+        currentTime = currentTime.add(const Duration(seconds: 1));
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(exitCallCount, 1);
+      },
+    );
+
+    testWidgets(
+      'SettingsScreen displays Owner Dashboard entrypoint only for authorized owner',
+      (tester) async {
+        final ownerProfile = UserModel(
+          uid: 'owner_uid_01',
+          fullName: 'Parq Owner',
+          email: AppConfig.ownerEmail,
+          phone: '',
+          plateNumber: '',
+          directoryRole: 'owner',
+          createdAt: DateTime.utc(2026, 12, 17, 12, 0),
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: SettingsScreen(
+                firebaseAvailable: false,
+                currentUserProfile: ownerProfile,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final ownerCard = find.byKey(const Key('open_owner_dashboard_card'));
+        await tester.scrollUntilVisible(
+          ownerCard,
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(ownerCard, findsOneWidget);
+        await tester.tap(ownerCard);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(OwnerDashboardScreen), findsOneWidget);
+      },
+    );
+
+    test(
+      'NominatimSearchHelper.buildCombinedResults sorts local Parq lots first and applies filter chips',
+      () {
+        final localLots = <ParkingLotModel>[
+          const ParkingLotModel(
+            id: 'lot_01',
+            name: 'Central Plaza Smart Garage',
+            address: 'Kizilay',
+            lat: 39.9208,
+            lng: 32.8541,
+            totalSlots: 24,
+            availableSlots: 5,
+            pricePerHour: 15,
+          ),
+          const ParkingLotModel(
+            id: 'lot_full',
+            name: 'Central Full Garage',
+            address: 'Kizilay',
+            lat: 39.9210,
+            lng: 32.8545,
+            totalSlots: 10,
+            availableSlots: 0,
+            pricePerHour: 12,
+          ),
+        ];
+        final external = <NominatimPlace>[
+          const NominatimPlace(
+            placeId: 'ext_1',
+            title: 'Central Station',
+            displayName: 'Central Station, Ankara',
+            lat: 39.9360,
+            lng: 32.8430,
+            distanceFromAnkaraKm: 1.4,
+          ),
+        ];
+
+        final allItems = NominatimSearchHelper.buildCombinedResults(
+          query: 'central',
+          filter: SearchOverlayFilter.all,
+          localLots: localLots,
+          externalPlaces: external,
+          originLat: 39.9208,
+          originLng: 32.8541,
+        );
+        expect(allItems.length, 3);
+        expect(allItems[0].isLocalParqLot, isTrue);
+        expect(allItems[1].isLocalParqLot, isTrue);
+        expect(allItems[2].isLocalParqLot, isFalse);
+
+        final parqOnly = NominatimSearchHelper.buildCombinedResults(
+          query: 'central',
+          filter: SearchOverlayFilter.parqLots,
+          localLots: localLots,
+          externalPlaces: external,
+          originLat: 39.9208,
+          originLng: 32.8541,
+        );
+        expect(parqOnly.every((item) => item.isLocalParqLot), isTrue);
+        expect(parqOnly.length, 2);
+
+        final availableOnly = NominatimSearchHelper.buildCombinedResults(
+          query: 'central',
+          filter: SearchOverlayFilter.availableNow,
+          localLots: localLots,
+          externalPlaces: external,
+          originLat: 39.9208,
+          originLng: 32.8541,
+        );
+        expect(availableOnly.length, 1);
+        expect(availableOnly.first.lot!.id, 'lot_01');
+      },
+    );
+
+    test(
+      'SearchHistoryManager persists max 8 entries, deduplicates repeats, and clears cleanly',
+      () async {
+        const manager = SearchHistoryManager();
+        for (var i = 1; i <= 10; i++) {
+          await manager.saveEntry(
+            SearchHistoryEntry(
+              query: 'Place $i',
+              title: 'Place $i',
+              subtitle: 'Ankara',
+              lat: 39.9 + i * 0.001,
+              lng: 32.85,
+              savedAtMs: i,
+            ),
+          );
+        }
+
+        var loaded = await manager.load();
+        expect(loaded.length, 8);
+        expect(loaded.first.title, 'Place 10');
+        expect(loaded.last.title, 'Place 3');
+
+        // Re-saving an existing title moves it to the top without creating duplicates.
+        loaded = await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Place 5',
+            title: 'Place 5',
+            subtitle: 'Ankara',
+            lat: 39.905,
+            lng: 32.85,
+            savedAtMs: 99,
+          ),
+        );
+        expect(loaded.length, 8);
+        expect(loaded.first.title, 'Place 5');
+
+        await manager.clear();
+        expect(await manager.load(), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'MapScreen expandable search overlay supports filter chips, Clear History, and PopScope dismissal first',
+      (tester) async {
+        const manager = SearchHistoryManager();
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Kizilay',
+            title: 'Kızılay Meydanı',
+            subtitle: 'Çankaya, Ankara',
+            lat: 39.9208,
+            lng: 32.8541,
+            savedAtMs: 1000,
+          ),
+        );
+
+        var exitCalls = 0;
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: MainShellScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+                onExitApp: () => exitCalls++,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap collapsed pill search field to expand Google Maps-style overlay.
+        await tester.tap(find.byKey(const Key('collapsed_search_field')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('map_search_overlay')), findsOneWidget);
+        expect(find.text('Recent Searches'), findsOneWidget);
+        expect(find.text('Kızılay Meydanı'), findsOneWidget);
+
+        // Filter chip "Parq Lots" shows live Parq lot rows with Parq badge.
+        await tester.tap(find.byKey(const Key('search_filter_parq_lots')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('search_result_lot_lot_01')), findsOneWidget);
+        expect(find.byKey(const Key('parq_lot_badge_lot_01')), findsOneWidget);
+
+        // Switch back to All and tap Clear History.
+        await tester.tap(find.byKey(const Key('search_filter_all')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clear_search_history_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Recent Searches'), findsNothing);
+
+        // Android Back closes expanded search overlay BEFORE exiting or popping.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('map_search_overlay')), findsNothing);
+        expect(exitCalls, 0);
+      },
+    );
+
+    testWidgets(
+      'SplashScreen renders kinetic CustomPaint on Light/Dark themes and disposes AnimationController cleanly',
+      (tester) async {
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: ThemeMode.dark,
+              home: const SplashScreen(
+                nextScreen: Scaffold(body: Text('Next')),
+              ),
+            ),
+          ),
+        );
+
+        final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+        expect(scaffold.backgroundColor, AppTheme.darkBackground);
+        expect(find.byKey(const Key('splash_kinetic_painter')), findsOneWidget);
+        expect(find.byType(RepaintBoundary), findsWidgets);
+        expect(find.byType(ParqEmblem), findsOneWidget);
+
+        // Advance mid-animation, then dispose SplashScreen cleanly before completion.
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    test(
+      'LocalCacheService persists map camera and Parq lot snapshots via SharedPreferences',
+      () async {
+        const cache = LocalCacheService();
+        final savedStamp = DateTime.utc(2026, 12, 17, 18, 0);
+
+        await cache.saveMapCamera(
+          lat: 39.9208,
+          lng: 32.8541,
+          zoom: 15.5,
+          savedAt: savedStamp,
+        );
+        await cache.saveLotSnapshots(
+          ParkingSeedData.sampleLots.take(2).toList(),
+          updatedAt: savedStamp,
+        );
+
+        final camera = await cache.loadMapCamera();
+        expect(camera, isNotNull);
+        expect(camera!.lat, closeTo(39.9208, 0.0001));
+        expect(camera.lng, closeTo(32.8541, 0.0001));
+        expect(camera.zoom, closeTo(15.5, 0.01));
+
+        final lots = await cache.loadLotSnapshots();
+        expect(lots.length, 2);
+        expect(lots.first.id, ParkingSeedData.sampleLots.first.id);
+        expect(lots.first.updatedAt, savedStamp);
+
+        await cache.clearAll();
+        expect(await cache.loadMapCamera(), isNull);
+        expect(await cache.loadLotSnapshots(), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'MapScreen shows stale cached snapshots and slim offline banner with working Retry while keeping natural OSM tiles in Dark Mode',
+      (tester) async {
+        const cache = LocalCacheService();
+        await cache.saveLotSnapshots(
+          <ParkingLotModel>[
+            const ParkingLotModel(
+              id: 'cached_lot_1',
+              name: 'Cached Central Garage',
+              address: 'Kızılay, Ankara',
+              lat: 39.9208,
+              lng: 32.8541,
+              pricePerHour: 15.0,
+              totalSlots: 24,
+              availableSlots: 7,
+            ),
+          ],
+          updatedAt: DateTime.now().toUtc().subtract(const Duration(minutes: 4)),
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              themeMode: ThemeMode.dark,
+              home: const MapScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: true,
+                initialOffline: true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Cached Central Garage'), findsOneWidget);
+        expect(find.byKey(const Key('cached_stale_badge')), findsOneWidget);
+        expect(
+          find.byKey(const Key('offline_connectivity_banner')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('No internet connection — showing cached data'),
+          findsOneWidget,
+        );
+
+        // Dark mode still keeps natural-color TileLayer without ColorFiltered inversion.
+        final tileFinder = find.byType(TileLayer);
+        expect(tileFinder, findsOneWidget);
+        expect(
+          find.ancestor(of: tileFinder, matching: find.byType(ColorFiltered)),
+          findsNothing,
+        );
+
+        // Tapping Retry clears transient offline banner cleanly.
+        await tester.tap(find.byKey(const Key('offline_banner_retry_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('offline_connectivity_banner')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'MapScreen shows inline search error + Retry on HTTP 429 without triggering global offline banner',
+      (tester) async {
+        var callCount = 0;
+        final mockClient = MockClient((request) async {
+          callCount++;
+          if (callCount == 1) {
+            return http.Response('Too Many Requests', 429);
+          }
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'place_id': 9001,
+                  'name': 'Kızılay Meydanı',
+                  'display_name': 'Kızılay Meydanı, Çankaya, Ankara, Türkiye',
+                  'lat': '39.9208',
+                  'lon': '32.8541',
+                },
+              ]),
+            ),
+            200,
+            headers: const <String, String>{
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        });
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: MapScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+                searchHelper: NominatimSearchHelper(client: mockClient),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const Key('collapsed_search_field')),
+          'kizilay',
+        );
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('search_inline_error_card')), findsOneWidget);
+        expect(find.byKey(const Key('search_error_retry_button')), findsOneWidget);
+        expect(
+          find.byKey(const Key('offline_connectivity_banner')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const Key('search_error_retry_button')));
+        await tester.pumpAndSettle();
+        expect(callCount, 2);
+        expect(find.byKey(const Key('search_inline_error_card')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'SlotMapScreen wraps 24-bay CAD floorplan in RepaintBoundary',
+      (tester) async {
+        final controller = StreamController<List<ParkingSlotModel>>.broadcast();
+        addTearDown(controller.close);
+        final fakeService = _FakeParkingService(controller);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: SlotMapScreen(
+                lotId: 'lot_01',
+                parkingService: fakeService,
+                firebaseAvailable: false,
+              ),
+            ),
+          ),
+        );
+
+        controller.add(ParkingSeedData.slotsForLot('lot_01'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('cad_floorplan_repaint_boundary')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

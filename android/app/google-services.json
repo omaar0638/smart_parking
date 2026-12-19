@@ -13,7 +13,20 @@
           "package_name": "com.PARKET.smart_parking"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "890232075530-l9ko8nnjjsmh00l1ojnrn1mapj2hrs02.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.PARKET.smart_parking",
+            "certificate_hash": "1c79f9124b1c938063a6a5273cc71c9968c0f19b"
+          }
+        },
+        {
+          "client_id": "890232075530-kvq5g0mqosd2rhqo8co61u0pbdqnj32l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCELuEWW9EAxZRoZlpH5xyouYYFbysqL70"
@@ -21,7 +34,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "890232075530-kvq5g0mqosd2rhqo8co61u0pbdqnj32l.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

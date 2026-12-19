@@ -3,17 +3,27 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
+import '../core/app_config.dart';
 import '../models/user_model.dart';
 
-/// Handles Firebase Authentication and user profile management in Firestore.
+/// Handles Firebase Authentication (Google, Anonymous Guest, Email/Password),
+/// Firestore `users/{uid}` directory sync, and presence updates.
 class AuthService {
   /// Firestore collection name storing user profiles.
   static const String usersCollection = 'users';
 
+  static const Duration _presenceWriteCooldown = Duration(seconds: 30);
+
   final FirebaseAuth? _injectedAuth;
   final FirebaseFirestore? _injectedFirestore;
   final FirebaseMessaging? _injectedMessaging;
+
+  bool _googleSignInInitialized = false;
+  DateTime? _lastPresenceWriteAt;
+  bool? _lastPresenceOnline;
 
   /// Creates an [AuthService] with optional dependency overrides for testing.
   AuthService({
@@ -36,7 +46,79 @@ class AuthService {
   /// Returns the currently authenticated Firebase [User], or `null` if signed out.
   User? get currentUser => _auth.currentUser;
 
+  /// Signs in with Google (popup on Web, Credential Manager via `google_sign_in`
+  /// on Android/iOS) and upserts the user's directory profile in Firestore.
+  ///
+  /// Returns `null` if the user cancels the Google account picker.
+  Future<UserModel?> signInWithGoogle() async {
+    User? firebaseUser;
+
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider();
+      provider.setCustomParameters(<String, String>{'prompt': 'select_account'});
+      final credential = await _auth.signInWithPopup(provider);
+      firebaseUser = credential.user;
+      if (firebaseUser == null) {
+        return null;
+      }
+      return upsertUserDirectoryProfile(firebaseUser);
+    }
+
+    if (!_googleSignInInitialized) {
+      await GoogleSignIn.instance.initialize();
+      _googleSignInInitialized = true;
+    }
+
+    late final GoogleSignInAccount googleUser;
+    try {
+      googleUser = await GoogleSignIn.instance.authenticate();
+    } on GoogleSignInException catch (error) {
+      if (error.code == GoogleSignInExceptionCode.canceled) {
+        return null;
+      }
+      rethrow;
+    }
+
+    final googleAuth = googleUser.authentication;
+    final idToken = googleAuth.idToken;
+    if (idToken == null || idToken.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'missing-google-id-token',
+        message: 'Google Sign-In did not return a valid ID token.',
+      );
+    }
+
+    final credential = GoogleAuthProvider.credential(idToken: idToken);
+    final userCredential = await _auth.signInWithCredential(credential);
+    firebaseUser = userCredential.user;
+    if (firebaseUser == null) {
+      return null;
+    }
+
+    return upsertUserDirectoryProfile(
+      firebaseUser,
+      displayName: googleUser.displayName,
+      photoUrl: googleUser.photoUrl,
+    );
+  }
+
+  /// Signs in anonymously as a Guest user and upserts a `role: 'guest'`
+  /// profile in the Firestore `users` directory.
+  Future<UserModel> signInAsGuest() async {
+    final credential = await _auth.signInAnonymously();
+    final firebaseUser = credential.user;
+    if (firebaseUser == null) {
+      throw StateError('Anonymous sign-in did not return a Firebase user.');
+    }
+    return upsertUserDirectoryProfile(
+      firebaseUser,
+      displayName: 'Guest',
+    );
+  }
+
   /// Registers a new user with Firebase Auth and creates their Firestore profile.
+  ///
+  /// Non-owner accounts can never self-assign owner privileges.
   Future<UserModel> signUp({
     required String email,
     required String password,
@@ -45,7 +127,7 @@ class AuthService {
     required String plateNumber,
     UserRole role = UserRole.driver,
   }) async {
-    final trimmedEmail = email.trim();
+    final trimmedEmail = email.trim().toLowerCase();
     final trimmedName = fullName.trim();
     final trimmedPhone = phone.trim();
     final normalizedPlate = plateNumber.trim().toUpperCase();
@@ -63,30 +145,142 @@ class AuthService {
     await firebaseUser.updateDisplayName(trimmedName);
 
     final fcmToken = await _tryGetFcmToken();
-    final userModel = UserModel(
-      uid: firebaseUser.uid,
-      fullName: trimmedName,
-      email: trimmedEmail,
+    return upsertUserDirectoryProfile(
+      firebaseUser,
+      displayName: trimmedName,
       phone: trimmedPhone,
       plateNumber: normalizedPlate,
-      role: role,
       fcmToken: fcmToken,
-      createdAt: DateTime.now().toUtc(),
     );
-
-    await createUserProfile(userModel);
-    return userModel;
   }
 
   /// Creates or merges a user profile document in the Firestore `users` collection.
+  ///
+  /// Enforces that non-owner emails cannot write `role: 'owner'`.
   Future<void> createUserProfile(UserModel user) async {
+    final safeRole = AppConfig.isOwnerEmail(user.email)
+        ? 'owner'
+        : (user.directoryRole == 'guest' ? 'guest' : 'user');
+    final map = user.toMap()
+      ..['role'] = safeRole
+      ..['email'] = user.email.trim().toLowerCase();
     await _firestore
         .collection(usersCollection)
         .doc(user.uid)
-        .set(user.toMap(), SetOptions(merge: true));
+        .set(map, SetOptions(merge: true));
   }
 
-  /// Signs in an existing user and returns their Firestore [UserModel] profile.
+  /// Upserts `users/{uid}` in Firestore for Google, Email, or Guest sign-ins
+  /// while preserving any existing `createdAt` timestamp and preventing
+  /// non-owner accounts from gaining `role: 'owner'`.
+  Future<UserModel> upsertUserDirectoryProfile(
+    User firebaseUser, {
+    String? displayName,
+    String? photoUrl,
+    String? phone,
+    String? plateNumber,
+    String? fcmToken,
+  }) async {
+    final docRef = _firestore.collection(usersCollection).doc(firebaseUser.uid);
+
+    Map<String, dynamic>? existingData;
+    try {
+      final existingSnap = await docRef.get();
+      if (existingSnap.exists) {
+        existingData = existingSnap.data();
+      }
+    } catch (_) {
+      // Proceed with best-effort merge if pre-read fails offline.
+    }
+
+    final normalizedEmail = (firebaseUser.email ?? '').trim().toLowerCase();
+    final isOwnerAccount = AppConfig.isOwnerEmail(normalizedEmail);
+    final directoryRole = isOwnerAccount
+        ? 'owner'
+        : (firebaseUser.isAnonymous ? 'guest' : 'user');
+
+    final resolvedName = _firstNonEmpty(<String?>[
+          displayName,
+          firebaseUser.displayName,
+          existingData?['displayName']?.toString(),
+          existingData?['fullName']?.toString(),
+        ]) ??
+        (firebaseUser.isAnonymous
+            ? 'Guest'
+            : (normalizedEmail.isNotEmpty
+                ? normalizedEmail.split('@').first
+                : 'Parq Driver'));
+
+    final resolvedPhoto = _firstNonEmpty(<String?>[
+          photoUrl,
+          firebaseUser.photoURL,
+          existingData?['photoUrl']?.toString(),
+        ]) ??
+        '';
+
+    final existingCreatedAt = existingData?['createdAt'];
+    final nowUtc = DateTime.now().toUtc();
+
+    final payload = <String, dynamic>{
+      'uid': firebaseUser.uid,
+      'displayName': resolvedName,
+      'fullName': resolvedName,
+      'email': normalizedEmail,
+      'photoUrl': resolvedPhoto,
+      'role': directoryRole,
+      'isOnline': true,
+      'lastActiveAt': FieldValue.serverTimestamp(),
+    };
+
+    if (existingCreatedAt == null) {
+      payload['createdAt'] = FieldValue.serverTimestamp();
+    }
+    if (phone != null && phone.trim().isNotEmpty) {
+      payload['phone'] = phone.trim();
+    }
+    if (plateNumber != null && plateNumber.trim().isNotEmpty) {
+      payload['plateNumber'] = plateNumber.trim().toUpperCase();
+    }
+    if (fcmToken != null && fcmToken.trim().isNotEmpty) {
+      payload['fcmToken'] = fcmToken.trim();
+    }
+
+    try {
+      await docRef.set(payload, SetOptions(merge: true));
+      _lastPresenceOnline = true;
+      _lastPresenceWriteAt = DateTime.now();
+    } catch (_) {
+      // Do not block sign-in if Firestore directory sync is temporarily offline.
+    }
+
+    final resolvedPhone = phone?.trim().isNotEmpty == true
+        ? phone!.trim()
+        : (existingData?['phone']?.toString() ?? '');
+    final resolvedPlate = plateNumber?.trim().isNotEmpty == true
+        ? plateNumber!.trim().toUpperCase()
+        : (existingData?['plateNumber']?.toString() ?? '');
+    final resolvedFcm = fcmToken?.trim().isNotEmpty == true
+        ? fcmToken!.trim()
+        : existingData?['fcmToken']?.toString();
+
+    return UserModel(
+      uid: firebaseUser.uid,
+      fullName: resolvedName,
+      email: normalizedEmail,
+      phone: resolvedPhone,
+      plateNumber: resolvedPlate,
+      role: UserRole.driver,
+      fcmToken: resolvedFcm,
+      photoUrl: resolvedPhoto.isEmpty ? null : resolvedPhoto,
+      isOnline: true,
+      lastActiveAt: nowUtc,
+      directoryRole: directoryRole,
+      createdAt: _parseExistingTimestamp(existingCreatedAt) ?? nowUtc,
+    );
+  }
+
+  /// Signs in an existing user with Email/Password and updates their Firestore
+  /// directory profile and presence.
   Future<UserModel?> signIn({
     required String email,
     required String password,
@@ -101,26 +295,58 @@ class AuthService {
       return null;
     }
 
-    final profile = await getUserProfile(firebaseUser.uid);
-    if (profile == null) {
-      return null;
-    }
-
     final refreshedToken = await _tryGetFcmToken();
-    if (refreshedToken != null && refreshedToken != profile.fcmToken) {
-      await _firestore
-          .collection(usersCollection)
-          .doc(firebaseUser.uid)
-          .update(<String, dynamic>{'fcmToken': refreshedToken});
-      return profile.copyWith(fcmToken: refreshedToken);
-    }
-
-    return profile;
+    return upsertUserDirectoryProfile(
+      firebaseUser,
+      fcmToken: refreshedToken,
+    );
   }
 
-  /// Signs out the current user from Firebase Authentication.
+  /// Updates the signed-in user's online presence and `lastActiveAt` heartbeat
+  /// in Firestore, throttled to prevent write spam during lifecycle events.
+  Future<void> updatePresence({
+    required bool isOnline,
+    String? uid,
+    bool force = false,
+  }) async {
+    final targetUid = uid ?? _safeCurrentUserUid();
+    if (targetUid == null || targetUid.isEmpty) {
+      return;
+    }
+
+    final now = DateTime.now();
+    if (!force &&
+        _lastPresenceOnline == isOnline &&
+        _lastPresenceWriteAt != null &&
+        now.difference(_lastPresenceWriteAt!) < _presenceWriteCooldown) {
+      return;
+    }
+
+    try {
+      await _firestore.collection(usersCollection).doc(targetUid).set(
+        <String, dynamic>{
+          'isOnline': isOnline,
+          'lastActiveAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      _lastPresenceOnline = isOnline;
+      _lastPresenceWriteAt = now;
+    } catch (_) {
+      // Gracefully ignore offline/permission failures for presence heartbeats.
+    }
+  }
+
+  /// Signs out the current user from Firebase Authentication and Google Sign-In,
+  /// marking presence offline best-effort first.
   Future<void> signOut() async {
+    await updatePresence(isOnline: false, force: true);
     await _auth.signOut();
+    if (!kIsWeb && _googleSignInInitialized) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
   }
 
   /// Fetches a user's profile from Firestore by [uid].
@@ -144,6 +370,23 @@ class AuthService {
     );
   }
 
+  /// Streams the Firestore `users` directory ordered by latest activity
+  /// descending without dropping legacy documents that lack `lastActiveAt`.
+  Stream<List<UserModel>> streamUsersDirectory() {
+    return _firestore.collection(usersCollection).snapshots().map((snapshot) {
+      final users = snapshot.docs
+          .map(UserModel.fromFirestore)
+          .toList(growable: false);
+      final sorted = List<UserModel>.from(users)
+        ..sort((a, b) {
+          final aStamp = a.lastActiveAt ?? a.createdAt;
+          final bStamp = b.lastActiveAt ?? b.createdAt;
+          return bStamp.compareTo(aStamp);
+        });
+      return sorted;
+    });
+  }
+
   /// Maps a [FirebaseAuthException] code to a clear English user-facing message.
   static String getReadableErrorMessage(FirebaseAuthException error) {
     switch (error.code) {
@@ -152,7 +395,8 @@ class AuthService {
       case 'invalid-email':
         return 'The email address format is invalid.';
       case 'operation-not-allowed':
-        return 'Email and password sign-in is not enabled for this project.';
+      case 'admin-restricted-operation':
+        return 'This sign-in method is currently disabled in Firebase Console.';
       case 'weak-password':
         return 'Please choose a stronger password (at least 6 characters).';
       case 'user-disabled':
@@ -162,6 +406,11 @@ class AuthService {
       case 'wrong-password':
       case 'invalid-credential':
         return 'Incorrect email address or password.';
+      case 'popup-closed-by-user':
+      case 'cancelled-popup-request':
+        return 'Google sign-in popup was closed before completing.';
+      case 'missing-google-id-token':
+        return 'Google Sign-In did not return a valid ID token.';
       case 'too-many-requests':
         return 'Too many attempts. Please wait a moment and try again.';
       case 'network-request-failed':
@@ -169,6 +418,31 @@ class AuthService {
       default:
         return error.message ?? 'An unexpected authentication error occurred.';
     }
+  }
+
+  String? _safeCurrentUserUid() {
+    try {
+      return _auth.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String? _firstNonEmpty(List<String?> candidates) {
+    for (final value in candidates) {
+      final trimmed = value?.trim();
+      if (trimmed != null && trimmed.isNotEmpty) {
+        return trimmed;
+      }
+    }
+    return null;
+  }
+
+  static DateTime? _parseExistingTimestamp(dynamic value) {
+    if (value is Timestamp) return value.toDate().toUtc();
+    if (value is DateTime) return value.toUtc();
+    if (value is String) return DateTime.tryParse(value)?.toUtc();
+    return null;
   }
 
   Future<String?> _tryGetFcmToken() async {
