@@ -63,10 +63,15 @@ class BookingService {
     String plateNumber = '',
     String paymentMethod = '',
   }) async {
+    final normalizedLotId = lotId.trim();
+    final normalizedSlotId = slotId.trim().toUpperCase();
     final normalizedPlate = plateNumber.trim().toUpperCase();
     final normalizedPaymentMethod = paymentMethod.trim();
     final startUtc = startTime.toUtc();
     final endUtc = endTime.toUtc();
+    if (normalizedLotId.isEmpty || normalizedSlotId.isEmpty) {
+      throw ArgumentError('Lot ID and Slot ID must not be empty.');
+    }
     if (!endUtc.isAfter(startUtc)) {
       throw ArgumentError.value(
         endTime,
@@ -74,11 +79,21 @@ class BookingService {
         'Booking end time must be after start time.',
       );
     }
+    if (totalPrice != null && (!totalPrice.isFinite || totalPrice < 0)) {
+      throw ArgumentError.value(
+        totalPrice,
+        'totalPrice',
+        'Total price must be a non-negative finite amount.',
+      );
+    }
 
-    await _ensureRtdbSlotIsAvailable(lotId: lotId, slotId: slotId);
+    await _ensureRtdbSlotIsAvailable(
+      lotId: normalizedLotId,
+      slotId: normalizedSlotId,
+    );
     await _ensureNoOverlappingActiveBookings(
-      lotId: lotId,
-      slotId: slotId,
+      lotId: normalizedLotId,
+      slotId: normalizedSlotId,
       startUtc: startUtc,
       endUtc: endUtc,
     );
@@ -87,7 +102,7 @@ class BookingService {
       (transaction) async {
         final lockRef = _firestore
             .collection(slotLocksCollection)
-            .doc(_lockDocId(lotId, slotId));
+            .doc(_lockDocId(normalizedLotId, normalizedSlotId));
         final lockSnap = await transaction.get(lockRef);
 
         DocumentSnapshot<Map<String, dynamic>>? lockedBookingSnap;
@@ -102,12 +117,12 @@ class BookingService {
         }
 
         final lotRef =
-            _firestore.collection(parkingLotsCollection).doc(lotId);
+            _firestore.collection(parkingLotsCollection).doc(normalizedLotId);
         final lotSnap = await transaction.get(lotRef);
 
         _validateLockConflict(
-          lotId: lotId,
-          slotId: slotId,
+          lotId: normalizedLotId,
+          slotId: normalizedSlotId,
           startUtc: startUtc,
           endUtc: endUtc,
           lockSnap: lockSnap,
@@ -120,11 +135,11 @@ class BookingService {
         if (hasLotDoc) {
           final lot = ParkingLotModel.fromFirestore(lotSnap);
           if (!lot.isActive) {
-            throw StateError('Parking lot $lotId is currently inactive.');
+            throw StateError('Parking lot $normalizedLotId is currently inactive.');
           }
           if (lot.availableSlots <= 0) {
             throw StateError(
-              'Parking lot $lotId has no remaining available slots.',
+              'Parking lot $normalizedLotId has no remaining available slots.',
             );
           }
           currentAvailableSlots = lot.availableSlots;
@@ -142,16 +157,16 @@ class BookingService {
         final createdAt = DateTime.now().toUtc();
         final qrCode = _buildQrPayload(
           bookingId: bookingRef.id,
-          lotId: lotId,
-          slotId: slotId,
+          lotId: normalizedLotId,
+          slotId: normalizedSlotId,
           startUtc: startUtc,
         );
 
         final booking = BookingModel(
           bookingId: bookingRef.id,
           userId: userId,
-          lotId: lotId,
-          slotId: slotId,
+          lotId: normalizedLotId,
+          slotId: normalizedSlotId,
           startTime: startUtc,
           endTime: endUtc,
           totalPrice: resolvedTotalPrice,
@@ -165,8 +180,9 @@ class BookingService {
 
         transaction.set(bookingRef, booking.toMap());
         transaction.set(lockRef, <String, dynamic>{
-          'lotId': lotId,
-          'slotId': slotId,
+          'userId': userId,
+          'lotId': normalizedLotId,
+          'slotId': normalizedSlotId,
           'activeBookingId': booking.bookingId,
           'status': BookingStatus.active.value,
           'startTime': Timestamp.fromDate(startUtc),
@@ -184,13 +200,23 @@ class BookingService {
       },
     );
 
-    await _setSlotStatusInRtdb(
-      lotId: lotId,
-      slotId: slotId,
-      status: SlotStatus.reserved,
-      plateNumber: createdBooking.plateNumber,
-      bookingId: createdBooking.bookingId,
-    );
+    try {
+      await _setSlotStatusInRtdb(
+        lotId: normalizedLotId,
+        slotId: normalizedSlotId,
+        status: SlotStatus.reserved,
+        plateNumber: createdBooking.plateNumber,
+        bookingId: createdBooking.bookingId,
+      );
+    } catch (_) {
+      // Compensate Firestore so an orphaned active booking/lock is not left behind.
+      try {
+        await cancelBooking(createdBooking.bookingId);
+      } catch (_) {
+        // Original RTDB error is rethrown below for caller handling.
+      }
+      rethrow;
+    }
 
     return createdBooking;
   }
@@ -284,8 +310,9 @@ class BookingService {
       );
     }
 
-    final targetSlotId =
-        (newSlotId != null && newSlotId.isNotEmpty) ? newSlotId : existing.slotId;
+    final targetSlotId = (newSlotId != null && newSlotId.trim().isNotEmpty)
+        ? newSlotId.trim().toUpperCase()
+        : existing.slotId.trim().toUpperCase();
     final targetStart = (newStartTime ?? existing.startTime).toUtc();
     final targetEnd = (newEndTime ?? existing.endTime).toUtc();
     if (!targetEnd.isAfter(targetStart)) {
@@ -295,21 +322,30 @@ class BookingService {
         'Modified end time must be after start time.',
       );
     }
+    if (newTotalPrice != null &&
+        (!newTotalPrice.isFinite || newTotalPrice < 0)) {
+      throw ArgumentError.value(
+        newTotalPrice,
+        'newTotalPrice',
+        'Updated total price must be a non-negative finite amount.',
+      );
+    }
 
-    final isSlotChanging = targetSlotId != existing.slotId;
+    final isSlotChanging = targetSlotId != existing.slotId.trim().toUpperCase();
     if (isSlotChanging) {
       await _ensureRtdbSlotIsAvailable(
         lotId: existing.lotId,
         slotId: targetSlotId,
       );
-      await _ensureNoOverlappingActiveBookings(
-        lotId: existing.lotId,
-        slotId: targetSlotId,
-        startUtc: targetStart,
-        endUtc: targetEnd,
-        excludeBookingId: bookingId,
-      );
     }
+    // Check overlap even when keeping the same slot (e.g., extending endTime).
+    await _ensureNoOverlappingActiveBookings(
+      lotId: existing.lotId,
+      slotId: targetSlotId,
+      startUtc: targetStart,
+      endUtc: targetEnd,
+      excludeBookingId: bookingId,
+    );
 
     final updatedBooking = await _firestore.runTransaction<BookingModel>(
       (transaction) async {
@@ -418,6 +454,7 @@ class BookingService {
             });
           }
           transaction.set(newLockRef!, <String, dynamic>{
+            'userId': latest.userId,
             'lotId': latest.lotId,
             'slotId': targetSlotId,
             'activeBookingId': bookingId,
@@ -428,6 +465,7 @@ class BookingService {
           });
         } else {
           transaction.set(oldLockRef, <String, dynamic>{
+            'userId': latest.userId,
             'lotId': latest.lotId,
             'slotId': targetSlotId,
             'activeBookingId': bookingId,
@@ -451,6 +489,8 @@ class BookingService {
         lotId: existing.lotId,
         slotId: targetSlotId,
         status: SlotStatus.reserved,
+        plateNumber: updatedBooking.plateNumber,
+        bookingId: updatedBooking.bookingId,
       );
     }
 

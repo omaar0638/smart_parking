@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/booking_model.dart';
 import '../models/parking_slot_model.dart';
@@ -238,6 +240,78 @@ class AppStateController extends ChangeNotifier {
   static const String _paymentsKey = 'spms_payment_methods';
   static const String _prefsKey = 'spms_preferences';
 
+  /// SharedPreferences key persisting the active ISO language code (`en`, `ar`, `tr`).
+  static const String languageCodePrefsKey = 'parq_language_code';
+
+  /// Supported ISO language codes in canonical order.
+  static const List<String> supportedLanguageCodes = <String>[
+    'en',
+    'ar',
+    'tr',
+  ];
+
+  /// Normalizes a locale code or native display name into `en`, `ar`, or `tr`,
+  /// returning `null` if the value is empty or unsupported.
+  static String? tryParseSupportedLanguageCode(String? raw) {
+    final cleaned = raw?.trim().toLowerCase() ?? '';
+    if (cleaned.isEmpty) {
+      return null;
+    }
+    if (cleaned == 'tr' ||
+        cleaned.startsWith('tr_') ||
+        cleaned.startsWith('tr-') ||
+        cleaned == 'türkçe' ||
+        cleaned == 'turkce' ||
+        cleaned == 'turkish') {
+      return 'tr';
+    }
+    if (cleaned == 'ar' ||
+        cleaned.startsWith('ar_') ||
+        cleaned.startsWith('ar-') ||
+        cleaned == 'العربية' ||
+        cleaned == 'arabic') {
+      return 'ar';
+    }
+    if (cleaned == 'en' ||
+        cleaned.startsWith('en_') ||
+        cleaned.startsWith('en-') ||
+        cleaned == 'english') {
+      return 'en';
+    }
+    return null;
+  }
+
+  /// Normalizes a locale code or display name into `en`, `ar`, or `tr`,
+  /// falling back to `'en'`.
+  static String normalizeLanguageCode(String? raw) =>
+      tryParseSupportedLanguageCode(raw) ?? 'en';
+
+  /// Returns the native display label for a supported ISO language code.
+  static String displayNameForCode(String code) {
+    switch (normalizeLanguageCode(code)) {
+      case 'tr':
+        return 'Türkçe';
+      case 'ar':
+        return 'العربية';
+      default:
+        return 'English';
+    }
+  }
+
+  /// Resolves the startup language code: saved preference first, then device
+  /// locale (`tr` -> Turkish, `ar` -> Arabic, `en` -> English), defaulting to `'en'`.
+  static String resolveInitialLanguageCode({
+    String? savedCode,
+    Locale? deviceLocale,
+  }) {
+    final saved = tryParseSupportedLanguageCode(savedCode);
+    if (saved != null) {
+      return saved;
+    }
+    final fromDevice = tryParseSupportedLanguageCode(deviceLocale?.languageCode);
+    return fromDevice ?? 'en';
+  }
+
   /// Whether changes are persisted using local browser/in-memory storage.
   final bool persistToStorage;
 
@@ -295,16 +369,27 @@ class AppStateController extends ChangeNotifier {
   bool _gracePeriodAlertsEnabled = true;
   bool _evChargingUpdatesEnabled = false;
   String _selectedLanguage = 'English';
+  bool _userChangedLanguage = false;
+  bool _hasExplicitInitialLanguage = false;
 
   final List<LocalBookingRecord> _bookings = <LocalBookingRecord>[];
   final Map<String, Map<String, SlotStatus>> _previewSlotOverrides =
       <String, Map<String, SlotStatus>>{};
 
   /// Creates an [AppStateController] initialized with optional persisted state.
-  AppStateController({this.persistToStorage = false}) {
+  AppStateController({
+    this.persistToStorage = false,
+    String? initialLanguageCode,
+  }) {
     _seedInitialBookings();
+    final parsedInitial = tryParseSupportedLanguageCode(initialLanguageCode);
+    if (parsedInitial != null) {
+      _selectedLanguage = displayNameForCode(parsedInitial);
+      _hasExplicitInitialLanguage = true;
+    }
     if (persistToStorage) {
       _hydrateFromStorage();
+      unawaited(loadPersistedLanguage());
     }
   }
 
@@ -412,9 +497,11 @@ class AppStateController extends ChangeNotifier {
           if (decoded['evUpdates'] is bool) {
             _evChargingUpdatesEnabled = decoded['evUpdates'] as bool;
           }
-          final lang = decoded['language']?.toString();
-          if (lang == 'English' || lang == 'العربية') {
-            _selectedLanguage = lang!;
+          final lang = tryParseSupportedLanguageCode(
+            decoded['language']?.toString(),
+          );
+          if (lang != null && !_hasExplicitInitialLanguage) {
+            _selectedLanguage = displayNameForCode(lang);
           }
         }
       } catch (_) {}
@@ -763,16 +850,54 @@ class AppStateController extends ChangeNotifier {
   bool get evChargingUpdatesEnabled => _evChargingUpdatesEnabled;
   String get selectedLanguage => _selectedLanguage;
 
-  /// Active ISO language code (`ar` when Arabic is selected, `en` otherwise).
-  String get languageCode => _selectedLanguage == 'العربية' ? 'ar' : 'en';
+  /// Loads the persisted ISO language code from [SharedPreferences], falling
+  /// back to the device locale (`tr`/`ar`/`en`) when no preference is saved yet.
+  Future<void> loadPersistedLanguage({Locale? deviceLocale}) async {
+    String? savedCode;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      savedCode = prefs.getString(languageCodePrefsKey);
+    } catch (_) {
+      return;
+    }
+    if (_userChangedLanguage) {
+      return;
+    }
+    final resolved = resolveInitialLanguageCode(
+      savedCode: savedCode,
+      deviceLocale: deviceLocale ??
+          WidgetsBinding.instance.platformDispatcher.locale,
+    );
+    final nextDisplay = displayNameForCode(resolved);
+    if (_selectedLanguage != nextDisplay) {
+      _selectedLanguage = nextDisplay;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _persistLanguageCode(String code) async {
+    if (!persistToStorage) {
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(languageCodePrefsKey, code);
+    } catch (_) {}
+  }
+
+  /// Active ISO language code (`en`, `ar`, or `tr`).
+  String get languageCode => normalizeLanguageCode(_selectedLanguage);
 
   /// Whether Arabic (`ar`) is currently active.
   bool get isArabic => languageCode == 'ar';
 
+  /// Whether Turkish (`tr`) is currently active.
+  bool get isTurkish => languageCode == 'tr';
+
   /// Active [Locale] bound to [MaterialApp.locale].
   Locale get locale => Locale(languageCode);
 
-  /// Active [TextDirection] (`rtl` for Arabic, `ltr` for English).
+  /// Active [TextDirection] (`rtl` for Arabic, `ltr` for English/Turkish).
   TextDirection get textDirection =>
       isArabic ? TextDirection.rtl : TextDirection.ltr;
 
@@ -794,13 +919,25 @@ class AppStateController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setSelectedLanguage(String language) {
-    if (_selectedLanguage == language) {
-      return;
-    }
-    _selectedLanguage = language;
+  /// Updates the active language using an ISO code (`en`, `ar`, `tr`) and
+  /// persists it when [persistToStorage] is enabled.
+  void setLanguageCode(String code) {
+    final normalized = normalizeLanguageCode(code);
+    final display = displayNameForCode(normalized);
+    _userChangedLanguage = true;
+    final changed = _selectedLanguage != display;
+    _selectedLanguage = display;
     _persistPrefs();
-    notifyListeners();
+    unawaited(_persistLanguageCode(normalized));
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  /// Updates the active language using either a native display name
+  /// (`English`, `العربية`, `Türkçe`) or ISO code (`en`, `ar`, `tr`).
+  void setSelectedLanguage(String language) {
+    setLanguageCode(language);
   }
 
   // ---------------------------------------------------------------------------
@@ -960,6 +1097,61 @@ class AppStateController extends ChangeNotifier {
       () => <String, SlotStatus>{},
     );
     lotMap[slotId] = SlotStatus.available;
+    notifyListeners();
+  }
+
+  /// Clears user-scoped session state (profile, vehicles, payment cards,
+  /// local bookings, and slot overrides) on sign-out or account switch while
+  /// preserving language (`parq_language_code`) and theme preferences.
+  void resetUserSession() {
+    _fullName = 'Preview Driver';
+    _email = 'driver.preview@smartparking.app';
+    _phone = '+90 555 014 2026';
+    _hasCustomProfile = false;
+    _lastSyncedUid = null;
+    _vehicles = <SavedVehicle>[
+      const SavedVehicle(
+        id: 'veh_primary',
+        plateNumber: '34SPM101',
+        label: 'Primary Sedan',
+        isDefault: true,
+      ),
+      const SavedVehicle(
+        id: 'veh_ev',
+        plateNumber: '06ANK240',
+        label: 'City EV Hatchback',
+        isDefault: false,
+      ),
+    ];
+    _paymentMethods = <SavedPaymentMethod>[
+      const SavedPaymentMethod(
+        id: 'pm_visa_4242',
+        kind: PaymentMethodKind.card,
+        brand: 'Visa',
+        maskedLabel: '•••• 4242',
+        expiry: '09/28',
+        isDefault: true,
+      ),
+      const SavedPaymentMethod(
+        id: 'pm_mc_8819',
+        kind: PaymentMethodKind.card,
+        brand: 'Mastercard',
+        maskedLabel: '•••• 8819',
+        expiry: '11/27',
+        isDefault: false,
+      ),
+      const SavedPaymentMethod(
+        id: 'pm_wallet',
+        kind: PaymentMethodKind.wallet,
+        brand: 'SmartPark Wallet',
+        maskedLabel: 'Balance \$48.50',
+        expiry: 'Instant Pay',
+        isDefault: false,
+      ),
+    ];
+    _bookings.clear();
+    _previewSlotOverrides.clear();
+    _seedInitialBookings();
     notifyListeners();
   }
 }

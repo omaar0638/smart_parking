@@ -13,6 +13,7 @@ import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
+import '../../widgets/language_switcher.dart';
 import '../manager/manager_dashboard_screen.dart';
 
 /// Filter criteria for the Users Directory in [OwnerDashboardScreen].
@@ -190,6 +191,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         await _authService.signOut();
       } catch (_) {}
     }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
     widget.onSignedOut?.call();
   }
 
@@ -357,6 +362,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               children: [
                 Text(
                   l10n.t('ownerDashboardTitle'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     fontSize: 17,
@@ -364,6 +371,8 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 ),
                 Text(
                   l10n.t('ownerDashboardSubtitle'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11.5,
                     color: colorScheme.onSurfaceVariant,
@@ -374,6 +383,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
             actions: [
               TextButton.icon(
                 key: const Key('open_manager_operations_button'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 onPressed: _openManagerOperations,
                 icon: const Icon(Icons.analytics_outlined, size: 18),
                 label: Text(l10n.t('parkingOperations')),
@@ -381,7 +394,9 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
               if (appState != null)
                 IconButton(
                   key: const Key('owner_theme_toggle'),
-                  tooltip: isDark ? 'Light Mode' : 'Dark Mode',
+                  tooltip: isDark
+                      ? l10n.t('lightModeTooltip')
+                      : l10n.t('darkModeTooltip'),
                   onPressed: () => appState.setThemeMode(
                     isDark ? ThemeMode.light : ThemeMode.dark,
                   ),
@@ -392,13 +407,10 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                   ),
                 ),
               if (appState != null)
-                IconButton(
-                  key: const Key('owner_language_toggle'),
-                  tooltip: l10n.t('language'),
-                  onPressed: () => appState.setSelectedLanguage(
-                    l10n.isArabic ? 'English' : 'العربية',
-                  ),
-                  icon: const Icon(Icons.translate_rounded),
+                const LanguageMenuButton(
+                  buttonKey: Key('owner_language_toggle'),
+                  itemKeyPrefix: 'owner_lang',
+                  pillStyle: false,
                 ),
               IconButton(
                 key: const Key('owner_sign_out_button'),

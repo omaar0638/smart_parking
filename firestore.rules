@@ -1,8 +1,11 @@
 rules_version = '2';
 
-// Draft Cloud Firestore Security Rules for Parq (smart_parking).
+// Cloud Firestore Security Rules for Parq (smart_parking).
 // NOTE: For stricter production hardening with Google/Email auth, also require
 // `request.auth.token.email_verified == true` inside `isOwner()`.
+// Do NOT enforce `email_verified == true` until the owner Email/Password
+// account is verified in Firebase Authentication, otherwise owner login will
+// be blocked from reading the Users Directory.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isSignedIn() {
@@ -24,19 +27,73 @@ service cloud.firestore {
           || request.resource.data.role in ['user', 'guest', 'driver'];
     }
 
+    function hasMatchingUidField(uid) {
+      return !('uid' in request.resource.data)
+          || request.resource.data.uid == uid;
+    }
+
+    function hasValidUserFieldTypes() {
+      return (!('fullName' in request.resource.data)
+              || (request.resource.data.fullName is string && request.resource.data.fullName.size() <= 120))
+          && (!('displayName' in request.resource.data)
+              || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 120))
+          && (!('phone' in request.resource.data)
+              || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40))
+          && (!('plateNumber' in request.resource.data)
+              || (request.resource.data.plateNumber is string && request.resource.data.plateNumber.size() <= 24))
+          && (!('email' in request.resource.data)
+              || (request.resource.data.email is string && request.resource.data.email.size() <= 254));
+    }
+
     function preservesCreatedAt() {
       return !('createdAt' in resource.data)
-          || !('createdAt' in request.resource.data)
-          || request.resource.data.createdAt == resource.data.createdAt;
+          || (('createdAt' in request.resource.data)
+              && request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    function isValidNewBooking() {
+      let data = request.resource.data;
+      return data.userId == request.auth.uid
+          && data.lotId is string && data.lotId.size() > 0 && data.lotId.size() <= 80
+          && data.slotId is string && data.slotId.size() > 0 && data.slotId.size() <= 16
+          && data.bookingStatus == 'active'
+          && data.paymentStatus in ['pending', 'paid']
+          && data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 100000
+          && data.startTime is timestamp
+          && data.endTime is timestamp
+          && data.endTime > data.startTime;
+    }
+
+    function isValidBookingUpdate() {
+      let data = request.resource.data;
+      let prev = resource.data;
+      return prev.userId == request.auth.uid
+          && data.userId == prev.userId
+          && data.lotId == prev.lotId
+          && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+          && prev.bookingStatus == 'active'
+          && data.bookingStatus in ['active', 'completed', 'cancelled', 'expired']
+          && data.paymentStatus in ['pending', 'paid', 'refunded']
+          && data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 100000
+          && data.startTime is timestamp
+          && data.endTime is timestamp
+          && data.endTime > data.startTime;
     }
 
     match /users/{uid} {
       allow get: if isSelf(uid) || isOwner();
       allow list: if isOwner();
       allow create: if isOwner()
-          || (isSelf(uid) && isAllowedNonOwnerRole());
+          || (isSelf(uid)
+              && isAllowedNonOwnerRole()
+              && hasMatchingUidField(uid)
+              && hasValidUserFieldTypes());
       allow update: if isOwner()
-          || (isSelf(uid) && isAllowedNonOwnerRole() && preservesCreatedAt());
+          || (isSelf(uid)
+              && isAllowedNonOwnerRole()
+              && hasMatchingUidField(uid)
+              && hasValidUserFieldTypes()
+              && preservesCreatedAt());
       allow delete: if isOwner();
     }
 
@@ -45,23 +102,48 @@ service cloud.firestore {
       allow create, delete: if isOwner();
       allow update: if isOwner()
           || (isSignedIn()
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availableSlots']));
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['availableSlots'])
+              && request.resource.data.availableSlots is int
+              && request.resource.data.availableSlots >= 0
+              && request.resource.data.availableSlots <= resource.data.totalSlots
+              && (request.resource.data.availableSlots == resource.data.availableSlots - 1
+                  || request.resource.data.availableSlots == resource.data.availableSlots + 1));
     }
 
     match /bookings/{bookingId} {
       allow read: if isOwner()
           || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isOwner()
-          || (isSignedIn() && request.resource.data.userId == request.auth.uid);
-      allow update: if isOwner()
-          || (isSignedIn()
-              && resource.data.userId == request.auth.uid
-              && request.resource.data.userId == resource.data.userId);
+      allow create: if isOwner() || (isSignedIn() && isValidNewBooking());
+      allow update: if isOwner() || (isSignedIn() && isValidBookingUpdate());
       allow delete: if isOwner();
     }
 
     match /slot_locks/{lockId} {
-      allow read, create, update: if isSignedIn();
+      allow read: if isSignedIn();
+      allow create: if isOwner()
+          || (isSignedIn()
+              && request.resource.data.userId == request.auth.uid
+              && request.resource.data.lotId is string
+              && request.resource.data.slotId is string
+              && request.resource.data.status == 'active'
+              && request.resource.data.startTime is timestamp
+              && request.resource.data.endTime is timestamp
+              && request.resource.data.endTime > request.resource.data.startTime);
+      allow update: if isOwner()
+          || (isSignedIn()
+              && (
+                // Owning user may update or release their own lock.
+                resource.data.userId == request.auth.uid
+                // Another user may claim a lock only if it is no longer active
+                // or has already expired.
+                || ((resource.data.status != 'active'
+                        || !('activeBookingId' in resource.data)
+                        || resource.data.activeBookingId == null
+                        || resource.data.endTime < request.time)
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.status == 'active'
+                    && request.resource.data.endTime > request.resource.data.startTime)
+              ));
       allow delete: if isOwner();
     }
 

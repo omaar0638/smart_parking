@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/app_config.dart';
 import 'core/app_localizations.dart';
@@ -38,11 +39,23 @@ Future<void> main() async {
     }
   }
 
+  String? savedLanguageCode;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    savedLanguageCode = prefs.getString(AppStateController.languageCodePrefsKey);
+  } catch (_) {}
+
+  final initialLanguageCode = AppStateController.resolveInitialLanguageCode(
+    savedCode: savedLanguageCode,
+    deviceLocale: WidgetsBinding.instance.platformDispatcher.locale,
+  );
+
   runApp(
     SmartParkingApp(
       firebaseInitialized: firebaseInitialized,
       initializationError: initializationError,
       persistPreferences: true,
+      initialLanguageCode: initialLanguageCode,
     ),
   );
 }
@@ -61,6 +74,9 @@ class SmartParkingApp extends StatefulWidget {
   /// Whether theme and user preferences persist to local storage.
   final bool persistPreferences;
 
+  /// Optional resolved startup language code (`en`, `ar`, or `tr`).
+  final String? initialLanguageCode;
+
   /// Optional injected [AuthService] for deterministic tests.
   final AuthService? authService;
 
@@ -71,6 +87,7 @@ class SmartParkingApp extends StatefulWidget {
     this.initializationError,
     this.enableNativeMapView = true,
     this.persistPreferences = false,
+    this.initialLanguageCode,
     this.authService,
   });
 
@@ -86,6 +103,7 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
     super.initState();
     _appStateController = AppStateController(
       persistToStorage: widget.persistPreferences,
+      initialLanguageCode: widget.initialLanguageCode,
     );
   }
 
@@ -163,9 +181,27 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
     with WidgetsBindingObserver {
   UserModel? _localSessionUser;
   String? _syncedPresenceUid;
+  String? _lastAuthUid;
   AuthService? _ownedAuthService;
   String? _profileFutureUid;
   Future<UserModel?>? _profileFuture;
+
+  void _scheduleSessionResetIfUserChanged(String? nextUid) {
+    if (_lastAuthUid == nextUid) {
+      return;
+    }
+    final hadPreviousUser = _lastAuthUid != null;
+    _lastAuthUid = nextUid;
+    if (!hadPreviousUser) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      AppStateScope.maybeOf(context)?.resetUserSession();
+    });
+  }
 
   AuthService get _authService =>
       widget.authService ?? (_ownedAuthService ??= AuthService());
@@ -289,6 +325,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
 
         final firebaseUser = snapshot.data;
         if (firebaseUser == null) {
+          _scheduleSessionResetIfUserChanged(null);
           _syncedPresenceUid = null;
           _profileFutureUid = null;
           _profileFuture = null;
@@ -298,6 +335,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
           );
         }
 
+        _scheduleSessionResetIfUserChanged(firebaseUser.uid);
         _syncInitialPresence(firebaseUser);
         if (_profileFutureUid != firebaseUser.uid || _profileFuture == null) {
           _profileFutureUid = firebaseUser.uid;

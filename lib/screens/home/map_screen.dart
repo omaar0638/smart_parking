@@ -10,6 +10,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_localizations.dart';
+import '../../core/app_state_controller.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../models/user_model.dart';
@@ -446,10 +447,14 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
       if (!outcome.isLiveLocation) {
         final String message;
-        if (l10n.isArabic) {
-          message = outcome.permissionDenied
-              ? l10n.t('locationDenied')
-              : l10n.t('locationUnavailable');
+        if (l10n.isArabic || l10n.isTurkish) {
+          final isTimeout =
+              outcome.message?.toLowerCase().contains('timed out') ?? false;
+          message = isTimeout
+              ? l10n.t('locationTimedOut')
+              : (outcome.permissionDenied
+                  ? l10n.t('locationDenied')
+                  : l10n.t('locationUnavailable'));
         } else {
           message = outcome.message ?? l10n.t('locationDenied');
         }
@@ -1132,6 +1137,11 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _startExternalNavigation(ParkingLotModel lot) async {
+    final l10n = AppLocalizations.of(context);
+    if (!lot.lat.isFinite || !lot.lng.isFinite) {
+      _showSnackBar(l10n.t('navigationUnavailable'));
+      return;
+    }
     final uri = Uri.parse(
       'https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route='
       '${_routeOrigin.latitude}%2C${_routeOrigin.longitude}%3B${lot.lat}%2C${lot.lng}',
@@ -1140,11 +1150,11 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       final launched =
           await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!launched && mounted) {
-        _showSnackBar('Could not open navigation for ${lot.name}.');
+        _showSnackBar('${l10n.t('couldNotOpenNavigation')} (${lot.name})');
       }
     } catch (_) {
       if (mounted) {
-        _showSnackBar('Navigation is unavailable on this device.');
+        _showSnackBar(l10n.t('navigationUnavailable'));
       }
     }
   }
@@ -1168,6 +1178,10 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         await _authService.signOut();
       } catch (_) {}
     }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
     widget.onSignedOut?.call();
   }
 

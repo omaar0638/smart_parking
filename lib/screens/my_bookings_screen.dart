@@ -358,20 +358,20 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         }
       }
 
+      final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Parking ended. Spot ${booking.slotId} is now available.',
-          ),
+          content: Text(l10n.spotReleasedMessage(booking.slotId)),
         ),
       );
     } catch (error) {
       if (!mounted) {
         return;
       }
+      final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not release spot: $error'),
+          content: Text(l10n.releaseSpotError(error)),
           backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
@@ -437,9 +437,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       return content;
     }
 
+    final l10n = AppLocalizations.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Bookings'),
+        title: Text(l10n.t('bookingsTitle')),
       ),
       body: content,
     );
@@ -460,10 +461,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         );
         return _buildBookingsList(context, localBookings);
       }
-      return const _EmptyBookingsView(
-        title: 'Firebase Not Connected',
-        subtitle:
-            'Connect Firebase configuration to stream live bookings and QR passes.',
+      final l10n = AppLocalizations.of(context);
+      return _EmptyBookingsView(
+        title: l10n.t('firebaseNotConnectedTitle'),
+        subtitle: l10n.t('firebaseNotConnectedBookingsSub'),
       );
     }
 
@@ -538,13 +539,13 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     BuildContext context,
     List<BookingModel> allBookings,
   ) {
+    final l10n = AppLocalizations.of(context);
     if (allBookings.isEmpty) {
       return _EmptyBookingsView(
-        title: 'No Bookings Yet',
-        subtitle:
-            'Reserve an available parking spot to generate your Smart Entry/Exit QR Pass.',
+        title: l10n.t('noBookingsYetTitle'),
+        subtitle: l10n.t('noBookingsYetSub'),
         actionLabel:
-            widget.onBrowseParking != null ? 'Find Parking Spot' : null,
+            widget.onBrowseParking != null ? l10n.t('findParkingSpot') : null,
         onAction: widget.onBrowseParking,
       );
     }
@@ -560,7 +561,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         _SectionHeader(
-          title: 'Active Passes (${activeBookings.length})',
+          title: l10n.activePassesHeader(activeBookings.length),
           icon: Icons.qr_code_2,
         ),
         const SizedBox(height: 10),
@@ -585,14 +586,14 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'No active reservations',
+                    l10n.t('noActive'),
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Select an available parking spot to generate your Smart Entry/Exit QR Pass.',
+                    l10n.t('activeReservationEmptySub'),
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -604,7 +605,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                       key: const Key('browse_parking_from_bookings_button'),
                       onPressed: widget.onBrowseParking,
                       icon: const Icon(Icons.map_outlined),
-                      label: const Text('Find Parking Spot'),
+                      label: Text(l10n.t('findParkingSpot')),
                     ),
                   ],
                 ],
@@ -632,7 +633,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         if (pastBookings.isNotEmpty) ...[
           const SizedBox(height: 8),
           _SectionHeader(
-            title: 'Completed & Past (${pastBookings.length})',
+            title: l10n.completedPastHeader(pastBookings.length),
             icon: Icons.history,
           ),
           const SizedBox(height: 10),
@@ -664,10 +665,12 @@ class _SectionHeader extends StatelessWidget {
       children: [
         Icon(icon, size: 20, color: theme.colorScheme.primary),
         const SizedBox(width: 8),
-        Text(
-          title,
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w800,
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
           ),
         ),
       ],
@@ -769,6 +772,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
   }
 
   Widget _buildBayStatusPill(BuildContext context, ParkingSlotModel? slot) {
+    final l10n = AppLocalizations.of(context);
     final Color pillColor;
     final IconData pillIcon;
     final String pillText;
@@ -776,15 +780,15 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
     if (slot?.status == SlotStatus.occupied) {
       pillColor = Colors.teal.shade700;
       pillIcon = Icons.sensors;
-      pillText = 'Parked • Sensor Active';
+      pillText = l10n.t('parkedSensorActive');
     } else if (slot?.status == SlotStatus.available) {
       pillColor = Colors.blueGrey.shade700;
       pillIcon = Icons.local_parking;
-      pillText = 'Vacant • Awaiting Vehicle';
+      pillText = l10n.t('vacantAwaitingVehicle');
     } else {
       pillColor = Colors.amber.shade800;
       pillIcon = Icons.schedule;
-      pillText = 'Reserved • Awaiting Arrival';
+      pillText = l10n.t('reservedAwaitingArrival');
     }
 
     return Container(
@@ -813,6 +817,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final booking = widget.booking;
     final isReleasing = widget.isReleasing;
     final theme = Theme.of(context);
@@ -843,22 +848,29 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.verified_user_outlined,
-                      color: colorScheme.onPrimary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Smart Entry/Exit QR Pass',
-                      style: theme.textTheme.titleMedium?.copyWith(
+                Expanded(
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
                         color: colorScheme.onPrimary,
-                        fontWeight: FontWeight.w800,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          l10n.t('smartQrPassTitle'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: colorScheme.onPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -866,9 +878,9 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                     color: Colors.green.shade600,
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Text(
-                    'ACTIVE',
-                    style: TextStyle(
+                  child: Text(
+                    l10n.t('statusActiveBadge'),
+                    style: const TextStyle(
                       color: Colors.white,
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
@@ -907,7 +919,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Booking ID: ${booking.bookingId}',
+                  l10n.bookingIdLabel(booking.bookingId),
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: colorScheme.onSurfaceVariant,
                     letterSpacing: 0.4,
@@ -928,24 +940,33 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.timer_outlined,
-                            size: 18,
-                            color: isExpired
-                                ? colorScheme.error
-                                : colorScheme.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            isExpired ? 'Time Expired' : 'Time Remaining',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.timer_outlined,
+                              size: 18,
+                              color: isExpired
+                                  ? colorScheme.error
+                                  : colorScheme.primary,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                isExpired
+                                    ? l10n.t('timeExpired')
+                                    : l10n.t('timeRemaining'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         countdownText,
                         style: theme.textTheme.titleMedium?.copyWith(
@@ -974,13 +995,13 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                         children: [
                           Expanded(
                             child: _PassMetric(
-                              label: 'Spot ID',
+                              label: l10n.t('spotIdLabel'),
                               value: '${booking.slotId} (${booking.lotId})',
                             ),
                           ),
                           Expanded(
                             child: _PassMetric(
-                              label: 'License Plate',
+                              label: l10n.t('licensePlateLabel'),
                               value: plateDisplay,
                             ),
                           ),
@@ -991,13 +1012,13 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                         children: [
                           Expanded(
                             child: _PassMetric(
-                              label: 'Expiry Time',
-                              value: _formatLocalDateTime(booking.endTime),
+                              label: l10n.t('expiryTimeLabel'),
+                              value: l10n.formatDateTime(booking.endTime),
                             ),
                           ),
                           Expanded(
                             child: _PassMetric(
-                              label: 'Paid Amount',
+                              label: l10n.t('paidAmountLabel'),
                               value: '₺${booking.totalPrice.toStringAsFixed(2)}',
                             ),
                           ),
@@ -1025,7 +1046,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                     ),
                     icon: const Icon(Icons.edit_calendar_outlined),
                     label: Text(
-                      AppLocalizations.of(context).t('modifyBooking'),
+                      l10n.t('modifyBooking'),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -1053,8 +1074,8 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                       : const Icon(Icons.exit_to_app),
                   label: Text(
                     isReleasing
-                        ? 'Releasing Spot...'
-                        : 'End Parking & Release Spot',
+                        ? l10n.t('releasingSpot')
+                        : l10n.t('endParkingReleaseSpot'),
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -1107,9 +1128,10 @@ class _PastBookingTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final statusLabel = booking.bookingStatus.value.toUpperCase();
+    final statusLabel = l10n.bookingStatusLabel(booking.bookingStatus.value);
     final platePart = booking.plateNumber.isNotEmpty
         ? ' • ${booking.plateNumber}'
         : '';
@@ -1132,13 +1154,13 @@ class _PastBookingTile extends StatelessWidget {
           ),
         ),
         title: Text(
-          'Spot ${booking.slotId}$platePart',
+          '${l10n.spotLabel(booking.slotId)}$platePart',
           style: theme.textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w700,
           ),
         ),
         subtitle: Text(
-          'Ended ${_formatLocalDateTime(booking.endTime)} • $statusLabel',
+          l10n.endedSubtitle(l10n.formatDateTime(booking.endTime), statusLabel),
           style: theme.textTheme.bodySmall?.copyWith(
             color: colorScheme.onSurfaceVariant,
           ),
@@ -1322,29 +1344,6 @@ class DeterministicQrPainter extends CustomPainter {
   bool shouldRepaint(covariant DeterministicQrPainter oldDelegate) {
     return oldDelegate.data != data;
   }
-}
-
-String _formatLocalDateTime(DateTime dt) {
-  final local = dt.toLocal();
-  const months = <String>[
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  final month = months[local.month - 1];
-  final day = local.day.toString().padLeft(2, '0');
-  final hour = local.hour.toString().padLeft(2, '0');
-  final minute = local.minute.toString().padLeft(2, '0');
-  return '$day $month ${local.year}, $hour:$minute';
 }
 
 class _ModifyBookingSheet extends StatefulWidget {
@@ -1859,15 +1858,18 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            l10n.t('newEndTimeLabel'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: AppTheme.parqFontFamily,
-                              color: colorScheme.onSurfaceVariant,
+                          Flexible(
+                            child: Text(
+                              l10n.t('newEndTimeLabel'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: AppTheme.parqFontFamily,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
-                            _formatLocalDateTime(previewEnd),
+                            l10n.formatDateTime(previewEnd),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               fontFamily: AppTheme.parqFontFamily,
                               fontFeatures: AppTheme.tabularFigures,
@@ -1880,13 +1882,16 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            l10n.t('assignedBayLabel'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: AppTheme.parqFontFamily,
-                              color: colorScheme.onSurfaceVariant,
+                          Flexible(
+                            child: Text(
+                              l10n.t('assignedBayLabel'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: AppTheme.parqFontFamily,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             selectedSlot.isEmpty ? currentSlotId : selectedSlot,
                             style: theme.textTheme.bodyMedium?.copyWith(
@@ -1901,13 +1906,16 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            l10n.t('updatedTotalLabel'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: AppTheme.parqFontFamily,
-                              color: colorScheme.onSurfaceVariant,
+                          Flexible(
+                            child: Text(
+                              l10n.t('updatedTotalLabel'),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontFamily: AppTheme.parqFontFamily,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             '₺${previewTotal.toStringAsFixed(2)}',
                             style: theme.textTheme.titleMedium?.copyWith(

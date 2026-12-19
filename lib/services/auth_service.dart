@@ -387,36 +387,97 @@ class AuthService {
     });
   }
 
-  /// Maps a [FirebaseAuthException] code to a clear English user-facing message.
-  static String getReadableErrorMessage(FirebaseAuthException error) {
+  /// Maps a [FirebaseAuthException] code to a clear localized user-facing
+  /// message (`en`, `ar`, or `tr`).
+  static String getReadableErrorMessage(
+    FirebaseAuthException error, {
+    String languageCode = 'en',
+  }) {
+    final isAr = languageCode == 'ar';
+    final isTr = languageCode == 'tr';
+    String pick(String en, String ar, String tr) {
+      if (isAr) return ar;
+      if (isTr) return tr;
+      return en;
+    }
+
     switch (error.code) {
       case 'email-already-in-use':
-        return 'An account already exists for this email address.';
+        return pick(
+          'An account already exists for this email address.',
+          'يوجد حساب مسجل بالفعل بهذا البريد الإلكتروني.',
+          'Bu e-posta adresiyle zaten bir hesap mevcut.',
+        );
       case 'invalid-email':
-        return 'The email address format is invalid.';
+        return pick(
+          'The email address format is invalid.',
+          'صيغة البريد الإلكتروني غير صالحة.',
+          'E-posta adresi biçimi geçersiz.',
+        );
       case 'operation-not-allowed':
       case 'admin-restricted-operation':
-        return 'This sign-in method is currently disabled in Firebase Console.';
+        return pick(
+          'This sign-in method is currently disabled in Firebase Console.',
+          'طريقة تسجيل الدخول هذه معطّلة حالياً في Firebase Console.',
+          'Bu giriş yöntemi Firebase Console’da şu anda devre dışı.',
+        );
       case 'weak-password':
-        return 'Please choose a stronger password (at least 6 characters).';
+        return pick(
+          'Please choose a stronger password (at least 6 characters).',
+          'يرجى اختيار كلمة مرور أقوى (6 أحرف على الأقل).',
+          'Lütfen daha güçlü bir şifre seçin (en az 6 karakter).',
+        );
       case 'user-disabled':
-        return 'This user account has been disabled.';
+        return pick(
+          'This user account has been disabled.',
+          'تم تعطيل حساب المستخدم هذا.',
+          'Bu kullanıcı hesabı devre dışı bırakılmış.',
+        );
       case 'user-not-found':
-        return 'No account was found with this email address.';
+        return pick(
+          'No account was found with this email address.',
+          'لم يتم العثور على حساب بهذا البريد الإلكتروني.',
+          'Bu e-posta adresiyle kayıtlı hesap bulunamadı.',
+        );
       case 'wrong-password':
       case 'invalid-credential':
-        return 'Incorrect email address or password.';
+        return pick(
+          'Incorrect email address or password.',
+          'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+          'E-posta adresi veya şifre hatalı.',
+        );
       case 'popup-closed-by-user':
       case 'cancelled-popup-request':
-        return 'Google sign-in popup was closed before completing.';
+        return pick(
+          'Google sign-in popup was closed before completing.',
+          'تم إغلاق نافذة تسجيل الدخول بحساب Google قبل الإكمال.',
+          'Google giriş penceresi tamamlanmadan kapatıldı.',
+        );
       case 'missing-google-id-token':
-        return 'Google Sign-In did not return a valid ID token.';
+        return pick(
+          'Google Sign-In did not return a valid ID token.',
+          'لم يُرجع تسجيل الدخول بحساب Google رمز تعريف صالح.',
+          'Google ile giriş geçerli bir kimlik belirteci döndürmedi.',
+        );
       case 'too-many-requests':
-        return 'Too many attempts. Please wait a moment and try again.';
+        return pick(
+          'Too many attempts. Please wait a moment and try again.',
+          'محاولات كثيرة جداً. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.',
+          'Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.',
+        );
       case 'network-request-failed':
-        return 'Network error. Please check your internet connection.';
+        return pick(
+          'Network error. Please check your internet connection.',
+          'خطأ في الشبكة. يرجى التحقق من اتصالك بالإنترنت.',
+          'Ağ hatası. Lütfen internet bağlantınızı kontrol edin.',
+        );
       default:
-        return error.message ?? 'An unexpected authentication error occurred.';
+        return error.message ??
+            pick(
+              'An unexpected authentication error occurred.',
+              'حدث خطأ غير متوقع أثناء المصادقة.',
+              'Beklenmeyen bir kimlik doğrulama hatası oluştu.',
+            );
     }
   }
 

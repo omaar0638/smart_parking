@@ -270,7 +270,7 @@ class NominatimSearchHelper {
   const NominatimSearchHelper({http.Client? client})
       : _injectedClient = client;
 
-  /// Searches OpenStreetMap Nominatim globally in Arabic/English (`bounded=0`)
+  /// Searches OpenStreetMap Nominatim globally in Turkish/Arabic/English (`bounded=0`)
   /// with soft proximity bias around `([biasLat], [biasLng])` or Ankara fallback.
   Future<NominatimSearchResult> searchPlaces(
     String query, {
@@ -319,7 +319,9 @@ class NominatimSearchHelper {
         'bounded': '0',
         'addressdetails': '1',
         'limit': '8',
-        'accept-language': languageCode == 'ar' ? 'ar,en' : 'en',
+        'accept-language': languageCode == 'ar'
+            ? 'ar,en'
+            : (languageCode == 'tr' ? 'tr,en' : 'en'),
       },
     );
 

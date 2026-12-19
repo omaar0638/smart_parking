@@ -17,6 +17,7 @@ import '../../services/booking_service.dart';
 import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
 import '../../widgets/cad_floorplan_widgets.dart';
+import '../../widgets/language_switcher.dart';
 import '../../widgets/parking_seed_data.dart';
 
 /// Structured outcome returned by [validateQrGateTicket].
@@ -50,12 +51,19 @@ QrGateValidationResult validateQrGateTicket({
   required DateTime now,
   List<ParkingSlotModel>? lotSlots,
   bool isArabic = false,
+  String? languageCode,
 }) {
   final trimmed = rawInput.trim();
   if (trimmed.isEmpty) {
     return const QrGateValidationResult(
       isGranted: false,
       failureReasonKey: 'qrReasonEmpty',
+    );
+  }
+  if (trimmed.length > 256 || RegExp(r'[\x00-\x1F\x7F]').hasMatch(trimmed)) {
+    return const QrGateValidationResult(
+      isGranted: false,
+      failureReasonKey: 'qrReasonNotFound',
     );
   }
 
@@ -121,11 +129,12 @@ QrGateValidationResult validateQrGateTicket({
     );
   }
 
+  final resolvedLang = languageCode ?? (isArabic ? 'ar' : 'en');
   final directions = _buildBayDirections(
     lotId: bookingLot,
     slotId: bookingSlot,
     slots: lotSlots ?? ParkingSeedData.slotsForLot(bookingLot),
-    isArabic: isArabic,
+    languageCode: resolvedLang,
   );
 
   return QrGateValidationResult(
@@ -139,7 +148,7 @@ String _buildBayDirections({
   required String lotId,
   required String slotId,
   required List<ParkingSlotModel> slots,
-  required bool isArabic,
+  required String languageCode,
 }) {
   final zones = CadZoneLayout.fromSlots(slots);
   final lotCode = lotId.toUpperCase().replaceAll('_', '-');
@@ -148,28 +157,48 @@ String _buildBayDirections({
       list.any((s) => s.slotId.toUpperCase() == slotId);
 
   if (containsSlot(zones.leftAda)) {
-    return isArabic
-        ? '$lotCode • ادخل من البوابة الشمالية الغربية واتجه مباشرة لليمين نحو منطقة ذوي الهمم الغربية ($slotId).'
-        : '$lotCode • Enter Gate SEC-NW, turn right into the West ADA Zone ($slotId).';
+    if (languageCode == 'ar') {
+      return '$lotCode • ادخل من البوابة الشمالية الغربية واتجه مباشرة لليمين نحو منطقة ذوي الهمم الغربية ($slotId).';
+    }
+    if (languageCode == 'tr') {
+      return '$lotCode • SEC-NW kapısından girin, sağa dönerek Batı Engelli Bölgesine ilerleyin ($slotId).';
+    }
+    return '$lotCode • Enter Gate SEC-NW, turn right into the West ADA Zone ($slotId).';
   }
   if (containsSlot(zones.islandNorth) || containsSlot(zones.islandSouth)) {
-    return isArabic
-        ? '$lotCode • ادخل من الممر الشمالي واتجه إلى الجزيرة الوسطى لمحطات الشحن الكهربائي 22kW ($slotId).'
-        : '$lotCode • Enter North Entry Lane and pull into the Central EV 22kW Island ($slotId).';
+    if (languageCode == 'ar') {
+      return '$lotCode • ادخل من الممر الشمالي واتجه إلى الجزيرة الوسطى لمحطات الشحن الكهربائي 22kW ($slotId).';
+    }
+    if (languageCode == 'tr') {
+      return '$lotCode • Kuzey giriş şeridinden girin ve Merkez EV 22kW Adasına ilerleyin ($slotId).';
+    }
+    return '$lotCode • Enter North Entry Lane and pull into the Central EV 22kW Island ($slotId).';
   }
   if (containsSlot(zones.rightCol)) {
-    return isArabic
-        ? '$lotCode • اتبع الممر الشمالي حتى النهاية ثم انعطف يميناً إلى الصف الشرقي ($slotId).'
-        : '$lotCode • Follow North Entry Lane to the end, then turn right along the East Perimeter ($slotId).';
+    if (languageCode == 'ar') {
+      return '$lotCode • اتبع الممر الشمالي حتى النهاية ثم انعطف يميناً إلى الصف الشرقي ($slotId).';
+    }
+    if (languageCode == 'tr') {
+      return '$lotCode • Kuzey şeridi sonuna kadar takip edin, sağa dönüp Doğu Çevre sırasına geçin ($slotId).';
+    }
+    return '$lotCode • Follow North Entry Lane to the end, then turn right along the East Perimeter ($slotId).';
   }
   if (containsSlot(zones.bottom)) {
-    return isArabic
-        ? '$lotCode • اسلك الممر الدائري الشرقي وصولاً إلى الصف الجنوبي قرب بوابة الخروج ($slotId).'
-        : '$lotCode • Loop via East Lane to the South Perimeter near Exit Gate SEC-SW ($slotId).';
+    if (languageCode == 'ar') {
+      return '$lotCode • اسلك الممر الدائري الشرقي وصولاً إلى الصف الجنوبي قرب بوابة الخروج ($slotId).';
+    }
+    if (languageCode == 'tr') {
+      return '$lotCode • Doğu şeridinden dönerek SEC-SW çıkış kapısı yanındaki Güney Çevreye ulaşın ($slotId).';
+    }
+    return '$lotCode • Loop via East Lane to the South Perimeter near Exit Gate SEC-SW ($slotId).';
   }
-  return isArabic
-      ? '$lotCode • ادخل من البوابة الشمالية الغربية واتجه مباشرة نحو الصف الشمالي ($slotId).'
-      : '$lotCode • Enter Gate SEC-NW and proceed straight along the North Perimeter ($slotId).';
+  if (languageCode == 'ar') {
+    return '$lotCode • ادخل من البوابة الشمالية الغربية واتجه مباشرة نحو الصف الشمالي ($slotId).';
+  }
+  if (languageCode == 'tr') {
+    return '$lotCode • SEC-NW kapısından girin ve Kuzey Çevre sırası boyunca düz ilerleyin ($slotId).';
+  }
+  return '$lotCode • Enter Gate SEC-NW and proceed straight along the North Perimeter ($slotId).';
 }
 
 /// Production-grade **Parq Manager Dashboard** connecting directly to Firebase
@@ -628,7 +657,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       if (!mounted) {
         return;
       }
-      _showSnackBar('Force release failed: $error', isError: true);
+      _showSnackBar('${l10n.t('forceReleaseFailed')}: $error', isError: true);
     } finally {
       if (mounted) {
         setState(() {
@@ -670,11 +699,14 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       }
     } on FirebaseException catch (error) {
       if (error.code != 'no-app') {
-        _showSnackBar('RTDB update failed: ${error.message}', isError: true);
+        _showSnackBar(
+          '${l10n.t('rtdbUpdateFailed')}: ${error.message}',
+          isError: true,
+        );
         return;
       }
     } catch (error) {
-      _showSnackBar('RTDB update failed: $error', isError: true);
+      _showSnackBar('${l10n.t('rtdbUpdateFailed')}: $error', isError: true);
       return;
     }
 
@@ -699,7 +731,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     });
 
     _showSnackBar(
-      '${l10n.t('bayUpdatedMessage')} (${_lotCode(rtdbLotId)} • ${slot.slotId} → ${AppTheme.statusLabel(targetStatus).toUpperCase()})',
+      '${l10n.t('bayUpdatedMessage')} (${_lotCode(rtdbLotId)} • ${slot.slotId} → ${AppTheme.statusLabelLocalized(targetStatus, languageCode: l10n.languageCode).toUpperCase()})',
     );
   }
 
@@ -730,7 +762,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       bookings: bookings,
       now: _now,
       lotSlots: targetLotId != null ? lotsSlots[targetLotId] : null,
-      isArabic: l10n.isArabic,
+      languageCode: l10n.languageCode,
     );
     setState(() {
       _qrValidationResult = result;
@@ -852,7 +884,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              AppTheme.slotTypeLabel(slot.type),
+                              AppTheme.slotTypeLabelLocalized(
+                                slot.type,
+                                languageCode: l10n.languageCode,
+                              ),
                               style: TextStyle(
                                 fontFamily: AppTheme.parqFontFamily,
                                 fontWeight: FontWeight.w700,
@@ -886,7 +921,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                       children: [
                         _MetaRow(
                           label: l10n.t('bayType'),
-                          value: AppTheme.slotTypeLabel(slot.type),
+                          value: AppTheme.slotTypeLabelLocalized(
+                            slot.type,
+                            languageCode: l10n.languageCode,
+                          ),
                           palette: palette,
                         ),
                         const SizedBox(height: 6),
@@ -979,6 +1017,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         await (widget.authService ?? AuthService()).signOut();
       } catch (_) {}
     }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
     widget.onSignedOut?.call();
   }
 
@@ -1296,7 +1338,9 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         if (appState != null) ...[
           IconButton(
             key: const Key('manager_theme_toggle'),
-            tooltip: isDark ? 'Light Mode' : 'Dark Mode',
+            tooltip: isDark
+                ? l10n.t('lightModeTooltip')
+                : l10n.t('darkModeTooltip'),
             visualDensity: VisualDensity.compact,
             onPressed: () {
               appState.setThemeMode(
@@ -1308,25 +1352,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
               size: 20,
             ),
           ),
-          TextButton(
-            key: const Key('manager_language_toggle'),
-            style: TextButton.styleFrom(
-              minimumSize: const Size(36, 36),
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              visualDensity: VisualDensity.compact,
-            ),
-            onPressed: () {
-              appState.setSelectedLanguage(
-                l10n.isArabic ? 'English' : 'العربية',
-              );
-            },
-            child: Text(
-              l10n.isArabic ? 'EN' : 'ع',
-              style: const TextStyle(
-                fontFamily: AppTheme.parqFontFamily,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+          const LanguageMenuButton(
+            buttonKey: Key('manager_language_toggle'),
+            itemKeyPrefix: 'manager_lang',
+            pillStyle: false,
           ),
         ],
         if (widget.onSignedOut != null)
@@ -2070,9 +2099,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         ),
         const SizedBox(height: 14),
         _ZoneGridSection(
-          title: l10n.isArabic
-              ? 'الصف الشمالي (الدخول)'
-              : 'North Perimeter (Entry)',
+          title: l10n.t('zoneNorthEntry'),
           slots: zones.top,
           lotId: _bayControlLotId,
           palette: palette,
@@ -2085,9 +2112,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         ),
         const SizedBox(height: 12),
         _ZoneGridSection(
-          title: l10n.isArabic
-              ? 'منطقة ذوي الهمم الغربية'
-              : 'West ADA Accessible Zone',
+          title: l10n.t('zoneWestAda'),
           slots: zones.leftAda,
           lotId: _bayControlLotId,
           palette: palette,
@@ -2100,9 +2125,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         ),
         const SizedBox(height: 12),
         _ZoneGridSection(
-          title: l10n.isArabic
-              ? 'الجزيرة الوسطى (شحن كهربائي 22kW)'
-              : 'Central Island (EV 22kW)',
+          title: l10n.t('zoneCentralEv'),
           slots: [...zones.islandNorth, ...zones.islandSouth],
           lotId: _bayControlLotId,
           palette: palette,
@@ -2115,7 +2138,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         ),
         const SizedBox(height: 12),
         _ZoneGridSection(
-          title: l10n.isArabic ? 'الصف الشرقي' : 'East Perimeter',
+          title: l10n.t('zoneEastPerimeter'),
           slots: zones.rightCol,
           lotId: _bayControlLotId,
           palette: palette,
@@ -2128,9 +2151,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         ),
         const SizedBox(height: 12),
         _ZoneGridSection(
-          title: l10n.isArabic
-              ? 'الصف الجنوبي (الخروج)'
-              : 'South Perimeter (Exit)',
+          title: l10n.t('zoneSouthExit'),
           slots: zones.bottom,
           lotId: _bayControlLotId,
           palette: palette,

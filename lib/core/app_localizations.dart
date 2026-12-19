@@ -4,11 +4,30 @@ import 'package:flutter/material.dart';
 
 import 'app_state_controller.dart';
 
-/// Lightweight frontend localization helper providing English (`en`) and
-/// Arabic (`ar`) UI translations plus RTL/LTR locale delegates without
-/// modifying `pubspec.yaml` or backend services.
+/// Metadata describing one supported app language option.
+class AppLanguageOption {
+  /// ISO 639-1 language code (`tr`, `en`, or `ar`).
+  final String code;
+
+  /// Compact uppercase display code (`TR`, `EN`, or `AR`).
+  final String shortCode;
+
+  /// Native display name (`Türkçe`, `English`, or `العربية`).
+  final String nativeName;
+
+  /// Creates an [AppLanguageOption].
+  const AppLanguageOption({
+    required this.code,
+    required this.shortCode,
+    required this.nativeName,
+  });
+}
+
+/// Lightweight frontend localization helper providing English (`en`),
+/// Arabic (`ar`), and Turkish (`tr`) UI translations plus RTL/LTR locale
+/// delegates without adding conflicting `intl` dependency constraints.
 class AppLocalizations {
-  /// Active ISO language code (`en` or `ar`).
+  /// Active ISO language code (`en`, `ar`, or `tr`).
   final String languageCode;
 
   /// Creates an [AppLocalizations] for [languageCode].
@@ -24,9 +43,19 @@ class AppLocalizations {
   static const List<Locale> supportedLocales = <Locale>[
     Locale('en'),
     Locale('ar'),
+    Locale('tr'),
   ];
 
-  /// Lightweight built-in localization delegates supporting `en` and `ar` (RTL).
+  /// Supported language options for switchers across the app.
+  static const List<AppLanguageOption> supportedLanguages =
+      <AppLanguageOption>[
+    AppLanguageOption(code: 'tr', shortCode: 'TR', nativeName: 'Türkçe'),
+    AppLanguageOption(code: 'en', shortCode: 'EN', nativeName: 'English'),
+    AppLanguageOption(code: 'ar', shortCode: 'AR', nativeName: 'العربية'),
+  ];
+
+  /// Lightweight built-in localization delegates supporting `en`, `ar` (RTL),
+  /// and `tr` (Turkish Material/Cupertino widget strings).
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
     _AppMaterialLocalizationsDelegate(),
@@ -34,21 +63,46 @@ class AppLocalizations {
     _AppWidgetsLocalizationsDelegate(),
   ];
 
+  /// Returns an unmodifiable view of the raw translation table for [code].
+  static Map<String, String> stringsForLanguage(String code) {
+    final map = _strings[code];
+    return map == null
+        ? const <String, String>{}
+        : Map<String, String>.unmodifiable(map);
+  }
+
+  /// Returns all translation keys defined for [code].
+  static Set<String> keysForLanguage(String code) {
+    return _strings[code]?.keys.toSet() ?? const <String>{};
+  }
+
+  /// Total number of translation keys defined in the primary (`en`) table.
+  static int get keyCount => _strings['en']?.length ?? 0;
+
   /// Whether the active language is Arabic.
   bool get isArabic => languageCode == 'ar';
 
-  /// Active text direction (`rtl` for Arabic, `ltr` for English).
+  /// Whether the active language is Turkish.
+  bool get isTurkish => languageCode == 'tr';
+
+  /// Active text direction (`rtl` for Arabic, `ltr` for English/Turkish).
   TextDirection get textDirection =>
       isArabic ? TextDirection.rtl : TextDirection.ltr;
 
-  /// Translates [key] into the active language, falling back to English.
+  /// Translates [key] into the active language.
   String t(String key) {
-    return _strings[languageCode]?[key] ?? _strings['en']?[key] ?? key;
+    final activeMap = _strings[languageCode];
+    if (activeMap != null && activeMap.containsKey(key)) {
+      return activeMap[key]!;
+    }
+    return _strings['en']?[key] ?? key;
   }
 
   /// Formats `{available}/{total} Free` in the active language.
   String freeSlotsLabel(int available, int total) {
-    return isArabic ? '$available/$total متاح' : '$available/$total Free';
+    if (isArabic) return '$available/$total متاح';
+    if (isTurkish) return '$available/$total Boş';
+    return '$available/$total Free';
   }
 
   /// Formats `Finding parking near {place}...` in the active language.
@@ -56,39 +110,153 @@ class AppLocalizations {
     final resolved = (placeTitle == null || placeTitle.trim().isEmpty)
         ? t('thisPlace')
         : placeTitle.trim();
-    return isArabic
-        ? 'جارٍ البحث عن مواقف قرب $resolved...'
-        : 'Finding parking near $resolved...';
+    if (isArabic) return 'جارٍ البحث عن مواقف قرب $resolved...';
+    if (isTurkish) return '$resolved yakınında otopark aranıyor...';
+    return 'Finding parking near $resolved...';
   }
 
   /// Formats `{count} Active` badge in `My Bookings`.
   String activeCountBadge(int count) {
-    return isArabic ? '$count نشط' : '$count Active';
+    if (isArabic) return '$count نشط';
+    if (isTurkish) return '$count Aktif';
+    return '$count Active';
   }
 
   /// Formats `All ({count})` filter chip in `My Bookings`.
   String allCountChip(int count) {
-    return isArabic ? 'الكل ($count)' : 'All ($count)';
+    if (isArabic) return 'الكل ($count)';
+    if (isTurkish) return 'Tümü ($count)';
+    return 'All ($count)';
   }
 
   /// Formats `Active ({count})` filter chip in `My Bookings`.
   String activeCountChip(int count) {
-    return isArabic ? 'نشطة ($count)' : 'Active ($count)';
+    if (isArabic) return 'نشطة ($count)';
+    if (isTurkish) return 'Aktif ($count)';
+    return 'Active ($count)';
   }
 
   /// Formats `Past ({count})` filter chip in `My Bookings`.
   String pastCountChip(int count) {
-    return isArabic ? 'سابقة ($count)' : 'Past ($count)';
+    if (isArabic) return 'سابقة ($count)';
+    if (isTurkish) return 'Geçmiş ($count)';
+    return 'Past ($count)';
+  }
+
+  /// Formats `Active Passes ({count})` section header in `My Bookings`.
+  String activePassesHeader(int count) {
+    if (isArabic) return 'التصاريح النشطة ($count)';
+    if (isTurkish) return 'Aktif Kartlar ($count)';
+    return 'Active Passes ($count)';
+  }
+
+  /// Formats `Completed & Past ({count})` section header in `My Bookings`.
+  String completedPastHeader(int count) {
+    if (isArabic) return 'المكتملة والسابقة ($count)';
+    if (isTurkish) return 'Tamamlanan ve Geçmiş ($count)';
+    return 'Completed & Past ($count)';
   }
 
   /// Formats `Default Plate: {plate}` in Account & Settings.
   String defaultPlateLabel(String plate) {
-    return isArabic
-        ? 'اللوحة الافتراضية: $plate'
-        : 'Default Plate: $plate';
+    if (isArabic) return 'اللوحة الافتراضية: $plate';
+    if (isTurkish) return 'Varsayılan Plaka: $plate';
+    return 'Default Plate: $plate';
   }
 
-  /// Formats a concise relative timestamp (e.g., `Just now`, `3m ago`, `منذ 3 د`).
+  /// Formats `Parking ended. Spot {slotId} is now available.` SnackBar.
+  String spotReleasedMessage(String slotId) {
+    if (isArabic) return 'انتهى الوقوف. الموقف $slotId متاح الآن.';
+    if (isTurkish) return 'Park sona erdi. $slotId alanı artık müsait.';
+    return 'Parking ended. Spot $slotId is now available.';
+  }
+
+  /// Formats `Could not release spot: {error}` error message.
+  String releaseSpotError(Object error) {
+    if (isArabic) return 'تعذر تحرير الموقف: $error';
+    if (isTurkish) return 'Park alanı boşaltılamadı: $error';
+    return 'Could not release spot: $error';
+  }
+
+  /// Formats `Booking ID: {id}` label.
+  String bookingIdLabel(String bookingId) {
+    if (isArabic) return 'رقم الحجز: $bookingId';
+    if (isTurkish) return 'Rezervasyon No: $bookingId';
+    return 'Booking ID: $bookingId';
+  }
+
+  /// Formats `Spot {slotId}` tile title.
+  String spotLabel(String slotId) {
+    if (isArabic) return 'موقف $slotId';
+    if (isTurkish) return 'Alan $slotId';
+    return 'Spot $slotId';
+  }
+
+  /// Formats `Ended {time} • {status}` subtitle for past bookings.
+  String endedSubtitle(String formattedTime, String statusLabel) {
+    if (isArabic) return 'انتهى $formattedTime • $statusLabel';
+    if (isTurkish) return 'Bitiş: $formattedTime • $statusLabel';
+    return 'Ended $formattedTime • $statusLabel';
+  }
+
+  /// Formats a concise localized date-time string (e.g., `19 Ara 2026, 20:35`).
+  String formatDateTime(DateTime dt) {
+    final local = dt.toLocal();
+    const enMonths = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    const trMonths = <String>[
+      'Oca',
+      'Şub',
+      'Mar',
+      'Nis',
+      'May',
+      'Haz',
+      'Tem',
+      'Ağu',
+      'Eyl',
+      'Eki',
+      'Kas',
+      'Ara',
+    ];
+    const arMonths = <String>[
+      'يناير',
+      'فبراير',
+      'مارس',
+      'أبريل',
+      'مايو',
+      'يونيو',
+      'يوليو',
+      'أغسطس',
+      'سبتمبر',
+      'أكتوبر',
+      'نوفمبر',
+      'ديسمبر',
+    ];
+    final months = isArabic
+        ? arMonths
+        : isTurkish
+            ? trMonths
+            : enMonths;
+    final month = months[local.month - 1];
+    final day = local.day.toString().padLeft(2, '0');
+    final hour = local.hour.toString().padLeft(2, '0');
+    final minute = local.minute.toString().padLeft(2, '0');
+    return '$day $month ${local.year}, $hour:$minute';
+  }
+
+  /// Formats a concise relative timestamp (e.g., `Just now`, `3m ago`, `3 dk önce`, `منذ 3 د`).
   String formatRelativeTime(DateTime? timestamp, {DateTime? now}) {
     if (timestamp == null) {
       return t('inactiveLabel');
@@ -100,19 +268,41 @@ class AppLocalizations {
     }
     if (elapsed.inMinutes < 60) {
       final mins = elapsed.inMinutes;
-      return isArabic ? 'منذ $mins د' : '${mins}m ago';
+      if (isArabic) return 'منذ $mins د';
+      if (isTurkish) return '$mins dk önce';
+      return '${mins}m ago';
     }
     if (elapsed.inHours < 24) {
       final hours = elapsed.inHours;
-      return isArabic ? 'منذ $hours س' : '${hours}h ago';
+      if (isArabic) return 'منذ $hours س';
+      if (isTurkish) return '$hours sa önce';
+      return '${hours}h ago';
     }
     final days = elapsed.inDays;
-    return isArabic ? 'منذ $days ي' : '${days}d ago';
+    if (isArabic) return 'منذ $days ي';
+    if (isTurkish) return '$days gün önce';
+    return '${days}d ago';
   }
 
   /// Formats `Expires {expiry}` for saved payment cards.
   String expiresLabel(String expiry) {
-    return isArabic ? 'تنتهي في $expiry' : 'Expires $expiry';
+    if (isArabic) return 'تنتهي في $expiry';
+    if (isTurkish) return 'Son kullanma: $expiry';
+    return 'Expires $expiry';
+  }
+
+  /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`).
+  String bookingStatusLabel(String statusValue) {
+    switch (statusValue.toLowerCase()) {
+      case 'active':
+        return t('statusActiveBadge');
+      case 'completed':
+        return t('statusCompletedBadge');
+      case 'cancelled':
+        return t('statusCancelledBadge');
+      default:
+        return statusValue.toUpperCase();
+    }
   }
 
   static const Map<String, Map<String, String>> _strings =
@@ -164,6 +354,8 @@ class AppLocalizations {
           'Location permission denied. Keeping Ankara center active.',
       'locationUnavailable':
           'Current location unavailable. Keeping Ankara center active.',
+      'locationTimedOut':
+          'Location request timed out. Keeping Ankara center active.',
 
       // My Bookings
       'bookingsTitle': 'My Bookings',
@@ -180,18 +372,59 @@ class AppLocalizations {
       'cancel': 'Cancel',
       'cancelling': 'Cancelling...',
       'close': 'Close',
+      'firebaseNotConnectedTitle': 'Firebase Not Connected',
+      'firebaseNotConnectedBookingsSub':
+          'Connect Firebase configuration to stream live bookings and QR passes.',
+      'noBookingsYetTitle': 'No Bookings Yet',
+      'noBookingsYetSub':
+          'Reserve an available parking spot to generate your Smart Entry/Exit QR Pass.',
+      'findParkingSpot': 'Find Parking Spot',
+      'activeReservationEmptySub':
+          'Select an available parking spot to generate your Smart Entry/Exit QR Pass.',
+      'smartQrPassTitle': 'Smart Entry/Exit QR Pass',
+      'statusActiveBadge': 'ACTIVE',
+      'statusCompletedBadge': 'COMPLETED',
+      'statusCancelledBadge': 'CANCELLED',
+      'vacantAwaitingVehicle': 'Vacant • Awaiting Vehicle',
+      'timeExpired': 'Time Expired',
+      'spotIdLabel': 'Spot ID',
+      'licensePlateLabel': 'License Plate',
+      'expiryTimeLabel': 'Expiry Time',
+      'paidAmountLabel': 'Paid Amount',
+      'releasingSpot': 'Releasing Spot...',
+      'endParkingReleaseSpot': 'End Parking & Release Spot',
 
       // Settings / Account Hub
       'settingsTitle': 'Account & Settings',
       'profile': 'Profile',
       'editProfile': 'Edit Profile',
+      'profileUpdated': 'Profile updated.',
       'myVehicles': 'My Vehicles',
       'addVehicle': 'Add Vehicle',
+      'editVehicle': 'Edit Vehicle',
+      'saveVehicle': 'Save Vehicle',
+      'vehicleAdded': 'Vehicle added.',
+      'vehicleUpdated': 'Vehicle updated.',
+      'deleteVehicle': 'Delete vehicle',
+      'vehicleLabel': 'Vehicle Label',
+      'vehicleLabelHint': 'e.g. Family SUV',
+      'licensePlateHint': 'e.g. 06 ANK 550',
+      'setAsDefaultVehicle': 'Set as default vehicle',
       'noVehicles':
           'No saved vehicles yet. Add a license plate for faster booking.',
       'useVehicle': 'Use',
       'paymentMethods': 'Payment Methods',
       'addCard': 'Add Card',
+      'addPaymentCard': 'Add Payment Card',
+      'saveCard': 'Save Card',
+      'cardAdded': 'Payment card added.',
+      'removePaymentMethod': 'Remove payment method',
+      'cardNetwork': 'Card Network',
+      'cardNumberOrLast4': 'Card Number or Last 4 Digits',
+      'cardNumberHint': 'e.g. 5512',
+      'cardNumberMinDigits': 'Enter at least 4 digits.',
+      'expiryMmYy': 'Expiry (MM/YY)',
+      'useAsDefaultPayment': 'Use as default payment method',
       'defaultBadge': 'Default',
       'appearance': 'Appearance',
       'themeDescription':
@@ -199,6 +432,8 @@ class AppLocalizations {
       'themeLight': 'Light',
       'themeDark': 'Dark',
       'themeSystem': 'System',
+      'lightModeTooltip': 'Light Mode',
+      'darkModeTooltip': 'Dark Mode',
       'preferences': 'Preferences',
       'bookingReminders': 'Booking Reminders',
       'bookingRemindersSub': 'Notify before reservation start and end times',
@@ -210,13 +445,23 @@ class AppLocalizations {
       'helpAbout': 'Help & About',
       'helpAboutSub': 'Support info, LOT-01 guide, and Parq version',
       'aboutTitle': 'About Parq',
+      'aboutVersionHeading': 'Parq — Smart Parking (v1.0.0)',
+      'aboutBulletCad':
+          '• Live LOT-01 Architectural CAD floorplan synced via Firebase Realtime Database.',
+      'aboutBulletGrace':
+          '• 15-minute arrival grace period included on every active bay reservation.',
+      'aboutBulletSupport':
+          '• Support hours: 24/7 Gate Control Desk (SEC-NW) & EV 22kW monitoring.',
       'logOut': 'Log Out',
       'logOutConfirm':
           'Are you sure you want to log out of your Smart Parking session?',
       'saveChanges': 'Save Changes',
       'fullName': 'Full Name',
+      'fullNameRequired': 'Please enter your name.',
       'phoneNumber': 'Phone Number',
       'defaultVehiclePlate': 'Default Vehicle Plate',
+      'plateMinChars': 'Plate must be at least 3 characters.',
+      'minThreeChars': 'Enter at least 3 characters.',
 
       // Parq Manager Dashboard
       'managerDashboard': 'Parq Manager',
@@ -244,6 +489,8 @@ class AppLocalizations {
           'This will complete the booking and immediately reset the sensor bay to VACANT.',
       'confirmRelease': 'Force Release',
       'bayReleasedMessage': 'Booking completed and bay released to VACANT.',
+      'forceReleaseFailed': 'Force release failed',
+      'rtdbUpdateFailed': 'RTDB update failed',
       'reservedAwaitingArrival': 'Reserved • Awaiting Arrival',
       'parkedSensorActive': 'Parked • Sensor Active',
       'timeRemaining': 'Time Remaining',
@@ -282,6 +529,11 @@ class AppLocalizations {
       'driverLabel': 'Driver',
       'plateLabel': 'Plate',
       'amountPaid': 'Paid',
+      'zoneNorthEntry': 'North Perimeter (Entry)',
+      'zoneWestAda': 'West ADA Accessible Zone',
+      'zoneCentralEv': 'Central Island (EV 22kW)',
+      'zoneEastPerimeter': 'East Perimeter',
+      'zoneSouthExit': 'South Perimeter (Exit)',
 
       // Modify Booking Sheet
       'modifyBooking': 'Modify Booking',
@@ -304,7 +556,7 @@ class AppLocalizations {
       'modifyNoChanges':
           'Adjust duration or choose a different bay before saving.',
 
-      // Auth & Owner Guard
+      // Auth, Register & Owner Guard
       'welcomeTitle': 'Welcome to Parq',
       'welcomeSubtitle':
           'Find live parking bays, reserve instantly, and scan in seamlessly.',
@@ -321,6 +573,25 @@ class AppLocalizations {
       'signInButton': 'Sign In',
       'noAccountPrompt': 'Do not have an account?',
       'createAccount': 'Create Account',
+      'joinParq': 'Join Parq',
+      'registerSubtitle':
+          'Register your driver profile and vehicle license plate for quick gate access.',
+      'firebaseLocalPreviewNotice':
+          'Firebase is not configured locally. Creating an account will start a local preview session.',
+      'registerFailed': 'Registration could not be completed. Please try again.',
+      'fullNameHint': 'Alex Morgan',
+      'fullNameMinChars': 'Please enter your full name.',
+      'registerEmailHint': 'alex.morgan@example.com',
+      'registerPhoneHint': '+90 555 019 9000',
+      'phoneInvalid': 'Please enter a valid phone number.',
+      'vehiclePlateFieldLabel': 'Vehicle Plate Number',
+      'vehiclePlateFieldHint': '34ABC123',
+      'vehiclePlateRequired': 'Please enter your vehicle license plate.',
+      'passwordMinHint': 'At least 6 characters',
+      'confirmPasswordLabel': 'Confirm Password',
+      'confirmPasswordHint': 'Re-enter your password',
+      'passwordsDoNotMatch': 'Passwords do not match.',
+      'alreadyRegisteredPrompt': 'Already registered?',
       'emailRequired': 'Please enter your email address.',
       'emailInvalid': 'Please enter a valid email address.',
       'passwordRequired': 'Please enter your password.',
@@ -395,6 +666,8 @@ class AppLocalizations {
       'gpsErrorBanner': 'Unable to get GPS location.',
       'firebaseLotsError': 'Unable to sync live parking lots.',
       'bookingsLoadError': 'Unable to load live bookings.',
+      'couldNotOpenNavigation': 'Could not open navigation.',
+      'navigationUnavailable': 'Navigation is unavailable on this device.',
     },
     'ar': <String, String>{
       // Brand
@@ -443,6 +716,8 @@ class AppLocalizations {
           'تم رفض إذن الموقع. سيتم الإبقاء على مركز أنقرة.',
       'locationUnavailable':
           'تعذر تحديد موقعك الحالي. سيتم الإبقاء على مركز أنقرة.',
+      'locationTimedOut':
+          'انتهت مهلة طلب الموقع. سيتم الإبقاء على مركز أنقرة.',
 
       // My Bookings
       'bookingsTitle': 'حجوزاتي',
@@ -458,18 +733,59 @@ class AppLocalizations {
       'cancel': 'إلغاء',
       'cancelling': 'جارٍ الإلغاء...',
       'close': 'إغلاق',
+      'firebaseNotConnectedTitle': 'Firebase غير متصل',
+      'firebaseNotConnectedBookingsSub':
+          'اربط إعدادات Firebase لعرض الحجوزات وتصاريح QR المباشرة.',
+      'noBookingsYetTitle': 'لا توجد حجوزات بعد',
+      'noBookingsYetSub':
+          'احجز موقفاً متاحاً لإنشاء تصريح الدخول/الخروج الذكي QR.',
+      'findParkingSpot': 'ابحث عن موقف',
+      'activeReservationEmptySub':
+          'اختر موقفاً متاحاً لإنشاء تصريح الدخول/الخروج الذكي QR.',
+      'smartQrPassTitle': 'تصريح الدخول/الخروج الذكي QR',
+      'statusActiveBadge': 'نشط',
+      'statusCompletedBadge': 'مكتمل',
+      'statusCancelledBadge': 'ملغى',
+      'vacantAwaitingVehicle': 'شاغر • بانتظار المركبة',
+      'timeExpired': 'انتهى الوقت',
+      'spotIdLabel': 'رقم الموقف',
+      'licensePlateLabel': 'رقم اللوحة',
+      'expiryTimeLabel': 'وقت الانتهاء',
+      'paidAmountLabel': 'المبلغ المدفوع',
+      'releasingSpot': 'جارٍ تحرير الموقف...',
+      'endParkingReleaseSpot': 'إنهاء الوقوف وتحرير الموقف',
 
       // Settings / Account Hub
       'settingsTitle': 'الحساب والإعدادات',
       'profile': 'الملف الشخصي',
       'editProfile': 'تعديل الملف الشخصي',
+      'profileUpdated': 'تم تحديث الملف الشخصي.',
       'myVehicles': 'مركباتي',
       'addVehicle': 'إضافة مركبة',
+      'editVehicle': 'تعديل المركبة',
+      'saveVehicle': 'حفظ المركبة',
+      'vehicleAdded': 'تمت إضافة المركبة.',
+      'vehicleUpdated': 'تم تحديث المركبة.',
+      'deleteVehicle': 'حذف المركبة',
+      'vehicleLabel': 'اسم المركبة',
+      'vehicleLabelHint': 'مثال: سيارة العائلة',
+      'licensePlateHint': 'مثال: 06 ANK 550',
+      'setAsDefaultVehicle': 'تعيين كمركبة افتراضية',
       'noVehicles':
           'لا توجد مركبات محفوظة بعد. أضف رقم لوحة لحجز أسرع.',
       'useVehicle': 'استخدام',
       'paymentMethods': 'طرق الدفع',
       'addCard': 'إضافة بطاقة',
+      'addPaymentCard': 'إضافة بطاقة دفع',
+      'saveCard': 'حفظ البطاقة',
+      'cardAdded': 'تمت إضافة بطاقة الدفع.',
+      'removePaymentMethod': 'إزالة طريقة الدفع',
+      'cardNetwork': 'شبكة البطاقة',
+      'cardNumberOrLast4': 'رقم البطاقة أو آخر 4 أرقام',
+      'cardNumberHint': 'مثال: 5512',
+      'cardNumberMinDigits': 'أدخل 4 أرقام على الأقل.',
+      'expiryMmYy': 'الانتهاء (MM/YY)',
+      'useAsDefaultPayment': 'استخدام كطريقة دفع افتراضية',
       'defaultBadge': 'افتراضي',
       'appearance': 'المظهر',
       'themeDescription':
@@ -477,6 +793,8 @@ class AppLocalizations {
       'themeLight': 'فاتح',
       'themeDark': 'داكن',
       'themeSystem': 'النظام',
+      'lightModeTooltip': 'الوضع الفاتح',
+      'darkModeTooltip': 'الوضع الداكن',
       'preferences': 'التفضيلات',
       'bookingReminders': 'تذكيرات الحجز',
       'bookingRemindersSub': 'التنبيه قبل وقت بدء الحجز وانتهائه',
@@ -488,13 +806,23 @@ class AppLocalizations {
       'helpAbout': 'المساعدة وحول التطبيق',
       'helpAboutSub': 'معلومات الدعم ودليل LOT-01 وإصدار Parq',
       'aboutTitle': 'حول Parq',
+      'aboutVersionHeading': 'Parq — المواقف الذكية (v1.0.0)',
+      'aboutBulletCad':
+          '• مخطط LOT-01 المعماري المباشر متزامن عبر Firebase Realtime Database.',
+      'aboutBulletGrace':
+          '• مهلة وصول 15 دقيقة مشمولة في كل حجز نشط.',
+      'aboutBulletSupport':
+          '• ساعات الدعم: مكتب التحكم بالبوابة (SEC-NW) 24/7 ومراقبة شحن EV 22kW.',
       'logOut': 'تسجيل الخروج',
       'logOutConfirm':
           'هل أنت متأكد من رغبتك في تسجيل الخروج من جلسة المواقف الذكية؟',
       'saveChanges': 'حفظ التغييرات',
       'fullName': 'الاسم الكامل',
+      'fullNameRequired': 'يرجى إدخال اسمك.',
       'phoneNumber': 'رقم الهاتف',
       'defaultVehiclePlate': 'لوحة المركبة الافتراضية',
+      'plateMinChars': 'يجب أن تتكون اللوحة من 3 أحرف على الأقل.',
+      'minThreeChars': 'أدخل 3 أحرف على الأقل.',
 
       // Parq Manager Dashboard
       'managerDashboard': 'لوحة تحكم المدير',
@@ -522,6 +850,8 @@ class AppLocalizations {
           'سيتم إنهاء الحجز وإعادة حالة الخانة فوراً إلى متاح.',
       'confirmRelease': 'تأكيد التحرير',
       'bayReleasedMessage': 'تم إنهاء الحجز وتحرير الخانة إلى متاح.',
+      'forceReleaseFailed': 'فشل تحرير الخانة',
+      'rtdbUpdateFailed': 'فشل تحديث RTDB',
       'reservedAwaitingArrival': 'محجوز • بانتظار الوصول',
       'parkedSensorActive': 'متوقف • الحساس نشط',
       'timeRemaining': 'الوقت المتبقي',
@@ -560,6 +890,11 @@ class AppLocalizations {
       'driverLabel': 'السائق',
       'plateLabel': 'اللوحة',
       'amountPaid': 'المدفوع',
+      'zoneNorthEntry': 'الصف الشمالي (الدخول)',
+      'zoneWestAda': 'منطقة ذوي الهمم الغربية',
+      'zoneCentralEv': 'الجزيرة الوسطى (شحن كهربائي 22kW)',
+      'zoneEastPerimeter': 'الصف الشرقي',
+      'zoneSouthExit': 'الصف الجنوبي (الخروج)',
 
       // Modify Booking Sheet
       'modifyBooking': 'تعديل الحجز',
@@ -581,7 +916,7 @@ class AppLocalizations {
       'modifySlotUnavailable': 'الخانة المختارة غير متاحة حالياً.',
       'modifyNoChanges': 'عدّل المدة أو اختر خانة مختلفة قبل الحفظ.',
 
-      // Auth & Owner Guard
+      // Auth, Register & Owner Guard
       'welcomeTitle': 'مرحباً بك في Parq',
       'welcomeSubtitle':
           'اعثر على المواقف الشاغرة مباشرة، احجز فوراً، وادخل بكل سهولة.',
@@ -598,6 +933,25 @@ class AppLocalizations {
       'signInButton': 'تسجيل الدخول',
       'noAccountPrompt': 'ليس لديك حساب؟',
       'createAccount': 'إنشاء حساب',
+      'joinParq': 'انضم إلى Parq',
+      'registerSubtitle':
+          'سجّل ملف السائق ورقم لوحة المركبة للدخول السريع عبر البوابة.',
+      'firebaseLocalPreviewNotice':
+          'Firebase غير مهيأ محلياً. سيؤدي إنشاء حساب إلى بدء جلسة معاينة محلية.',
+      'registerFailed': 'تعذر إتمام التسجيل. يرجى المحاولة مرة أخرى.',
+      'fullNameHint': 'أحمد علي',
+      'fullNameMinChars': 'يرجى إدخال الاسم الكامل.',
+      'registerEmailHint': 'driver@example.com',
+      'registerPhoneHint': '+90 555 019 9000',
+      'phoneInvalid': 'يرجى إدخال رقم هاتف صالح.',
+      'vehiclePlateFieldLabel': 'رقم لوحة المركبة',
+      'vehiclePlateFieldHint': '34ABC123',
+      'vehiclePlateRequired': 'يرجى إدخال رقم لوحة المركبة.',
+      'passwordMinHint': '6 أحرف على الأقل',
+      'confirmPasswordLabel': 'تأكيد كلمة المرور',
+      'confirmPasswordHint': 'أعد إدخال كلمة المرور',
+      'passwordsDoNotMatch': 'كلمتا المرور غير متطابقتين.',
+      'alreadyRegisteredPrompt': 'لديك حساب بالفعل؟',
       'emailRequired': 'يرجى إدخال البريد الإلكتروني.',
       'emailInvalid': 'يرجى إدخال بريد إلكتروني صالح.',
       'passwordRequired': 'يرجى إدخال كلمة المرور.',
@@ -672,6 +1026,372 @@ class AppLocalizations {
       'gpsErrorBanner': 'تعذر تحديد الموقع الجغرافي.',
       'firebaseLotsError': 'تعذر مزامنة المواقف المباشرة.',
       'bookingsLoadError': 'تعذر تحميل الحجوزات المباشرة.',
+      'couldNotOpenNavigation': 'تعذر فتح تطبيق الملاحة.',
+      'navigationUnavailable': 'الملاحة غير متاحة على هذا الجهاز.',
+    },
+    'tr': <String, String>{
+      // Brand
+      'appName': 'Parq',
+      'appTagline': 'Akıllı Otopark',
+      'appTitle': 'Parq — Akıllı Otopark',
+
+      // Bottom Navigation
+      'navMap': 'Harita',
+      'navBookings': 'Rezervasyonlar',
+      'navSettings': 'Ayarlar',
+
+      // Map Screen
+      'searchHint': 'Burada veya Ankara’da yer ara...',
+      'filterAll': 'Tümü',
+      'filterPrice': 'Fiyat',
+      'filterDistance': 'Mesafe',
+      'filterEv': 'EV Şarj',
+      'filterDisabled': 'Engelli',
+      'centerOnAnkara': 'Ankara’ya Odakla',
+      'myLocation': 'Konumum',
+      'directions': 'Yol Tarifi',
+      'hideRoute': 'Rotayı Kapat',
+      'closeRoute': 'Rotayı Kapat',
+      'clearSearch': 'Aramayı temizle',
+      'search': 'Ara',
+      'back': 'Geri',
+      'account': 'Hesap',
+      'accountSettings': 'Hesap ve Ayarlar',
+      'signOut': 'Çıkış Yap',
+      'start': 'Başla',
+      'viewSlots': 'Alanları Gör',
+      'free': 'Ücretsiz',
+      'calculatingRoute': 'Rota hesaplanıyor...',
+      'ev': 'EV',
+      'accessible': 'Engelli',
+      'loadingLots': 'Otoparklar yükleniyor...',
+      'thisPlace': 'bu yer',
+      'noLotsMatch': 'Arama veya filtrelerle eşleşen otopark bulunamadı.',
+      'reset': 'Sıfırla',
+      'searchingAnkara': 'Ankara’da aranıyor...',
+      'noPlaces': 'Ankara’da eşleşen yer bulunamadı.',
+      'retry': 'Tekrar Dene',
+      'locationShown': 'Mevcut konumunuz gösteriliyor.',
+      'locationDenied':
+          'Konum izni reddedildi. Ankara merkezi aktif tutuluyor.',
+      'locationUnavailable':
+          'Mevcut konum alınamadı. Ankara merkezi aktif tutuluyor.',
+      'locationTimedOut':
+          'Konum isteği zaman aşımına uğradı. Ankara merkezi aktif tutuluyor.',
+
+      // My Bookings
+      'bookingsTitle': 'Rezervasyonlarım',
+      'activeReservations': 'Aktif Rezervasyonlar',
+      'pastReservations': 'Geçmiş Rezervasyonlar',
+      'noActive': 'Aktif rezervasyon yok',
+      'noActiveSubtitle':
+          'Yerinizi ayırtmak için canlı LOT-01 CAD planından boş bir alan seçin.',
+      'findParkingSlot': 'Park Alanı Bul',
+      'noPast': 'Henüz geçmiş rezervasyon yok',
+      'noPastSubtitle':
+          'Tamamlanan veya iptal edilen park oturumları burada görünür.',
+      'gatePass': 'Giriş Kartı',
+      'cancel': 'İptal',
+      'cancelling': 'İptal ediliyor...',
+      'close': 'Kapat',
+      'firebaseNotConnectedTitle': 'Firebase Bağlı Değil',
+      'firebaseNotConnectedBookingsSub':
+          'Canlı rezervasyonları ve QR kartlarını görmek için Firebase yapılandırmasını bağlayın.',
+      'noBookingsYetTitle': 'Henüz Rezervasyon Yok',
+      'noBookingsYetSub':
+          'Akıllı Giriş/Çıkış QR Kartınızı oluşturmak için uygun bir park alanı rezerve edin.',
+      'findParkingSpot': 'Park Alanı Bul',
+      'activeReservationEmptySub':
+          'Akıllı Giriş/Çıkış QR Kartınızı oluşturmak için uygun bir park alanı seçin.',
+      'smartQrPassTitle': 'Akıllı Giriş/Çıkış QR Kartı',
+      'statusActiveBadge': 'AKTİF',
+      'statusCompletedBadge': 'TAMAMLANDI',
+      'statusCancelledBadge': 'İPTAL',
+      'vacantAwaitingVehicle': 'Müsait • Araç Bekleniyor',
+      'timeExpired': 'Süre Doldu',
+      'spotIdLabel': 'Alan No',
+      'licensePlateLabel': 'Plaka',
+      'expiryTimeLabel': 'Bitiş Saati',
+      'paidAmountLabel': 'Ödenen Tutar',
+      'releasingSpot': 'Alan Boşaltılıyor...',
+      'endParkingReleaseSpot': 'Parkı Bitir ve Alanı Boşalt',
+
+      // Settings / Account Hub
+      'settingsTitle': 'Hesap ve Ayarlar',
+      'profile': 'Profil',
+      'editProfile': 'Profili Düzenle',
+      'profileUpdated': 'Profil güncellendi.',
+      'myVehicles': 'Araçlarım',
+      'addVehicle': 'Araç Ekle',
+      'editVehicle': 'Aracı Düzenle',
+      'saveVehicle': 'Aracı Kaydet',
+      'vehicleAdded': 'Araç eklendi.',
+      'vehicleUpdated': 'Araç güncellendi.',
+      'deleteVehicle': 'Aracı sil',
+      'vehicleLabel': 'Araç Etiketi',
+      'vehicleLabelHint': 'örn. Aile SUV',
+      'licensePlateHint': 'örn. 06 ANK 550',
+      'setAsDefaultVehicle': 'Varsayılan araç olarak ayarla',
+      'noVehicles':
+          'Henüz kayıtlı araç yok. Hızlı rezervasyon için plaka ekleyin.',
+      'useVehicle': 'Kullan',
+      'paymentMethods': 'Ödeme Yöntemleri',
+      'addCard': 'Kart Ekle',
+      'addPaymentCard': 'Ödeme Kartı Ekle',
+      'saveCard': 'Kartı Kaydet',
+      'cardAdded': 'Ödeme kartı eklendi.',
+      'removePaymentMethod': 'Ödeme yöntemini kaldır',
+      'cardNetwork': 'Kart Ağı',
+      'cardNumberOrLast4': 'Kart Numarası veya Son 4 Hane',
+      'cardNumberHint': 'örn. 5512',
+      'cardNumberMinDigits': 'En az 4 rakam girin.',
+      'expiryMmYy': 'Son Kullanma (AA/YY)',
+      'useAsDefaultPayment': 'Varsayılan ödeme yöntemi yap',
+      'defaultBadge': 'Varsayılan',
+      'appearance': 'Görünüm',
+      'themeDescription':
+          'Görünümü harita, rezervasyon ve ayarlarda anında değiştirin.',
+      'themeLight': 'Açık',
+      'themeDark': 'Koyu',
+      'themeSystem': 'Sistem',
+      'lightModeTooltip': 'Açık Tema',
+      'darkModeTooltip': 'Koyu Tema',
+      'preferences': 'Tercihler',
+      'bookingReminders': 'Rezervasyon Hatırlatıcıları',
+      'bookingRemindersSub': 'Rezervasyon başlangıç ve bitiş saatinden önce bildir',
+      'graceAlerts': '15 Dk Tolerans Uyarıları',
+      'graceAlertsSub': 'Varış tolerans süresi dolmak üzereyken uyar',
+      'evUpdates': 'EV Şarj Güncellemeleri',
+      'evUpdatesSub': '22kW EV şarj alanları için durum bildirimleri',
+      'language': 'Dil',
+      'helpAbout': 'Yardım ve Hakkında',
+      'helpAboutSub': 'Destek bilgileri, LOT-01 rehberi ve Parq sürümü',
+      'aboutTitle': 'Parq Hakkında',
+      'aboutVersionHeading': 'Parq — Akıllı Otopark (v1.0.0)',
+      'aboutBulletCad':
+          '• Firebase Realtime Database ile senkronize canlı LOT-01 mimari CAD planı.',
+      'aboutBulletGrace':
+          '• Her aktif rezervasyona 15 dakikalık varış tolerans süresi dahildir.',
+      'aboutBulletSupport':
+          '• Destek saatleri: 7/24 Giriş Kontrol Masası (SEC-NW) ve EV 22kW takibi.',
+      'logOut': 'Çıkış Yap',
+      'logOutConfirm':
+          'Akıllı Otopark oturumunuzdan çıkış yapmak istediğinize emin misiniz?',
+      'saveChanges': 'Kaydet',
+      'fullName': 'Ad Soyad',
+      'fullNameRequired': 'Lütfen adınızı girin.',
+      'phoneNumber': 'Telefon Numarası',
+      'defaultVehiclePlate': 'Varsayılan Araç Plakası',
+      'plateMinChars': 'Plaka en az 3 karakter olmalıdır.',
+      'minThreeChars': 'En az 3 karakter girin.',
+
+      // Parq Manager Dashboard
+      'managerDashboard': 'Parq Yönetici',
+      'managerTabOverview': 'Genel Bakış',
+      'managerTabBookings': 'Rezervasyon',
+      'managerTabQrGate': 'QR Kapı',
+      'managerTabBayControl': 'Park Alanları',
+      'allLots': 'Tüm Otoparklar',
+      'totalRevenue': 'Toplam Gelir',
+      'activeBookings': 'Aktif Rezervasyon',
+      'liveOccupancyRate': 'Canlı Doluluk Oranı',
+      'availableEvAdaBays': 'Müsait EV & Engelli',
+      'facilityOccupancyBreakdown': 'Otopark Bazlı Doluluk Dağılımı',
+      'vacant': 'Müsait',
+      'occupied': 'Dolu',
+      'reserved': 'Rezerve',
+      'maintenance': 'Bakımda',
+      'liveSync': 'CANLI RTDB',
+      'offlineStatus': 'ÇEVRİMDIŞI',
+      'recentReservations': 'Son ve Tamamlanan',
+      'noActiveBookings': 'Şu anda aktif rezervasyon bulunmuyor.',
+      'forceEndReleaseBay': 'Bitir ve Alanı Boşalt',
+      'confirmForceReleaseTitle': 'Rezervasyon Bitirilip Alan Boşaltılsın mı?',
+      'confirmForceReleaseBody':
+          'Bu işlem rezervasyonu tamamlar ve sensör alanını hemen MÜSAİT durumuna sıfırlar.',
+      'confirmRelease': 'Boşalt',
+      'bayReleasedMessage': 'Rezervasyon tamamlandı ve alan MÜSAİT yapıldı.',
+      'forceReleaseFailed': 'Alan boşaltma başarısız oldu',
+      'rtdbUpdateFailed': 'RTDB güncellemesi başarısız oldu',
+      'reservedAwaitingArrival': 'Rezerve • Varış Bekleniyor',
+      'parkedSensorActive': 'Park Edildi • Sensör Aktif',
+      'timeRemaining': 'Kalan Süre',
+      'expired': 'Süresi Doldu',
+      'qrGateTitle': 'Giriş Kapısı QR Doğrulayıcı',
+      'qrGateSubtitle':
+          'Bariyer geçişine izin vermek için Rezervasyon No veya SPMS QR kodunu okutun/girin.',
+      'qrGateHint': 'Rezervasyon No veya SPMS|...|lot_01|A01|...',
+      'quickPickActiveBooking': 'Aktif Rezervasyondan Hızlı Seç',
+      'validateTicket': 'Bileti Doğrula',
+      'clear': 'Temizle',
+      'accessGranted': 'GİRİŞ ONAYLANDI',
+      'invalidOrExpired': 'GEÇERSİZ / SÜRESİ DOLMUŞ',
+      'simulateGateEntry': 'Kapı Girişini Simüle Et (Park Edildi)',
+      'bayDirections': 'Alan Yönlendirmesi',
+      'gateEntryMarkedParked': 'Kapı girişi simüle edildi. Alan DOLU işaretlendi.',
+      'qrReasonEmpty': 'Doğrulamak için bir Rezervasyon No veya QR kodu girin.',
+      'qrReasonNotFound': 'Sistemde eşleşen bir rezervasyon bulunamadı.',
+      'qrReasonNotActive':
+          'Rezervasyon artık aktif değil (tamamlandı, iptal edildi veya süresi doldu).',
+      'qrReasonLotBayMismatch':
+          'QR otopark veya alan kodu aktif rezervasyonla eşleşmiyor.',
+      'qrReasonExpired': 'Rezervasyon süresi dolmuş.',
+      'selectFacility': 'Otopark Seçin',
+      'tapBayToManage':
+          'Bakım modunu değiştirmek veya sensörü sıfırlamak için bir alana dokunun.',
+      'setMaintenanceMode': 'Bakım Moduna Al',
+      'returnToVacant': 'Alanı Müsaite Döndür',
+      'forceClearSensor': 'Sensörü Sıfırla ve Müsait Yap',
+      'bayUpdatedMessage': 'Park alanı durumu güncellendi.',
+      'bayStatus': 'Durum',
+      'bayType': 'Kategori',
+      'lastUpdated': 'Son Güncelleme',
+      'assignedPlate': 'Atanan Plaka',
+      'assignedBooking': 'Rezervasyon Ref',
+      'driverLabel': 'Sürücü',
+      'plateLabel': 'Plaka',
+      'amountPaid': 'Ödenen',
+      'zoneNorthEntry': 'Kuzey Çevre (Giriş)',
+      'zoneWestAda': 'Batı Engelli Erişim Bölgesi',
+      'zoneCentralEv': 'Merkez Ada (EV 22kW)',
+      'zoneEastPerimeter': 'Doğu Çevre',
+      'zoneSouthExit': 'Güney Çevre (Çıkış)',
+
+      // Modify Booking Sheet
+      'modifyBooking': 'Rezervasyonu Düzenle',
+      'modifyBookingSubtitle':
+          'Süreyi uzatın veya değiştirin ya da başka bir boş alana geçin.',
+      'durationHoursLabel': 'Toplam Süre (Saat)',
+      'durationHoursHint': '1 ile 24 saat arası',
+      'assignedBayLabel': 'Atanan Alan',
+      'assignedBayHint': 'örn. A01 veya B04',
+      'vacantBaysQuickPick': 'Müsait Alanlar',
+      'newEndTimeLabel': 'Yeni Bitiş Saati',
+      'updatedTotalLabel': 'Güncel Tutar',
+      'saveModification': 'Kaydet',
+      'savingModification': 'Güncelleniyor...',
+      'bookingModifiedSuccess': 'Rezervasyon başarıyla güncellendi.',
+      'modifyInvalidDuration': '1 ile 24 saat arasında geçerli bir süre girin.',
+      'modifyEndTimePast': 'Yeni bitiş saati gelecekte olmalıdır.',
+      'modifyInvalidSlot': 'Geçerli bir alan kodu girin (örn. A01, B04).',
+      'modifySlotUnavailable': 'Seçilen alan şu anda müsait değil.',
+      'modifyNoChanges':
+          'Kaydetmeden önce süreyi değiştirin veya farklı bir alan seçin.',
+
+      // Auth, Register & Owner Guard
+      'welcomeTitle': 'Parq’a Hoş Geldiniz',
+      'welcomeSubtitle':
+          'Boş park alanlarını anlık görün, hemen ayırtın ve kolayca giriş yapın.',
+      'continueWithGoogle': 'Google ile Devam Et',
+      'continueAsGuest': 'Misafir Olarak Devam Et',
+      'googleSyncNote':
+          'Rezervasyon ve geçmiş senkronizasyonu en iyi Google hesabıyla giriş yapıldığında çalışır.',
+      'signInWithEmail': 'E-posta ile Giriş Yap',
+      'hideEmailSignIn': 'E-posta Girişini Gizle',
+      'emailAddress': 'E-posta Adresi',
+      'emailHint': 'surucu@ornek.com',
+      'passwordLabel': 'Şifre',
+      'passwordHint': 'Şifrenizi girin',
+      'signInButton': 'Giriş Yap',
+      'noAccountPrompt': 'Hesabınız yok mu?',
+      'createAccount': 'Hesap Oluştur',
+      'joinParq': 'Parq’a Katılın',
+      'registerSubtitle':
+          'Hızlı kapı girişi için sürücü profilinizi ve araç plakanızı kaydedin.',
+      'firebaseLocalPreviewNotice':
+          'Firebase yerel olarak yapılandırılmamış. Hesap oluşturmak yerel önizleme oturumu başlatır.',
+      'registerFailed': 'Kayıt tamamlanamadı. Lütfen tekrar deneyin.',
+      'fullNameHint': 'Ahmet Yılmaz',
+      'fullNameMinChars': 'Lütfen adınızı ve soyadınızı girin.',
+      'registerEmailHint': 'ahmet.yilmaz@ornek.com',
+      'registerPhoneHint': '+90 555 019 9000',
+      'phoneInvalid': 'Lütfen geçerli bir telefon numarası girin.',
+      'vehiclePlateFieldLabel': 'Araç Plaka Numarası',
+      'vehiclePlateFieldHint': '34ABC123',
+      'vehiclePlateRequired': 'Lütfen araç plakanızı girin.',
+      'passwordMinHint': 'En az 6 karakter',
+      'confirmPasswordLabel': 'Şifreyi Onayla',
+      'confirmPasswordHint': 'Şifrenizi tekrar girin',
+      'passwordsDoNotMatch': 'Şifreler eşleşmiyor.',
+      'alreadyRegisteredPrompt': 'Zaten hesabınız var mı?',
+      'emailRequired': 'Lütfen e-posta adresinizi girin.',
+      'emailInvalid': 'Lütfen geçerli bir e-posta adresi girin.',
+      'passwordRequired': 'Lütfen şifrenizi girin.',
+      'passwordTooShort': 'Şifre en az 6 karakter olmalıdır.',
+      'guestAuthDisabledError':
+          'Misafir girişi Firebase Console’da devre dışı (Anonim Giriş’i etkinleştirin).',
+      'googleSignInFailed':
+          'Google ile giriş tamamlanamadı. Lütfen tekrar deneyin.',
+      'signInGenericError': 'Şu anda giriş yapılamıyor. Lütfen tekrar deneyin.',
+      'showPassword': 'Şifreyi göster',
+      'hidePassword': 'Şifreyi gizle',
+      'ownerAccessDeniedTitle': 'Yönetici Yetkisi Gerekli',
+      'ownerAccessDeniedBody':
+          'Bu panel yalnızca yetkili Parq sahip hesabına açıktır.',
+      'guestProfileName': 'Misafir',
+
+      // Owner Control Center & Users Directory
+      'ownerDashboardTitle': 'Yönetici Kontrol Merkezi',
+      'ownerDashboardSubtitle':
+          'Kullanıcı rehberi, canlı aktivite ve otopark yönetimi',
+      'openOwnerDashboard': 'Yönetici Paneli',
+      'openOwnerDashboardSubtitle':
+          'Kullanıcıları, canlı aktiviteyi, rezervasyonları ve alanları yönetin',
+      'parkingOperations': 'Otopark İşlemleri',
+      'parkingOperationsSubtitle':
+          'Canlı metrikler, rezervasyonlar, QR kapı ve alan kontrolü',
+      'openOperations': 'Paneli Aç',
+      'kpiTotalUsers': 'Toplam Kullanıcı',
+      'kpiActiveNow': 'Şu An Aktif',
+      'kpiGuests': 'Misafirler',
+      'filterAllUsers': 'Tümü',
+      'filterActiveNow': 'Şu An Aktif',
+      'filterGuests': 'Misafirler',
+      'searchUsersHint': 'Ad, e-posta veya UID ile ara...',
+      'roleOwner': 'Sahip',
+      'roleUser': 'Kullanıcı',
+      'roleGuest': 'Misafir',
+      'guestSessionBadge': 'Misafir hesap',
+      'loadingUsers': 'Kullanıcı rehberi yükleniyor...',
+      'noUsersFound': 'Eşleşen kullanıcı bulunamadı.',
+      'noUsersYet': 'Henüz kayıtlı kullanıcı yok.',
+      'usersLoadErrorTitle': 'Kullanıcılar yüklenemedi',
+      'usersLoadErrorBody':
+          'Bağlantınızı veya Firestore kurallarını kontrol edip tekrar deneyin.',
+      'justNow': 'Şimdi',
+      'inactiveLabel': 'Pasif',
+      'pressBackAgainToExit': 'Çıkmak için tekrar geri basın',
+
+      // Expandable Search & History
+      'recentSearches': 'Son Aramalar',
+      'clearHistory': 'Geçmişi Temizle',
+      'searchFilterParqLots': 'Parq Alanları',
+      'searchFilterAvailableNow': 'Şimdi Müsait',
+      'searchFilterNearbyParking': 'Yakın Otopark',
+      'parqBadge': 'Parq',
+      'localParqResults': 'Canlı Parq Otoparkları',
+      'externalPlaceResults': 'Yerler ve Adresler',
+      'searchingPlaces': 'Yerler aranıyor...',
+      'noSearchResults': 'Eşleşen otopark veya yer bulunamadı.',
+      'searchRateLimited':
+          'Arama geçici olarak sınırlandırıldı. Yerel sonuçlar gösteriliyor.',
+      'typeToSearchHint': 'Parq otoparkları, semtler veya mekanlar arayın',
+
+      // Offline Cache & Retry States
+      'offlineBannerText': 'İnternet bağlantısı yok — önbellek verisi gösteriliyor',
+      'cachedDataLabel': 'Önbellek verisi',
+      'cachedUpdatedPrefix': 'Önbellek • Güncelleme',
+      'searchErrorTitle': 'Adres araması başarısız oldu',
+      'overpassErrorMessage':
+          'Yakındaki otoparklar alınamadı. Kayıtlı alanlar gösteriliyor.',
+      'osrmErrorMessage':
+          'Rota hizmeti kullanılamıyor — tahmini mesafe gösteriliyor.',
+      'tileLoadWarning': 'Bazı harita kareleri yüklenemedi.',
+      'gpsErrorBanner': 'GPS konumu alınamadı.',
+      'firebaseLotsError': 'Canlı otoparklar senkronize edilemedi.',
+      'bookingsLoadError': 'Canlı rezervasyonlar yüklenemedi.',
+      'couldNotOpenNavigation': 'Navigasyon açılamadı.',
+      'navigationUnavailable': 'Bu cihazda navigasyon kullanılamıyor.',
     },
   };
 }
@@ -683,13 +1403,274 @@ class _RtlWidgetsLocalizations extends DefaultWidgetsLocalizations {
   TextDirection get textDirection => TextDirection.rtl;
 }
 
+class _TurkishMaterialLocalizations extends DefaultMaterialLocalizations {
+  const _TurkishMaterialLocalizations();
+
+  @override
+  String get okButtonLabel => 'Tamam';
+
+  @override
+  String get cancelButtonLabel => 'İptal';
+
+  @override
+  String get closeButtonLabel => 'Kapat';
+
+  @override
+  String get closeButtonTooltip => 'Kapat';
+
+  @override
+  String get backButtonTooltip => 'Geri';
+
+  @override
+  String get moreButtonTooltip => 'Daha fazla';
+
+  @override
+  String get searchFieldLabel => 'Ara';
+
+  @override
+  String get copyButtonLabel => 'Kopyala';
+
+  @override
+  String get cutButtonLabel => 'Kes';
+
+  @override
+  String get pasteButtonLabel => 'Yapıştır';
+
+  @override
+  String get selectAllButtonLabel => 'Tümünü seç';
+
+  @override
+  String get deleteButtonTooltip => 'Sil';
+
+  @override
+  String get saveButtonLabel => 'Kaydet';
+
+  @override
+  String get continueButtonLabel => 'Devam';
+
+  @override
+  String get modalBarrierDismissLabel => 'Kapat';
+
+  @override
+  String get openAppDrawerTooltip => 'Gezinme menüsünü aç';
+
+  @override
+  String get showMenuTooltip => 'Menüyü göster';
+
+  @override
+  String get refreshIndicatorSemanticLabel => 'Yenile';
+
+  @override
+  String get datePickerHelpText => 'Tarih seçin';
+
+  @override
+  String get dateInputLabel => 'Tarih girin';
+
+  @override
+  String get dateHelpText => 'gg.aa.yyyy';
+
+  @override
+  String get timePickerDialHelpText => 'Saat seçin';
+
+  @override
+  String get timePickerInputHelpText => 'Saat girin';
+
+  @override
+  String get timePickerHourLabel => 'Saat';
+
+  @override
+  String get timePickerMinuteLabel => 'Dakika';
+
+  @override
+  String get invalidDateFormatLabel => 'Geçersiz tarih biçimi.';
+
+  @override
+  String get invalidDateRangeLabel => 'Geçersiz aralık.';
+
+  @override
+  String get invalidTimeLabel => 'Geçerli bir saat girin';
+
+  @override
+  int get firstDayOfWeekIndex => 1; // Monday
+
+  @override
+  String get nextMonthTooltip => 'Sonraki ay';
+
+  @override
+  String get previousMonthTooltip => 'Önceki ay';
+
+  @override
+  String get nextPageTooltip => 'Sonraki sayfa';
+
+  @override
+  String get previousPageTooltip => 'Önceki sayfa';
+
+  @override
+  String get clearButtonTooltip => 'Metni temizle';
+
+  @override
+  String get hideAccountsLabel => 'Hesapları gizle';
+
+  @override
+  String get showAccountsLabel => 'Hesapları göster';
+
+  @override
+  String get licensesPageTitle => 'Lisanslar';
+
+  @override
+  String get dialogLabel => 'İletişim kutusu';
+
+  @override
+  String get alertDialogLabel => 'Uyarı';
+
+  @override
+  String get signedInLabel => 'Giriş yapıldı';
+
+  @override
+  String get bottomSheetLabel => 'Alt sayfa';
+
+  @override
+  String get menuBarMenuLabel => 'Menü çubuğu';
+
+  @override
+  String get keyboardKeySelect => 'Seç';
+
+  @override
+  String get scrimLabel => 'Örtü';
+
+  @override
+  String scrimOnTapHint(String modalRouteContentName) =>
+      '$modalRouteContentName öğesini kapat';
+
+  @override
+  String tabLabel({required int tabIndex, required int tabCount}) =>
+      'Sekme $tabIndex / $tabCount';
+
+  static const List<String> _trMonths = <String>[
+    'Ocak',
+    'Şubat',
+    'Mart',
+    'Nisan',
+    'Mayıs',
+    'Haziran',
+    'Temmuz',
+    'Ağustos',
+    'Eylül',
+    'Ekim',
+    'Kasım',
+    'Aralık',
+  ];
+
+  static const List<String> _trShortMonths = <String>[
+    'Oca',
+    'Şub',
+    'Mar',
+    'Nis',
+    'May',
+    'Haz',
+    'Tem',
+    'Ağu',
+    'Eyl',
+    'Eki',
+    'Kas',
+    'Ara',
+  ];
+
+  static const List<String> _trWeekdays = <String>[
+    'Pazar',
+    'Pazartesi',
+    'Salı',
+    'Çarşamba',
+    'Perşembe',
+    'Cuma',
+    'Cumartesi',
+  ];
+
+  @override
+  List<String> get narrowWeekdays => const <String>[
+        'P',
+        'P',
+        'S',
+        'Ç',
+        'P',
+        'C',
+        'C',
+      ];
+
+  @override
+  String formatMonthYear(DateTime date) =>
+      '${_trMonths[date.month - 1]} ${date.year}';
+
+  @override
+  String formatShortMonthDay(DateTime date) =>
+      '${date.day} ${_trShortMonths[date.month - 1]}';
+
+  @override
+  String formatMediumDate(DateTime date) =>
+      '${date.day} ${_trShortMonths[date.month - 1]} ${date.year}';
+
+  @override
+  String formatFullDate(DateTime date) =>
+      '${date.day} ${_trMonths[date.month - 1]} ${date.year} ${_trWeekdays[date.weekday % 7]}';
+
+  @override
+  String formatShortDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+
+  @override
+  String formatCompactDate(DateTime date) =>
+      '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+}
+
+class _TurkishCupertinoLocalizations extends DefaultCupertinoLocalizations {
+  const _TurkishCupertinoLocalizations();
+
+  @override
+  String get alertDialogLabel => 'Uyarı';
+
+  @override
+  String get copyButtonLabel => 'Kopyala';
+
+  @override
+  String get cutButtonLabel => 'Kes';
+
+  @override
+  String get pasteButtonLabel => 'Yapıştır';
+
+  @override
+  String get selectAllButtonLabel => 'Tümünü seç';
+
+  @override
+  String get todayLabel => 'Bugün';
+
+  @override
+  String get modalBarrierDismissLabel => 'Kapat';
+
+  @override
+  String get searchTextFieldPlaceholderLabel => 'Ara';
+
+  @override
+  String get clearButtonLabel => 'Temizle';
+
+  @override
+  String get cancelButtonLabel => 'İptal';
+
+  @override
+  String get backButtonLabel => 'Geri';
+
+  @override
+  DatePickerDateOrder get datePickerDateOrder => DatePickerDateOrder.dmy;
+}
+
+bool _isSupportedCode(String languageCode) =>
+    languageCode == 'en' || languageCode == 'ar' || languageCode == 'tr';
+
 class _AppWidgetsLocalizationsDelegate
     extends LocalizationsDelegate<WidgetsLocalizations> {
   const _AppWidgetsLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) =>
-      locale.languageCode == 'en' || locale.languageCode == 'ar';
+  bool isSupported(Locale locale) => _isSupportedCode(locale.languageCode);
 
   @override
   Future<WidgetsLocalizations> load(Locale locale) {
@@ -709,13 +1690,14 @@ class _AppMaterialLocalizationsDelegate
   const _AppMaterialLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) =>
-      locale.languageCode == 'en' || locale.languageCode == 'ar';
+  bool isSupported(Locale locale) => _isSupportedCode(locale.languageCode);
 
   @override
   Future<MaterialLocalizations> load(Locale locale) {
     return SynchronousFuture<MaterialLocalizations>(
-      const DefaultMaterialLocalizations(),
+      locale.languageCode == 'tr'
+          ? const _TurkishMaterialLocalizations()
+          : const DefaultMaterialLocalizations(),
     );
   }
 
@@ -728,13 +1710,14 @@ class _AppCupertinoLocalizationsDelegate
   const _AppCupertinoLocalizationsDelegate();
 
   @override
-  bool isSupported(Locale locale) =>
-      locale.languageCode == 'en' || locale.languageCode == 'ar';
+  bool isSupported(Locale locale) => _isSupportedCode(locale.languageCode);
 
   @override
   Future<CupertinoLocalizations> load(Locale locale) {
     return SynchronousFuture<CupertinoLocalizations>(
-      const DefaultCupertinoLocalizations(),
+      locale.languageCode == 'tr'
+          ? const _TurkishCupertinoLocalizations()
+          : const DefaultCupertinoLocalizations(),
     );
   }
 

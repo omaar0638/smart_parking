@@ -6,6 +6,7 @@ import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/language_switcher.dart';
 import '../splash_screen.dart';
 import 'register_screen.dart';
 
@@ -97,7 +98,10 @@ class _LoginScreenState extends State<LoginScreen> {
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = AuthService.getReadableErrorMessage(error);
+        _errorMessage = AuthService.getReadableErrorMessage(
+          error,
+          languageCode: l10n.languageCode,
+        );
       });
     } catch (_) {
       if (!mounted) return;
@@ -151,7 +155,10 @@ class _LoginScreenState extends State<LoginScreen> {
             error.code == 'admin-restricted-operation') {
           _errorMessage = l10n.t('guestAuthDisabledError');
         } else {
-          _errorMessage = AuthService.getReadableErrorMessage(error);
+          _errorMessage = AuthService.getReadableErrorMessage(
+            error,
+            languageCode: l10n.languageCode,
+          );
         }
       });
     } catch (_) {
@@ -211,7 +218,10 @@ class _LoginScreenState extends State<LoginScreen> {
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = AuthService.getReadableErrorMessage(error);
+        _errorMessage = AuthService.getReadableErrorMessage(
+          error,
+          languageCode: l10n.languageCode,
+        );
       });
     } catch (_) {
       if (!mounted) return;
@@ -254,12 +264,21 @@ class _LoginScreenState extends State<LoginScreen> {
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+              padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: LanguageMenuButton(
+                        buttonKey: Key('login_language_switcher'),
+                        itemKeyPrefix: 'login_lang',
+                        pillStyle: true,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Center(
                       child: Column(
                         children: [

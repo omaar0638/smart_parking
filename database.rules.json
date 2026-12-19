@@ -7,8 +7,8 @@
       ".write": "auth != null && auth.token.email != null && auth.token.email.toLowerCase() == 'adminparq@gmail.com'",
       "$lotId": {
         "$slotId": {
-          ".write": "auth != null && ((auth.token.email != null && auth.token.email.toLowerCase() == 'adminparq@gmail.com') || (data.child('status').val() != 'maintenance' && (newData.child('status').val() == 'available' || newData.child('status').val() == 'reserved')))",
-          ".validate": "newData.hasChildren(['slot_id', 'status', 'last_updated']) && (newData.child('status').val() == 'available' || newData.child('status').val() == 'occupied' || newData.child('status').val() == 'reserved' || newData.child('status').val() == 'maintenance')"
+          ".write": "auth != null && ((auth.token.email != null && auth.token.email.toLowerCase() == 'adminparq@gmail.com') || (data.child('status').val() != 'maintenance' && data.child('status').val() != 'occupied' && ((newData.child('status').val() == 'reserved' && (!data.exists() || data.child('status').val() == 'available') && newData.child('booking_id').isString() && newData.child('booking_id').val().length > 0) || (newData.child('status').val() == 'available' && data.child('status').val() == 'reserved'))))",
+          ".validate": "newData.hasChildren(['slot_id', 'status', 'last_updated']) && newData.child('slot_id').isString() && newData.child('slot_id').val() == $slotId && newData.child('last_updated').isString() && (newData.child('status').val() == 'available' || newData.child('status').val() == 'occupied' || newData.child('status').val() == 'reserved' || newData.child('status').val() == 'maintenance') && (!newData.hasChild('plate_number') || (newData.child('plate_number').isString() && newData.child('plate_number').val().length <= 24)) && (!newData.hasChild('booking_id') || (newData.child('booking_id').isString() && newData.child('booking_id').val().length <= 128))"
         }
       }
     }

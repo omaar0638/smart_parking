@@ -118,7 +118,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         phone: result.phone,
         defaultPlateNumber: result.plate,
       );
-      _showSnackBar('Profile updated.');
+      _showSnackBar(AppLocalizations.of(context).t('profileUpdated'));
     }
   }
 
@@ -138,14 +138,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           label: result.label,
           setAsDefault: result.isDefault,
         );
-        _showSnackBar('Vehicle added.');
+        _showSnackBar(AppLocalizations.of(context).t('vehicleAdded'));
       } else {
         appState.updateVehicle(
           id: existing.id,
           plateNumber: result.plate,
           label: result.label,
         );
-        _showSnackBar('Vehicle updated.');
+        _showSnackBar(AppLocalizations.of(context).t('vehicleUpdated'));
       }
     }
   }
@@ -164,7 +164,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         expiry: result.expiry,
         setAsDefault: result.setAsDefault,
       );
-      _showSnackBar('Payment card added.');
+      _showSnackBar(AppLocalizations.of(context).t('cardAdded'));
     }
   }
 
@@ -174,34 +174,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(l10n.t('aboutTitle')),
-        content: const SingleChildScrollView(
+        content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Parq — Smart Parking (v1.0.0)',
-                style: TextStyle(fontWeight: FontWeight.w700),
+                l10n.t('aboutVersionHeading'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
-              SizedBox(height: 10),
-              Text(
-                '• Live LOT-01 Architectural CAD floorplan synced via Firebase Realtime Database.',
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• 15-minute arrival grace period included on every active bay reservation.',
-              ),
-              SizedBox(height: 6),
-              Text(
-                '• Support hours: 24/7 Gate Control Desk (SEC-NW) & EV 22kW monitoring.',
-              ),
+              const SizedBox(height: 10),
+              Text(l10n.t('aboutBulletCad')),
+              const SizedBox(height: 6),
+              Text(l10n.t('aboutBulletGrace')),
+              const SizedBox(height: 6),
+              Text(l10n.t('aboutBulletSupport')),
             ],
           ),
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
+            child: Text(l10n.t('close')),
           ),
         ],
       ),
@@ -244,6 +238,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Continue invoking local sign-out callback cleanly.
       }
     }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
     widget.onSignedOut?.call();
   }
 
@@ -560,37 +558,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             horizontal: 16,
                             vertical: 8,
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Icon(Icons.translate_rounded, size: 20),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  l10n.t('language'),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 15,
+                              Row(
+                                children: [
+                                  const Icon(Icons.translate_rounded, size: 20),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      l10n.t('language'),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 15,
+                                      ),
+                                    ),
                                   ),
-                                ),
+                                ],
                               ),
+                              const SizedBox(height: 10),
                               Wrap(
                                 spacing: 8,
+                                runSpacing: 8,
                                 children: [
+                                  ChoiceChip(
+                                    key: const Key('language_tr'),
+                                    label: const Text('Türkçe'),
+                                    selected: appState.languageCode == 'tr',
+                                    onSelected: (_) =>
+                                        appState.setLanguageCode('tr'),
+                                  ),
                                   ChoiceChip(
                                     key: const Key('language_en'),
                                     label: const Text('English'),
-                                    selected:
-                                        appState.selectedLanguage == 'English',
+                                    selected: appState.languageCode == 'en',
                                     onSelected: (_) =>
-                                        appState.setSelectedLanguage('English'),
+                                        appState.setLanguageCode('en'),
                                   ),
                                   ChoiceChip(
                                     key: const Key('language_ar'),
                                     label: const Text('العربية'),
-                                    selected:
-                                        appState.selectedLanguage == 'العربية',
+                                    selected: appState.languageCode == 'ar',
                                     onSelected: (_) =>
-                                        appState.setSelectedLanguage('العربية'),
+                                        appState.setLanguageCode('ar'),
                                   ),
                                 ],
                               ),
@@ -780,14 +790,14 @@ class _VehicleRow extends StatelessWidget {
             ),
           IconButton(
             key: Key('edit_vehicle_${vehicle.id}'),
-            tooltip: 'Edit vehicle',
+            tooltip: l10n.t('editVehicle'),
             onPressed: onEdit,
             icon: const Icon(Icons.edit_outlined, size: 19),
             visualDensity: VisualDensity.compact,
           ),
           IconButton(
             key: Key('delete_vehicle_${vehicle.id}'),
-            tooltip: 'Delete vehicle',
+            tooltip: l10n.t('deleteVehicle'),
             onPressed: onDelete,
             icon: const Icon(Icons.delete_outline_rounded, size: 19),
             visualDensity: VisualDensity.compact,
@@ -899,7 +909,7 @@ class _PaymentMethodRow extends StatelessWidget {
           if (canRemove)
             IconButton(
               key: Key('remove_payment_${method.id}'),
-              tooltip: 'Remove payment method',
+              tooltip: l10n.t('removePaymentMethod'),
               onPressed: onRemove,
               icon: const Icon(Icons.delete_outline_rounded, size: 19),
               visualDensity: VisualDensity.compact,
@@ -955,6 +965,9 @@ class _ThemeOptionButton extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -1009,8 +1022,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return AlertDialog(
-      title: const Text('Edit Profile'),
+      title: Text(l10n.t('editProfile')),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1020,13 +1034,13 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
               TextFormField(
                 key: const Key('edit_profile_name_field'),
                 controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'Full Name',
-                  prefixIcon: Icon(Icons.person_outline_rounded),
+                decoration: InputDecoration(
+                  labelText: l10n.t('fullName'),
+                  prefixIcon: const Icon(Icons.person_outline_rounded),
                 ),
                 validator: (value) {
                   if ((value ?? '').trim().isEmpty) {
-                    return 'Please enter your name.';
+                    return l10n.t('fullNameRequired');
                   }
                   return null;
                 },
@@ -1036,9 +1050,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                 key: const Key('edit_profile_phone_field'),
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Phone Number',
-                  prefixIcon: Icon(Icons.phone_outlined),
+                decoration: InputDecoration(
+                  labelText: l10n.t('phoneNumber'),
+                  prefixIcon: const Icon(Icons.phone_outlined),
                 ),
               ),
               const SizedBox(height: 12),
@@ -1046,14 +1060,14 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                 key: const Key('edit_profile_plate_field'),
                 controller: _plateController,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Default Vehicle Plate',
-                  prefixIcon: Icon(Icons.directions_car_outlined),
+                decoration: InputDecoration(
+                  labelText: l10n.t('defaultVehiclePlate'),
+                  prefixIcon: const Icon(Icons.directions_car_outlined),
                 ),
                 validator: (value) {
                   final trimmed = (value ?? '').trim();
                   if (trimmed.isNotEmpty && trimmed.length < 3) {
-                    return 'Plate must be at least 3 characters.';
+                    return l10n.t('plateMinChars');
                   }
                   return null;
                 },
@@ -1065,7 +1079,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.t('cancel')),
         ),
         FilledButton(
           key: const Key('save_profile_button'),
@@ -1078,7 +1092,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
               ));
             }
           },
-          child: const Text('Save Changes'),
+          child: Text(l10n.t('saveChanges')),
         ),
       ],
     );
@@ -1118,9 +1132,10 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final isCreate = widget.existing == null;
     return AlertDialog(
-      title: Text(isCreate ? 'Add Vehicle' : 'Edit Vehicle'),
+      title: Text(isCreate ? l10n.t('addVehicle') : l10n.t('editVehicle')),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1131,15 +1146,15 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
                 key: const Key('vehicle_dialog_plate_field'),
                 controller: _plateController,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'License Plate',
-                  hintText: 'e.g. 06 ANK 550',
-                  prefixIcon: Icon(Icons.pin_outlined),
+                decoration: InputDecoration(
+                  labelText: l10n.t('licensePlateLabel'),
+                  hintText: l10n.t('licensePlateHint'),
+                  prefixIcon: const Icon(Icons.pin_outlined),
                 ),
                 validator: (value) {
                   final trimmed = (value ?? '').trim();
                   if (trimmed.length < 3) {
-                    return 'Enter at least 3 characters.';
+                    return l10n.t('minThreeChars');
                   }
                   return null;
                 },
@@ -1148,10 +1163,10 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
               TextFormField(
                 key: const Key('vehicle_dialog_label_field'),
                 controller: _labelController,
-                decoration: const InputDecoration(
-                  labelText: 'Vehicle Label',
-                  hintText: 'e.g. Family SUV',
-                  prefixIcon: Icon(Icons.directions_car_outlined),
+                decoration: InputDecoration(
+                  labelText: l10n.t('vehicleLabel'),
+                  hintText: l10n.t('vehicleLabelHint'),
+                  prefixIcon: const Icon(Icons.directions_car_outlined),
                 ),
               ),
               if (isCreate) ...[
@@ -1159,7 +1174,7 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _setAsDefault,
-                  title: const Text('Set as default vehicle'),
+                  title: Text(l10n.t('setAsDefaultVehicle')),
                   onChanged: (value) =>
                       setState(() => _setAsDefault = value ?? false),
                 ),
@@ -1171,7 +1186,7 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.t('cancel')),
         ),
         FilledButton(
           key: const Key('confirm_save_vehicle_button'),
@@ -1184,7 +1199,7 @@ class _VehicleEditorDialogState extends State<_VehicleEditorDialog> {
               ));
             }
           },
-          child: const Text('Save Vehicle'),
+          child: Text(l10n.t('saveVehicle')),
         ),
       ],
     );
@@ -1215,8 +1230,9 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return AlertDialog(
-      title: const Text('Add Payment Card'),
+      title: Text(l10n.t('addPaymentCard')),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -1225,9 +1241,9 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
             children: [
               DropdownButtonFormField<String>(
                 initialValue: _selectedBrand,
-                decoration: const InputDecoration(
-                  labelText: 'Card Network',
-                  prefixIcon: Icon(Icons.credit_card_rounded),
+                decoration: InputDecoration(
+                  labelText: l10n.t('cardNetwork'),
+                  prefixIcon: const Icon(Icons.credit_card_rounded),
                 ),
                 items: const <DropdownMenuItem<String>>[
                   DropdownMenuItem(value: 'Visa', child: Text('Visa')),
@@ -1248,15 +1264,15 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
                 key: const Key('card_number_input'),
                 controller: _numberController,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Card Number or Last 4 Digits',
-                  hintText: 'e.g. 5512',
-                  prefixIcon: Icon(Icons.numbers_rounded),
+                decoration: InputDecoration(
+                  labelText: l10n.t('cardNumberOrLast4'),
+                  hintText: l10n.t('cardNumberHint'),
+                  prefixIcon: const Icon(Icons.numbers_rounded),
                 ),
                 validator: (value) {
                   final digits = (value ?? '').replaceAll(RegExp(r'\D'), '');
                   if (digits.length < 4) {
-                    return 'Enter at least 4 digits.';
+                    return l10n.t('cardNumberMinDigits');
                   }
                   return null;
                 },
@@ -1265,16 +1281,16 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
               TextFormField(
                 key: const Key('card_expiry_input'),
                 controller: _expiryController,
-                decoration: const InputDecoration(
-                  labelText: 'Expiry (MM/YY)',
-                  prefixIcon: Icon(Icons.date_range_rounded),
+                decoration: InputDecoration(
+                  labelText: l10n.t('expiryMmYy'),
+                  prefixIcon: const Icon(Icons.date_range_rounded),
                 ),
               ),
               const SizedBox(height: 8),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: _setAsDefault,
-                title: const Text('Use as default payment method'),
+                title: Text(l10n.t('useAsDefaultPayment')),
                 onChanged: (value) =>
                     setState(() => _setAsDefault = value ?? true),
               ),
@@ -1285,7 +1301,7 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(l10n.t('cancel')),
         ),
         FilledButton(
           key: const Key('confirm_add_card_button'),
@@ -1299,7 +1315,7 @@ class _AddPaymentCardDialogState extends State<_AddPaymentCardDialog> {
               ));
             }
           },
-          child: const Text('Save Card'),
+          child: Text(l10n.t('saveCard')),
         ),
       ],
     );

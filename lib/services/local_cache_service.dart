@@ -39,7 +39,16 @@ class CachedMapCamera {
     final lat = (json['lat'] as num?)?.toDouble();
     final lng = (json['lng'] as num?)?.toDouble();
     final zoom = (json['zoom'] as num?)?.toDouble();
-    if (lat == null || lng == null || zoom == null) {
+    if (lat == null ||
+        lng == null ||
+        zoom == null ||
+        !lat.isFinite ||
+        !lng.isFinite ||
+        !zoom.isFinite ||
+        lat < -90.0 ||
+        lat > 90.0 ||
+        lng < -180.0 ||
+        lng > 180.0) {
       return null;
     }
     final savedAtMs = (json['savedAtMs'] as num?)?.toInt();
@@ -136,10 +145,22 @@ class CachedLotSnapshot {
         name.isEmpty ||
         lat == null ||
         lng == null ||
+        !lat.isFinite ||
+        !lng.isFinite ||
+        lat < -90.0 ||
+        lat > 90.0 ||
+        lng < -180.0 ||
+        lng > 180.0 ||
         totalCount == null ||
-        vacantCount == null) {
+        vacantCount == null ||
+        totalCount < 0 ||
+        vacantCount < 0) {
       return null;
     }
+    final rawPrice = (json['pricePerHour'] as num?)?.toDouble();
+    final safePrice = (rawPrice != null && rawPrice.isFinite && rawPrice >= 0)
+        ? rawPrice
+        : 15.0;
     final updatedAtMs = (json['updatedAtMs'] as num?)?.toInt();
     return CachedLotSnapshot(
       id: id,
@@ -148,8 +169,8 @@ class CachedLotSnapshot {
       lat: lat,
       lng: lng,
       totalCount: totalCount,
-      vacantCount: vacantCount,
-      pricePerHour: (json['pricePerHour'] as num?)?.toDouble() ?? 15.0,
+      vacantCount: vacantCount.clamp(0, totalCount),
+      pricePerHour: safePrice,
       updatedAt: updatedAtMs != null
           ? DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true)
           : DateTime.now().toUtc(),

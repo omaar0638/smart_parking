@@ -404,20 +404,51 @@ class AppTheme {
     }
   }
 
-  /// Returns a localized label for [status] (`en` / `ar`).
+  /// Returns a localized label for [status] (`en` / `ar` / `tr`).
   static String statusLabelLocalized(
     SlotStatus status, {
     bool isArabic = false,
+    String? languageCode,
   }) {
+    final code = languageCode ?? (isArabic ? 'ar' : 'en');
     switch (status) {
       case SlotStatus.available:
-        return isArabic ? 'متاح' : 'Available';
+        if (code == 'ar') return 'متاح';
+        if (code == 'tr') return 'Müsait';
+        return 'Available';
       case SlotStatus.occupied:
-        return isArabic ? 'مشغول' : 'Occupied';
+        if (code == 'ar') return 'مشغول';
+        if (code == 'tr') return 'Dolu';
+        return 'Occupied';
       case SlotStatus.reserved:
-        return isArabic ? 'محجوز' : 'Reserved';
+        if (code == 'ar') return 'محجوز';
+        if (code == 'tr') return 'Rezerve';
+        return 'Reserved';
       case SlotStatus.maintenance:
-        return isArabic ? 'صيانة' : 'Maintenance';
+        if (code == 'ar') return 'صيانة';
+        if (code == 'tr') return 'Bakımda';
+        return 'Maintenance';
+    }
+  }
+
+  /// Returns a localized user-facing label for [type] (`en` / `ar` / `tr`).
+  static String slotTypeLabelLocalized(
+    SlotType type, {
+    String languageCode = 'en',
+  }) {
+    switch (type) {
+      case SlotType.standard:
+        if (languageCode == 'ar') return 'عادي';
+        if (languageCode == 'tr') return 'Standart';
+        return 'Standard';
+      case SlotType.disabled:
+        if (languageCode == 'ar') return 'ذوو الإعاقة';
+        if (languageCode == 'tr') return 'Engelli';
+        return 'Disabled';
+      case SlotType.evCharging:
+        if (languageCode == 'ar') return 'شحن كهربائي';
+        if (languageCode == 'tr') return 'EV Şarj';
+        return 'EV Charging';
     }
   }
 

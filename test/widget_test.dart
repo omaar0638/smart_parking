@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_parking/core/app_config.dart';
+import 'package:smart_parking/core/app_localizations.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
@@ -2109,6 +2110,250 @@ void main() {
           find.byKey(const Key('cad_floorplan_repaint_boundary')),
           findsOneWidget,
         );
+      },
+    );
+
+    test(
+      'AppLocalizations has exact 3-way key parity across en, ar, and tr with no empty values',
+      () {
+        final enMap = AppLocalizations.stringsForLanguage('en');
+        final arMap = AppLocalizations.stringsForLanguage('ar');
+        final trMap = AppLocalizations.stringsForLanguage('tr');
+
+        final enKeys = AppLocalizations.keysForLanguage('en');
+        final arKeys = AppLocalizations.keysForLanguage('ar');
+        final trKeys = AppLocalizations.keysForLanguage('tr');
+
+        expect(enKeys, isNotEmpty);
+        expect(arKeys.difference(enKeys), isEmpty);
+        expect(enKeys.difference(arKeys), isEmpty);
+        expect(trKeys.difference(enKeys), isEmpty);
+        expect(enKeys.difference(trKeys), isEmpty);
+        expect(AppLocalizations.keyCount, enKeys.length);
+
+        for (final entry in <String, Map<String, String>>{
+          'en': enMap,
+          'ar': arMap,
+          'tr': trMap,
+        }.entries) {
+          for (final kv in entry.value.entries) {
+            expect(
+              kv.value.trim(),
+              isNotEmpty,
+              reason: 'Empty translation for ${entry.key}.${kv.key}',
+            );
+          }
+        }
+
+        const trL10n = AppLocalizations('tr');
+        expect(trL10n.textDirection, TextDirection.ltr);
+        expect(trL10n.isTurkish, isTrue);
+        expect(trL10n.isArabic, isFalse);
+        expect(trL10n.freeSlotsLabel(4, 10), '4/10 Boş');
+        expect(trL10n.defaultPlateLabel('06ANK01'), 'Varsayılan Plaka: 06ANK01');
+        expect(trL10n.t('justNow'), 'Şimdi');
+        final refNow = DateTime.utc(2026, 12, 19, 20, 0);
+        expect(
+          trL10n.formatRelativeTime(
+            refNow.subtract(const Duration(minutes: 5)),
+            now: refNow,
+          ),
+          '5 dk önce',
+        );
+        expect(
+          trL10n.formatRelativeTime(
+            refNow.subtract(const Duration(hours: 2)),
+            now: refNow,
+          ),
+          '2 sa önce',
+        );
+        expect(
+          trL10n.formatRelativeTime(
+            refNow.subtract(const Duration(days: 3)),
+            now: refNow,
+          ),
+          '3 gün önce',
+        );
+        expect(
+          AppStateController.resolveInitialLanguageCode(
+            savedCode: 'tr',
+            deviceLocale: const Locale('en'),
+          ),
+          'tr',
+        );
+        expect(
+          AppStateController.resolveInitialLanguageCode(
+            savedCode: null,
+            deviceLocale: const Locale('tr', 'TR'),
+          ),
+          'tr',
+        );
+        expect(
+          AppStateController.resolveInitialLanguageCode(
+            savedCode: null,
+            deviceLocale: const Locale('ar', 'SA'),
+          ),
+          'ar',
+        );
+        expect(
+          AppStateController.resolveInitialLanguageCode(
+            savedCode: null,
+            deviceLocale: const Locale('de', 'DE'),
+          ),
+          'en',
+        );
+      },
+    );
+
+    test(
+      'NominatimSearchHelper sends active locale code in accept-language header',
+      () async {
+        final capturedAcceptLanguages = <String?>[];
+        final mockClient = MockClient((request) async {
+          capturedAcceptLanguages.add(
+            request.url.queryParameters['accept-language'],
+          );
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(<dynamic>[])),
+            200,
+            headers: const <String, String>{
+              'content-type': 'application/json; charset=utf-8',
+            },
+          );
+        });
+
+        final helper = NominatimSearchHelper(client: mockClient);
+        await helper.searchPlaces('kizilay', languageCode: 'tr');
+        await helper.searchPlaces('kizilay', languageCode: 'ar');
+        await helper.searchPlaces('kizilay', languageCode: 'en');
+
+        expect(capturedAcceptLanguages, <String?>['tr,en', 'ar,en', 'en']);
+      },
+    );
+
+    testWidgets(
+      'LoginScreen language switcher toggles live between TR, AR (RTL), and EN and persists to SharedPreferences',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+            persistPreferences: true,
+          ),
+        );
+
+        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('login_language_switcher')), findsOneWidget);
+        expect(find.text('Welcome to Parq'), findsOneWidget);
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+          const Locale('en'),
+        );
+
+        // Switch to Turkish (LTR)
+        await tester.tap(find.byKey(const Key('login_language_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login_lang_tr')));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+          const Locale('tr'),
+        );
+        expect(
+          Directionality.of(tester.element(find.text('Parq’a Hoş Geldiniz'))),
+          TextDirection.ltr,
+        );
+        expect(find.text('Google ile Devam Et'), findsOneWidget);
+        expect(find.text('Misafir Olarak Devam Et'), findsOneWidget);
+        var prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(AppStateController.languageCodePrefsKey), 'tr');
+
+        // Switch to Arabic (RTL)
+        await tester.tap(find.byKey(const Key('login_language_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login_lang_ar')));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+          const Locale('ar'),
+        );
+        expect(
+          Directionality.of(tester.element(find.text('مرحباً بك في Parq'))),
+          TextDirection.rtl,
+        );
+        prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(AppStateController.languageCodePrefsKey), 'ar');
+
+        // Switch back to English (LTR)
+        await tester.tap(find.byKey(const Key('login_language_switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('login_lang_en')));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
+          const Locale('en'),
+        );
+        expect(
+          Directionality.of(tester.element(find.text('Welcome to Parq'))),
+          TextDirection.ltr,
+        );
+        prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString(AppStateController.languageCodePrefsKey), 'en');
+      },
+    );
+
+    testWidgets(
+      'SettingsScreen displays Turkish, English, and Arabic choices and switches live without overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final controller = AppStateController();
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => MaterialApp(
+                locale: controller.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: const SettingsScreen(firebaseAvailable: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('language_tr')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('language_tr')), findsOneWidget);
+        expect(find.byKey(const Key('language_en')), findsOneWidget);
+        expect(find.byKey(const Key('language_ar')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('language_tr')));
+        await tester.pumpAndSettle();
+
+        expect(controller.languageCode, 'tr');
+        expect(find.text('Hesap ve Ayarlar'), findsOneWidget);
+        expect(find.text('Dil'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });
