@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_slot_model.dart';
@@ -204,7 +205,30 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   String _readableError(Object error) {
+    final l10n = AppLocalizations.of(context);
+    if (error is FirebaseException) {
+      debugPrint(
+        '[BookingScreen] FirebaseException (${error.plugin}/${error.code}): ${error.message}',
+      );
+      if (error.code == 'permission-denied') {
+        return l10n.t('bookingPermissionDenied');
+      }
+      if (error.code == 'unauthenticated') {
+        return l10n.t('bookingSignInRequired');
+      }
+      if (error.code == 'unavailable' ||
+          error.code == 'network-request-failed' ||
+          error.code == 'deadline-exceeded') {
+        return l10n.t('bookingNetworkError');
+      }
+    }
     final raw = error.toString().trim();
+    final lower = raw.toLowerCase();
+    if (lower.contains('permission-denied') ||
+        lower.contains("doesn't have permission")) {
+      debugPrint('[BookingScreen] Raw permission error: $raw');
+      return l10n.t('bookingPermissionDenied');
+    }
     if (raw.startsWith('Bad state: ')) {
       return raw.substring('Bad state: '.length);
     }
@@ -231,13 +255,22 @@ class _BookingScreenState extends State<BookingScreen> {
     required DateTime startUtc,
     required DateTime endUtc,
     required double totalCost,
+    String plateNumber = '',
   }) async {
+    final localBooking = _buildLocalBooking(
+      userId: userId,
+      startUtc: startUtc,
+      endUtc: endUtc,
+      totalCost: totalCost,
+      plateNumber: plateNumber,
+    );
     try {
       final currentSlots = await parkingService
           .fetchSlotsOnce(_rtdbLotId)
           .timeout(const Duration(seconds: 5));
       for (final slot in currentSlots) {
-        if (slot.slotId == widget.slotId && !slot.isAvailable) {
+        if (slot.slotId == ParkingSlotModel.normalizeSlotId(widget.slotId) &&
+            !slot.isAvailable) {
           throw StateError(
             'Slot ${widget.slotId} is currently ${slot.status.value} and cannot be booked.',
           );
@@ -248,6 +281,8 @@ class _BookingScreenState extends State<BookingScreen> {
             lotId: _rtdbLotId,
             slotId: widget.slotId,
             status: SlotStatus.reserved,
+            plateNumber: plateNumber,
+            bookingId: localBooking.bookingId,
           )
           .timeout(const Duration(seconds: 5));
     } on FirebaseException catch (error) {
@@ -256,12 +291,7 @@ class _BookingScreenState extends State<BookingScreen> {
       }
     }
 
-    return _buildLocalBooking(
-      userId: userId,
-      startUtc: startUtc,
-      endUtc: endUtc,
-      totalCost: totalCost,
-    );
+    return localBooking;
   }
 
   BookingModel _buildLocalBooking({
@@ -269,6 +299,7 @@ class _BookingScreenState extends State<BookingScreen> {
     required DateTime startUtc,
     required DateTime endUtc,
     required double totalCost,
+    String plateNumber = '',
   }) {
     final bookingId =
         'BK-${startUtc.millisecondsSinceEpoch.toRadixString(36).toUpperCase()}';
@@ -276,14 +307,15 @@ class _BookingScreenState extends State<BookingScreen> {
       bookingId: bookingId,
       userId: userId,
       lotId: widget.lotId,
-      slotId: widget.slotId,
+      slotId: ParkingSlotModel.normalizeSlotId(widget.slotId),
       startTime: startUtc,
       endTime: endUtc,
       totalPrice: totalCost,
       paymentStatus: PaymentStatus.paid,
       bookingStatus: BookingStatus.active,
       qrCode:
-          'SPMS|$bookingId|$_rtdbLotId|${widget.slotId}|${startUtc.millisecondsSinceEpoch}',
+          'SPMS|$bookingId|$_rtdbLotId|${ParkingSlotModel.normalizeSlotId(widget.slotId)}|${startUtc.millisecondsSinceEpoch}',
+      plateNumber: plateNumber,
       createdAt: startUtc,
     );
   }
@@ -312,6 +344,11 @@ class _BookingScreenState extends State<BookingScreen> {
     try {
       final hasLiveFirebase =
           widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+      if (hasLiveFirebase &&
+          widget.bookingService == null &&
+          userId == 'guest_local') {
+        throw StateError(AppLocalizations.of(context).t('bookingSignInRequired'));
+      }
       BookingModel createdBooking;
       var persistedInFirestore = false;
 
@@ -328,6 +365,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 totalPrice: totalCost,
                 pricePerHour: _hourlyRate,
                 paymentStatus: PaymentStatus.paid,
+                plateNumber: plateNumber,
               )
               .timeout(const Duration(seconds: 6));
           persistedInFirestore = true;
@@ -335,13 +373,21 @@ class _BookingScreenState extends State<BookingScreen> {
           rethrow;
         } on ArgumentError {
           rethrow;
-        } on FirebaseException {
+        } on FirebaseException catch (error) {
+          debugPrint(
+            '[BookingScreen] createBooking failed (${error.plugin}/${error.code}): ${error.message}',
+          );
+          // Do not mask an RTDB rule rejection by retrying a weaker fallback write.
+          if (error.plugin == 'firebase_database') {
+            rethrow;
+          }
           createdBooking = await _reserveViaRtdb(
             parkingService: widget.parkingService ?? ParkingService(),
             userId: userId,
             startUtc: startUtc,
             endUtc: endUtc,
             totalCost: totalCost,
+            plateNumber: plateNumber,
           );
         } on TimeoutException {
           createdBooking = await _reserveViaRtdb(
@@ -350,6 +396,7 @@ class _BookingScreenState extends State<BookingScreen> {
             startUtc: startUtc,
             endUtc: endUtc,
             totalCost: totalCost,
+            plateNumber: plateNumber,
           );
         }
       } else if (widget.parkingService != null) {
@@ -359,6 +406,7 @@ class _BookingScreenState extends State<BookingScreen> {
           startUtc: startUtc,
           endUtc: endUtc,
           totalCost: totalCost,
+          plateNumber: plateNumber,
         );
       } else {
         createdBooking = _buildLocalBooking(
@@ -366,6 +414,7 @@ class _BookingScreenState extends State<BookingScreen> {
           startUtc: startUtc,
           endUtc: endUtc,
           totalCost: totalCost,
+          plateNumber: plateNumber,
         );
       }
 

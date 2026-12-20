@@ -269,19 +269,22 @@ class ParkingService {
     );
   }
 
-  /// Updates an individual slot's [status] and `last_updated` timestamp in RTDB,
-  /// normalizing both lot and slot IDs to match `database.rules.json`.
-  Future<void> updateSlotStatus({
-    required String lotId,
+  /// Builds an RTDB `live_slots/{lotId}/{slotId}` update payload that strictly
+  /// satisfies `database.rules.json` (lowercase status, `slot_id == $slotId`,
+  /// ISO-8601 string `last_updated`, optional `plate_number` <= 24 chars, and
+  /// optional `booking_id` <= 128 chars).
+  static Map<String, dynamic> buildSlotUpdatePayload({
     required String slotId,
     required SlotStatus status,
-  }) async {
-    final normalizedLotId = normalizeLotId(lotId);
+    String? plateNumber,
+    String? bookingId,
+    DateTime? timestamp,
+  }) {
     final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
     final payload = <String, dynamic>{
       'slot_id': normalizedSlotId,
       'status': status.value,
-      'last_updated': DateTime.now().toUtc().toIso8601String(),
+      'last_updated': (timestamp ?? DateTime.now()).toUtc().toIso8601String(),
     };
     if (status == SlotStatus.available || status == SlotStatus.maintenance) {
       payload['plate_number'] = null;
@@ -293,7 +296,40 @@ class ParkingService {
       payload['reservation_id'] = null;
       payload['reservedBy'] = null;
       payload['expiresAt'] = null;
+    } else {
+      if (plateNumber != null && plateNumber.trim().isNotEmpty) {
+        final trimmedPlate = plateNumber.trim().toUpperCase();
+        payload['plate_number'] = trimmedPlate.length <= 24
+            ? trimmedPlate
+            : trimmedPlate.substring(0, 24);
+      }
+      if (bookingId != null && bookingId.trim().isNotEmpty) {
+        final trimmedBooking = bookingId.trim();
+        payload['booking_id'] = trimmedBooking.length <= 128
+            ? trimmedBooking
+            : trimmedBooking.substring(0, 128);
+      }
     }
+    return payload;
+  }
+
+  /// Updates an individual slot's [status] and `last_updated` timestamp in RTDB,
+  /// normalizing both lot and slot IDs to match `database.rules.json`.
+  Future<void> updateSlotStatus({
+    required String lotId,
+    required String slotId,
+    required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
+  }) async {
+    final normalizedLotId = normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
+    final payload = buildSlotUpdatePayload(
+      slotId: normalizedSlotId,
+      status: status,
+      plateNumber: plateNumber,
+      bookingId: bookingId,
+    );
     await _database
         .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')
         .update(payload);

@@ -359,7 +359,7 @@ class NominatimSearchHelper {
       _lastLiveRequestAt = DateTime.now();
       final response = await client
           .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 7));
+          .timeout(const Duration(seconds: 6));
 
       if (isCancelled?.call() == true) {
         return const NominatimSearchResult(places: <NominatimPlace>[]);
@@ -555,15 +555,20 @@ class NominatimSearchHelper {
     return detailed.parkingLots;
   }
 
+  static const Duration _overpassMirrorTimeout = Duration(seconds: 5);
+  static const Duration _overpassTotalBudget = Duration(seconds: 10);
+
   /// Queries Overpass API for real `amenity=parking` features near `([lat], [lng])`
   /// using a bounded spatial grid cache, sequential mirror fallback on `429`/5xx/timeout,
-  /// and a 45-second cooldown backoff to avoid spamming public endpoints.
+  /// strict per-mirror (5s) + total wall-clock (10s) timeouts, and a 45-second cooldown
+  /// backoff to avoid spamming public endpoints.
   Future<OverpassParkingResult> fetchRealNearbyParkingDetailed(
     double lat,
     double lng, {
     int radiusMeters = 1500,
     String? areaHint,
     bool bypassCooldown = false,
+    bool Function()? isCancelled,
   }) async {
     final now = DateTime.now();
     final cellKey =
@@ -599,11 +604,31 @@ class NominatimSearchHelper {
     final client = _injectedClient ?? http.Client();
     final shouldCloseClient = _injectedClient == null;
 
+    final budgetWatch = Stopwatch()..start();
     int? lastHttpStatus;
     bool hadTimeout = false;
 
     try {
       for (final host in overpassHosts) {
+        if (isCancelled?.call() == true) {
+          return _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            isCooldownActive: true,
+            reason: 'Overpass lookup superseded.',
+          );
+        }
+
+        final remaining = _overpassTotalBudget - budgetWatch.elapsed;
+        if (remaining <= Duration.zero) {
+          hadTimeout = true;
+          break;
+        }
+        final attemptTimeout = remaining < _overpassMirrorTimeout
+            ? remaining
+            : _overpassMirrorTimeout;
+
         final uri = Uri.https(
           host,
           '/api/interpreter',
@@ -614,7 +639,7 @@ class NominatimSearchHelper {
         try {
           response = await client
               .get(uri, headers: headers)
-              .timeout(const Duration(seconds: 7));
+              .timeout(attemptTimeout);
         } on TimeoutException {
           hadTimeout = true;
           continue;
@@ -627,6 +652,16 @@ class NominatimSearchHelper {
             isNetworkOffline: true,
             reason:
                 'Overpass parking lookup is offline. Showing fallback nearby parking lots.',
+          );
+        }
+
+        if (isCancelled?.call() == true) {
+          return _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            isCooldownActive: true,
+            reason: 'Overpass lookup superseded.',
           );
         }
 
@@ -985,7 +1020,7 @@ class NominatimSearchHelper {
     try {
       final response = await client
           .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 7));
+          .timeout(const Duration(seconds: 6));
 
       if (response.statusCode != 200) {
         return _buildFallbackDrivingRoute(

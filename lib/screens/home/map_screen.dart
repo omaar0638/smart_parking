@@ -675,27 +675,38 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _isFetchingNearbyParking = true;
     });
 
-    final result = await _searchHelper.fetchRealNearbyParkingDetailed(
-      center.latitude,
-      center.longitude,
-      radiusMeters: 1500,
-      bypassCooldown: bypassCooldown,
-    );
-    if (!mounted || token != _activeOverpassToken) return;
+    try {
+      final result = await _searchHelper.fetchRealNearbyParkingDetailed(
+        center.latitude,
+        center.longitude,
+        radiusMeters: 1500,
+        bypassCooldown: bypassCooldown,
+        isCancelled: () => !mounted || token != _activeOverpassToken,
+      );
+      if (!mounted || token != _activeOverpassToken) return;
 
-    setState(() {
-      _isFetchingNearbyParking = false;
-      if (!result.usedFallback && result.parkingLots.isNotEmpty) {
-        _isOffline = false;
-        _overpassBannerTimer?.cancel();
-        _overpassErrorMessage = null;
-        _nearbyOverpassLots = result.parkingLots;
-        _overpassDistancesKm = result.distanceByLotId;
-      } else if (result.isNetworkOffline) {
-        _isOffline = true;
-        _showOverpassWarningBanner(result.noticeMessage ?? '');
+      setState(() {
+        _isFetchingNearbyParking = false;
+        if (!result.usedFallback && result.parkingLots.isNotEmpty) {
+          _isOffline = false;
+          _overpassBannerTimer?.cancel();
+          _overpassErrorMessage = null;
+          _nearbyOverpassLots = result.parkingLots;
+          _overpassDistancesKm = result.distanceByLotId;
+        } else if (result.isNetworkOffline) {
+          _isOffline = true;
+          _showOverpassWarningBanner(result.noticeMessage ?? '');
+        }
+      });
+    } finally {
+      if (mounted &&
+          token == _activeOverpassToken &&
+          _isFetchingNearbyParking) {
+        setState(() {
+          _isFetchingNearbyParking = false;
+        });
       }
-    });
+    }
   }
 
   Future<void> _loadNearbyParkingAround(
@@ -705,43 +716,54 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     bool bypassCooldown = false,
   }) async {
     _lastOverpassFetchCenter = LatLng(place.lat, place.lng);
-    final result = await _searchHelper.fetchRealNearbyParkingDetailed(
-      place.lat,
-      place.lng,
-      radiusMeters: 1500,
-      areaHint: areaHint,
-      bypassCooldown: bypassCooldown,
-    );
-    if (!mounted || overpassToken != _activeOverpassToken) return;
+    try {
+      final result = await _searchHelper.fetchRealNearbyParkingDetailed(
+        place.lat,
+        place.lng,
+        radiusMeters: 1500,
+        areaHint: areaHint,
+        bypassCooldown: bypassCooldown,
+        isCancelled: () => !mounted || overpassToken != _activeOverpassToken,
+      );
+      if (!mounted || overpassToken != _activeOverpassToken) return;
 
-    final nearest =
-        result.parkingLots.isNotEmpty ? result.parkingLots.first : null;
-    _activeRouteToken++;
-    setState(() {
-      _isFetchingNearbyParking = false;
-      _nearbyOverpassLots = result.parkingLots;
-      _overpassDistancesKm = result.distanceByLotId;
-      _selectedLotId = nearest?.id;
-      _activeRoute = null;
-      _activeRouteLotId = null;
-      _calculatingRouteLotId = null;
-      if (result.isNetworkOffline) {
-        _isOffline = true;
-        _overpassBannerTimer?.cancel();
-        _overpassErrorMessage = result.noticeMessage;
-      } else if (result.usedFallback) {
-        if (!result.isCooldownActive) {
-          _showOverpassWarningBanner(result.noticeMessage ?? '');
+      final nearest =
+          result.parkingLots.isNotEmpty ? result.parkingLots.first : null;
+      _activeRouteToken++;
+      setState(() {
+        _isFetchingNearbyParking = false;
+        _nearbyOverpassLots = result.parkingLots;
+        _overpassDistancesKm = result.distanceByLotId;
+        _selectedLotId = nearest?.id ?? _selectedLotId;
+        _activeRoute = null;
+        _activeRouteLotId = null;
+        _calculatingRouteLotId = null;
+        if (result.isNetworkOffline) {
+          _isOffline = true;
+          _overpassBannerTimer?.cancel();
+          _overpassErrorMessage = result.noticeMessage;
+        } else if (result.usedFallback) {
+          if (!result.isCooldownActive) {
+            _showOverpassWarningBanner(result.noticeMessage ?? '');
+          }
+        } else {
+          _isOffline = false;
+          _overpassBannerTimer?.cancel();
+          _overpassErrorMessage = null;
         }
-      } else {
-        _isOffline = false;
-        _overpassBannerTimer?.cancel();
-        _overpassErrorMessage = null;
-      }
-    });
+      });
 
-    if (nearest != null) {
-      _moveCamera(nearest.lat, nearest.lng, zoom: 15.0);
+      if (nearest != null) {
+        _moveCamera(nearest.lat, nearest.lng, zoom: 15.0);
+      }
+    } finally {
+      if (mounted &&
+          overpassToken == _activeOverpassToken &&
+          _isFetchingNearbyParking) {
+        setState(() {
+          _isFetchingNearbyParking = false;
+        });
+      }
     }
   }
 
@@ -962,59 +984,67 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _showSuggestions = true;
     });
 
-    final result = await _searchHelper.searchPlaces(
-      query,
-      biasLat: _routeOrigin.latitude,
-      biasLng: _routeOrigin.longitude,
-      languageCode: langCode,
-      isCancelled: () => !mounted || token != _activeSearchToken,
-    );
-    if (!mounted || token != _activeSearchToken) return;
-
-    List<SearchHistoryEntry>? updatedHistory;
-    if (saveTopMatchToHistory && result.places.isNotEmpty) {
-      final top = result.places.first;
-      final scope = _resolveHistoryScope();
-      updatedHistory = await _historyManager.saveEntry(
-        SearchHistoryEntry(
-          query: query,
-          title: top.title,
-          subtitle: top.districtSubtitle ?? top.areaName ?? '',
-          lat: top.lat,
-          lng: top.lng,
-          isParqLot: false,
-          savedAtMs: DateTime.now().millisecondsSinceEpoch,
-        ),
-        userId: scope.userId,
-        isGuest: scope.isGuest,
+    try {
+      final result = await _searchHelper.searchPlaces(
+        query,
+        biasLat: _routeOrigin.latitude,
+        biasLng: _routeOrigin.longitude,
+        languageCode: langCode,
+        isCancelled: () => !mounted || token != _activeSearchToken,
       );
       if (!mounted || token != _activeSearchToken) return;
-    }
 
-    setState(() {
-      _isSearchingPlaces = false;
-      _nominatimPlaces = result.places;
-      if (updatedHistory != null) {
-        _recentSearches = updatedHistory;
+      List<SearchHistoryEntry>? updatedHistory;
+      if (saveTopMatchToHistory && result.places.isNotEmpty) {
+        final top = result.places.first;
+        final scope = _resolveHistoryScope();
+        updatedHistory = await _historyManager.saveEntry(
+          SearchHistoryEntry(
+            query: query,
+            title: top.title,
+            subtitle: top.districtSubtitle ?? top.areaName ?? '',
+            lat: top.lat,
+            lng: top.lng,
+            isParqLot: false,
+            savedAtMs: DateTime.now().millisecondsSinceEpoch,
+          ),
+          userId: scope.userId,
+          isGuest: scope.isGuest,
+        );
+        if (!mounted || token != _activeSearchToken) return;
       }
-      _showSuggestions = true;
-      if (result.isNetworkOffline) {
-        _isOffline = true;
-        _searchErrorMessage = result.errorMessage;
-      } else if (result.isRateLimited) {
-        _searchErrorMessage = l10n.t('searchRateLimited');
-      } else {
-        _searchErrorMessage = result.errorMessage;
-        if (result.errorMessage == null) {
-          _isOffline = false;
+
+      setState(() {
+        _isSearchingPlaces = false;
+        _nominatimPlaces = result.places;
+        if (updatedHistory != null) {
+          _recentSearches = updatedHistory;
         }
-      }
-    });
+        _showSuggestions = true;
+        if (result.isNetworkOffline) {
+          _isOffline = true;
+          _searchErrorMessage = result.errorMessage;
+        } else if (result.isRateLimited) {
+          _searchErrorMessage = l10n.t('searchRateLimited');
+        } else {
+          _searchErrorMessage = result.errorMessage;
+          if (result.errorMessage == null) {
+            _isOffline = false;
+          }
+        }
+      });
 
-    if (result.isRateLimited) {
-      _showSnackBar(l10n.t('searchRateLimited'));
-    } else if (showErrorSnackBar && result.errorMessage != null) {
-      _showSnackBar(result.errorMessage!);
+      if (result.isRateLimited) {
+        _showSnackBar(l10n.t('searchRateLimited'));
+      } else if (showErrorSnackBar && result.errorMessage != null) {
+        _showSnackBar(result.errorMessage!);
+      }
+    } finally {
+      if (mounted && token == _activeSearchToken && _isSearchingPlaces) {
+        setState(() {
+          _isSearchingPlaces = false;
+        });
+      }
     }
   }
 
@@ -1022,7 +1052,14 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     FocusScope.of(context).unfocus();
     _searchDebounce?.cancel();
     _activeSearchToken++;
+    _activeOverpassToken++;
     _activeRouteToken++;
+    if (_isSearchingPlaces || _isFetchingNearbyParking) {
+      setState(() {
+        _isSearchingPlaces = false;
+        _isFetchingNearbyParking = false;
+      });
+    }
 
     final scope = _resolveHistoryScope();
     final updatedHistory = await _historyManager.saveEntry(
@@ -1045,6 +1082,8 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _recentSearches = updatedHistory;
       _searchController.text = lot.name;
       _searchQuery = lot.name;
+      _isSearchingPlaces = false;
+      _isFetchingNearbyParking = false;
       _activeSearchedPlace = null;
       _isSearchExpanded = false;
       _showSuggestions = false;
@@ -1077,9 +1116,12 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       FocusScope.of(context).unfocus();
       _searchDebounce?.cancel();
       _activeSearchToken++;
+      _activeOverpassToken++;
       setState(() {
         _searchController.text = entry.title;
         _searchQuery = entry.title;
+        _isSearchingPlaces = false;
+        _isFetchingNearbyParking = false;
         _isSearchExpanded = false;
         _showSuggestions = false;
       });
@@ -1141,9 +1183,35 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
   Future<void> _selectPlace(NominatimPlace place) async {
     FocusScope.of(context).unfocus();
+    _searchDebounce?.cancel();
     final overpassToken = ++_activeOverpassToken;
     _activeSearchToken++;
     _activeRouteToken++;
+    setState(() {
+      _activeSearchedPlace = place;
+      _searchController.text = place.title;
+      _searchQuery = place.title;
+      _isSearchingPlaces = false;
+      _isSearchExpanded = false;
+      _showSuggestions = false;
+      _isFetchingNearbyParking = true;
+      _nearbyOverpassLots = const <ParkingLotModel>[];
+      _overpassDistancesKm = const <String, double>{};
+      _activeRoute = null;
+      _activeRouteLotId = null;
+      _calculatingRouteLotId = null;
+    });
+
+    _animateCameraTo(place.lat, place.lng, zoom: 15.8);
+    // Run Overpass discovery asynchronously in the background so search UI closes
+    // and map camera animates immediately with saved Parq lots visible right away.
+    unawaited(
+      _loadNearbyParkingAround(
+        place,
+        overpassToken,
+        areaHint: place.areaName ?? place.title,
+      ),
+    );
 
     final scope = _resolveHistoryScope();
     final updatedHistory = await _historyManager.saveEntry(
@@ -1160,33 +1228,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       isGuest: scope.isGuest,
     );
     if (!mounted) return;
-
     setState(() {
       _recentSearches = updatedHistory;
-      _activeSearchedPlace = place;
-      _searchController.text = place.title;
-      _searchQuery = place.title;
-      _isSearchExpanded = false;
-      _showSuggestions = false;
-      _isFetchingNearbyParking = true;
-      _nearbyOverpassLots = const <ParkingLotModel>[];
-      _overpassDistancesKm = const <String, double>{};
-      _activeRoute = null;
-      _activeRouteLotId = null;
-      _calculatingRouteLotId = null;
-      _selectedLotId = null;
     });
-
-    _animateCameraTo(place.lat, place.lng, zoom: 15.8);
-    // Run Overpass discovery asynchronously in the background so search UI closes
-    // and map camera animates immediately with saved Parq lots visible right away.
-    unawaited(
-      _loadNearbyParkingAround(
-        place,
-        overpassToken,
-        areaHint: place.areaName ?? place.title,
-      ),
-    );
   }
 
   void _clearSearch() {
@@ -1774,8 +1818,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   Widget _buildTopPanel(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    final isBusy =
-        _isSearchingPlaces || _isFetchingNearbyParking || _isLocatingUser;
+    final isBusy = _isSearchingPlaces || _isLocatingUser;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1977,12 +2020,15 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         routeVisible && (_activeRoute?.isFallbackEstimate ?? false);
 
     final Widget card;
-    if (isLoadingLots || _isFetchingNearbyParking) {
+    if (isLoadingLots && selectedLot == null) {
       card = _StatusCard(
         loading: true,
-        message: _isFetchingNearbyParking
-            ? l10n.findingParkingNear(_activeSearchedPlace?.title)
-            : l10n.t('loadingLots'),
+        message: l10n.t('loadingLots'),
+      );
+    } else if (selectedLot == null && _isFetchingNearbyParking) {
+      card = _StatusCard(
+        loading: true,
+        message: l10n.findingParkingNear(_activeSearchedPlace?.title),
       );
     } else if (selectedLot == null) {
       card = _StatusCard(
@@ -2060,6 +2106,17 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
               },
             ),
           ),
+        if (_isFetchingNearbyParking && selectedLot != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: _DiscoveryStatusPill(
+                key: const Key('nearby_discovery_chip'),
+                message: l10n.findingParkingNear(_activeSearchedPlace?.title),
+              ),
+            ),
+          ),
         if (_overpassErrorMessage != null && !_isOffline)
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
@@ -2079,6 +2136,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
                 final place = _activeSearchedPlace;
                 if (place != null) {
                   final token = ++_activeOverpassToken;
+                  setState(() {
+                    _isFetchingNearbyParking = true;
+                  });
                   unawaited(
                     _loadNearbyParkingAround(
                       place,
@@ -2155,9 +2215,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           ),
         ),
         const SizedBox(height: 10),
-        if (visibleLots.length > 1 &&
-            !_isFetchingNearbyParking &&
-            !isLoadingLots) ...[
+        if (visibleLots.length > 1 && !(isLoadingLots && selectedLot == null)) ...[
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -2361,6 +2419,51 @@ class _UserBlueDotMarker extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // Floating controls
 // -----------------------------------------------------------------------------
+
+class _DiscoveryStatusPill extends StatelessWidget {
+  final String message;
+
+  const _DiscoveryStatusPill({
+    super.key,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return _GlassSurface(
+      borderRadius: 18,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: colorScheme.primary,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _CircleMapButton extends StatelessWidget {
   final String tooltip;

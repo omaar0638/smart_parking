@@ -59,6 +59,8 @@ class _FakeParkingService extends ParkingService {
     required String lotId,
     required String slotId,
     required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
   }) async {
     lastUpdatedLotId = lotId;
     lastUpdatedSlotId = slotId;

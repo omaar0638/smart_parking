@@ -756,6 +756,14 @@ class AppLocalizations {
           'No saved payment methods yet. Add a card for faster checkout.',
       'accountEmailReadOnly': 'Account Email',
       'noSavedPaymentYet': 'No saved card',
+      'bookingPermissionDenied':
+          'Permission denied while reserving this spot. Please sign in and make sure the spot is available.',
+      'bookingSignInRequired':
+          'Please sign in to confirm your parking reservation.',
+      'bookingSlotUnavailable':
+          'This spot is no longer available. Please choose another vacant bay.',
+      'bookingNetworkError':
+          'Network error while confirming your booking. Please try again.',
     },
     'ar': <String, String>{
       // Brand
@@ -1162,6 +1170,14 @@ class AppLocalizations {
           'لا توجد طرق دفع محفوظة بعد. أضف بطاقة لدفع أسرع.',
       'accountEmailReadOnly': 'البريد الإلكتروني للحساب',
       'noSavedPaymentYet': 'لا توجد بطاقة محفوظة',
+      'bookingPermissionDenied':
+          'تم رفض الإذن أثناء حجز هذا الموقف. يرجى تسجيل الدخول والتأكد من أن الموقف متاح.',
+      'bookingSignInRequired':
+          'يرجى تسجيل الدخول لتأكيد حجز الموقف.',
+      'bookingSlotUnavailable':
+          'هذا الموقف لم يعد متاحاً. يرجى اختيار موقف فارغ آخر.',
+      'bookingNetworkError':
+          'حدث خطأ في الشبكة أثناء تأكيد الحجز. يرجى المحاولة مرة أخرى.',
     },
     'tr': <String, String>{
       // Brand
@@ -1572,6 +1588,14 @@ class AppLocalizations {
           'Henüz kayıtlı ödeme yöntemi yok. Hızlı ödeme için kart ekleyin.',
       'accountEmailReadOnly': 'Hesap E-postası',
       'noSavedPaymentYet': 'Kayıtlı kart yok',
+      'bookingPermissionDenied':
+          'Bu alan rezerve edilirken izin reddedildi. Lütfen giriş yapın ve alanın müsait olduğundan emin olun.',
+      'bookingSignInRequired':
+          'Otopark rezervasyonunuzu onaylamak için lütfen giriş yapın.',
+      'bookingSlotUnavailable':
+          'Bu alan artık müsait değil. Lütfen başka bir boş alan seçin.',
+      'bookingNetworkError':
+          'Rezervasyon onaylanırken ağ hatası oluştu. Lütfen tekrar deneyin.',
     },
   };
 }

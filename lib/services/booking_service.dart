@@ -1,11 +1,13 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart' hide Query, Transaction;
+import 'package:flutter/foundation.dart';
 
 import '../models/booking_model.dart';
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
 import '../models/user_model.dart';
+import 'parking_service.dart';
 
 /// Manages parking slot reservations using Firestore Transactions to prevent
 /// double-booking, synchronized with Firebase Realtime Database live slot states.
@@ -75,8 +77,8 @@ class BookingService {
     String plateNumber = '',
     String paymentMethod = '',
   }) async {
-    final normalizedLotId = lotId.trim();
-    final normalizedSlotId = slotId.trim().toUpperCase();
+    final normalizedLotId = ParkingService.normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
     final normalizedPlate = plateNumber.trim().toUpperCase();
     final normalizedPaymentMethod = paymentMethod.trim();
     final startUtc = startTime.toUtc();
@@ -119,9 +121,16 @@ class BookingService {
 
         DocumentSnapshot<Map<String, dynamic>>? lockedBookingSnap;
         if (lockSnap.exists && lockSnap.data() != null) {
-          final activeBookingId =
-              lockSnap.data()!['activeBookingId']?.toString();
-          if (activeBookingId != null && activeBookingId.isNotEmpty) {
+          final lockData = lockSnap.data()!;
+          final lockOwnerId = lockData['userId']?.toString();
+          final activeBookingId = lockData['activeBookingId']?.toString();
+          // Only read the referenced booking doc when owned by the current user
+          // so non-owner drivers do not hit Firestore `permission-denied` under
+          // strict per-user booking read rules. Other users' active conflicts
+          // are validated directly from `slot_locks` below.
+          if (lockOwnerId == userId &&
+              activeBookingId != null &&
+              activeBookingId.isNotEmpty) {
             lockedBookingSnap = await transaction.get(
               _firestore.collection(bookingsCollection).doc(activeBookingId),
             );
@@ -391,9 +400,11 @@ class BookingService {
           newLockSnap = await transaction.get(newLockRef);
 
           if (newLockSnap.exists && newLockSnap.data() != null) {
-            final activeId =
-                newLockSnap.data()!['activeBookingId']?.toString();
-            if (activeId != null &&
+            final newLockData = newLockSnap.data()!;
+            final lockOwnerId = newLockData['userId']?.toString();
+            final activeId = newLockData['activeBookingId']?.toString();
+            if (lockOwnerId == latest.userId &&
+                activeId != null &&
                 activeId.isNotEmpty &&
                 activeId != bookingId) {
               conflictingBookingSnap = await transaction.get(
@@ -902,12 +913,27 @@ class BookingService {
     required DateTime endUtc,
     String? excludeBookingId,
   }) async {
-    final querySnapshot = await _firestore
-        .collection(bookingsCollection)
-        .where('lotId', isEqualTo: lotId)
-        .where('slotId', isEqualTo: slotId)
-        .where('bookingStatus', isEqualTo: BookingStatus.active.value)
-        .get();
+    QuerySnapshot<Map<String, dynamic>> querySnapshot;
+    try {
+      querySnapshot = await _firestore
+          .collection(bookingsCollection)
+          .where('lotId', isEqualTo: lotId)
+          .where('slotId', isEqualTo: slotId)
+          .where('bookingStatus', isEqualTo: BookingStatus.active.value)
+          .get();
+    } on FirebaseException catch (error) {
+      // Non-owner drivers cannot list other users' booking documents under
+      // strict `firestore.rules`. Fall through cleanly so the atomic
+      // `slot_locks/{lotId}_{slotId}` transaction enforces conflict prevention.
+      if (error.code == 'permission-denied') {
+        debugPrint(
+          '[BookingService] Skipping cross-user overlap query for $lotId/$slotId '
+          '(${error.code}); relying on slot_locks transaction.',
+        );
+        return;
+      }
+      rethrow;
+    }
 
     for (final doc in querySnapshot.docs) {
       final existing = BookingModel.fromFirestore(doc);
@@ -977,6 +1003,24 @@ class BookingService {
     }
   }
 
+  /// Builds the exact RTDB payload written by [BookingService] when setting
+  /// a slot status, conforming strictly to `database.rules.json`.
+  static Map<String, dynamic> buildReservationRtdbPayload({
+    required String slotId,
+    required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
+    DateTime? timestamp,
+  }) {
+    return ParkingService.buildSlotUpdatePayload(
+      slotId: slotId,
+      status: status,
+      plateNumber: plateNumber,
+      bookingId: bookingId,
+      timestamp: timestamp,
+    );
+  }
+
   Future<void> _setSlotStatusInRtdb({
     required String lotId,
     required String slotId,
@@ -984,18 +1028,17 @@ class BookingService {
     String? plateNumber,
     String? bookingId,
   }) async {
-    final payload = <String, dynamic>{
-      'slot_id': slotId,
-      'status': status.value,
-      'last_updated': DateTime.now().toUtc().toIso8601String(),
-    };
-    if (plateNumber != null && plateNumber.isNotEmpty) {
-      payload['plate_number'] = plateNumber;
-    }
-    if (bookingId != null && bookingId.isNotEmpty) {
-      payload['booking_id'] = bookingId;
-    }
-    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+    final normalizedLotId = ParkingService.normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
+    final payload = buildReservationRtdbPayload(
+      slotId: normalizedSlotId,
+      status: status,
+      plateNumber: plateNumber,
+      bookingId: bookingId,
+    );
+    await _database
+        .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')
+        .update(payload);
   }
 
   Future<void> _forceReleaseRtdbSlot({

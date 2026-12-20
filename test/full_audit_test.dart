@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -110,6 +111,8 @@ class _AuditFakeParkingService extends ParkingService {
     required String lotId,
     required String slotId,
     required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
   }) async {
     statusWrites.add((
       lotId: ParkingService.normalizeLotId(lotId),
@@ -1589,5 +1592,267 @@ void main() {
         expect(html, isNot(contains(r'innerHTML = `<span class="led-dot')));
       },
     );
+
+    test(
+      'BookingService and ParkingService reservation RTDB payloads satisfy every database.rules.json constraint',
+      () {
+        final fixedTime = DateTime.utc(2026, 12, 20, 12, 30, 0);
+        final payload = BookingService.buildReservationRtdbPayload(
+          slotId: ' a05 ',
+          status: SlotStatus.reserved,
+          plateNumber: ' 34abc123 ',
+          bookingId: 'bk_firestore_001',
+          timestamp: fixedTime,
+        );
+
+        // Required children and exact types per database.rules.json line 11.
+        expect(payload.containsKey('slot_id'), isTrue);
+        expect(payload.containsKey('status'), isTrue);
+        expect(payload.containsKey('last_updated'), isTrue);
+        expect(payload['slot_id'], 'A05');
+        expect(payload['status'], 'reserved');
+        expect(payload['last_updated'], isA<String>());
+        expect(DateTime.tryParse(payload['last_updated'] as String), isNotNull);
+        expect(payload['booking_id'], isA<String>());
+        expect((payload['booking_id'] as String).isNotEmpty, isTrue);
+        expect((payload['booking_id'] as String).length, lessThanOrEqualTo(128));
+        expect(payload['plate_number'], '34ABC123');
+        expect((payload['plate_number'] as String).length, lessThanOrEqualTo(24));
+        expect(
+          payload.keys.toSet(),
+          equals(<String>{
+            'slot_id',
+            'status',
+            'last_updated',
+            'plate_number',
+            'booking_id',
+          }),
+        );
+
+        // Empty plate is omitted; overlong booking_id / plate_number are clamped.
+        final clamped = ParkingService.buildSlotUpdatePayload(
+          slotId: 'b12',
+          status: SlotStatus.reserved,
+          plateNumber: 'A' * 40,
+          bookingId: 'B' * 200,
+          timestamp: fixedTime,
+        );
+        expect(clamped['slot_id'], 'B12');
+        expect((clamped['plate_number'] as String).length, 24);
+        expect((clamped['booking_id'] as String).length, 128);
+
+        final noPlate = ParkingService.buildSlotUpdatePayload(
+          slotId: 'A01',
+          status: SlotStatus.reserved,
+          plateNumber: '   ',
+          bookingId: 'BK-LOCAL-1',
+          timestamp: fixedTime,
+        );
+        expect(noPlate.containsKey('plate_number'), isFalse);
+        expect(noPlate['booking_id'], 'BK-LOCAL-1');
+      },
+    );
+
+    test(
+      'Overpass cancellation stops mirror fallback immediately without waiting for remaining hosts',
+      () async {
+        NominatimSearchHelper.resetCacheForTesting();
+        final hostsHit = <String>[];
+        var cancelled = false;
+        final mockClient = MockClient((request) async {
+          hostsHit.add(request.url.host);
+          cancelled = true;
+          return http.Response('Too Many Requests', 429);
+        });
+
+        final helper = NominatimSearchHelper(client: mockClient);
+        final res = await helper.fetchRealNearbyParkingDetailed(
+          39.9208,
+          32.8541,
+          areaHint: 'Ankara',
+          isCancelled: () => cancelled,
+        );
+        expect(res.usedFallback, isTrue);
+        expect(hostsHit.length, 1);
+      },
+    );
+
+    testWidgets(
+      'BookingScreen fallback to RTDB passes a non-empty booking_id and plate_number after Firestore permission-denied',
+      (tester) async {
+        final fakeParking = _FakeCaptureBookingParkingService();
+        final failingBs = _FakeFailingBookingService(
+          error: FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+            message: 'Simulated Firestore rule denial',
+          ),
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: BookingScreen(
+                lotId: 'lot_01',
+                slotId: 'A03',
+                lotName: 'Central Plaza Smart Garage',
+                pricePerHour: 15,
+                initialPlateNumber: '06PARQ99',
+                bookingService: failingBs,
+                parkingService: fakeParking,
+                firebaseAvailable: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final confirmBtn = find.text('Confirm Booking');
+        await tester.ensureVisible(confirmBtn);
+        await tester.tap(confirmBtn);
+        await tester.pumpAndSettle();
+
+        expect(fakeParking.lastStatus, SlotStatus.reserved);
+        expect(fakeParking.lastBookingId, isNotNull);
+        expect(fakeParking.lastBookingId!.trim(), isNotEmpty);
+        expect(fakeParking.lastBookingId!.length, lessThanOrEqualTo(128));
+        expect(fakeParking.lastPlateNumber, '06PARQ99');
+      },
+    );
+
+    testWidgets(
+      'MapScreen keeps saved Parq lots visible while Overpass hangs and clears both top spinner and discovery chip',
+      (tester) async {
+        NominatimSearchHelper.resetCacheForTesting();
+        final pendingOverpass = Completer<http.Response>();
+        final mockClient = MockClient((request) async {
+          if (request.url.host == 'nominatim.openstreetmap.org') {
+            return http.Response(
+              jsonEncode(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'place_id': 88,
+                  'name': 'Ankara',
+                  'display_name': 'Ankara, Türkiye',
+                  'lat': '39.9208',
+                  'lon': '32.8541',
+                },
+              ]),
+              200,
+              headers: const <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return pendingOverpass.future;
+        });
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: MapScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+                searchHelper: NominatimSearchHelper(client: mockClient),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Search and select Ankara.
+        await tester.tap(find.byKey(const Key('collapsed_search_field')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('expanded_search_field')),
+          'Ankara',
+        );
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Ankara').last);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Saved Parq lots remain visible behind a compact non-blocking chip;
+        // top search bar has NO stuck spinner (only the compact discovery chip spins).
+        expect(find.byKey(const Key('nearby_discovery_chip')), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('nearby_discovery_chip')),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Central Plaza'), findsAtLeastNWidgets(1));
+
+        // Release Overpass with a 500 error (simulating timeout/failure exit).
+        pendingOverpass.complete(http.Response('Server Error', 500));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+
+        expect(find.byKey(const Key('nearby_discovery_chip')), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.textContaining('Central Plaza'), findsAtLeastNWidgets(1));
+      },
+    );
   });
+}
+
+class _FakeCaptureBookingParkingService extends ParkingService {
+  SlotStatus? lastStatus;
+  String? lastBookingId;
+  String? lastPlateNumber;
+
+  @override
+  Future<List<ParkingSlotModel>> fetchSlotsOnce(String lotId) async =>
+      <ParkingSlotModel>[
+        ParkingSlotModel(
+          slotId: 'A03',
+          status: SlotStatus.available,
+          type: SlotType.standard,
+          lastUpdated: DateTime.utc(2026, 12, 20),
+        ),
+      ];
+
+  @override
+  Future<void> updateSlotStatus({
+    required String lotId,
+    required String slotId,
+    required SlotStatus status,
+    String? plateNumber,
+    String? bookingId,
+  }) async {
+    lastStatus = status;
+    lastBookingId = bookingId;
+    lastPlateNumber = plateNumber;
+  }
+}
+
+class _FakeFailingBookingService extends BookingService {
+  final Object error;
+
+  _FakeFailingBookingService({required this.error});
+
+  @override
+  Future<BookingModel> createBooking({
+    required String userId,
+    required String lotId,
+    required String slotId,
+    required DateTime startTime,
+    required DateTime endTime,
+    double? totalPrice,
+    double? pricePerHour,
+    PaymentStatus paymentStatus = PaymentStatus.pending,
+    String plateNumber = '',
+    String paymentMethod = '',
+  }) async {
+    throw error;
+  }
 }
