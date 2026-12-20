@@ -56,3 +56,6 @@ android/key.properties
 .env
 .env.*
 !.env.example
+
+.firebase/
+firebase-debug.log
