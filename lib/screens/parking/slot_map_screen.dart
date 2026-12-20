@@ -62,7 +62,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
   String get _rtdbLotId =>
       (widget.lotId.startsWith('osm_') || widget.lotId.startsWith('fallback_'))
           ? 'lot_01'
-          : widget.lotId;
+          : ParkingService.normalizeLotId(widget.lotId);
 
   double get _hourlyRate => widget.lot?.pricePerHour ?? 4.50;
 

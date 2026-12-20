@@ -377,12 +377,21 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     Map<String, List<ParkingSlotModel>>? remoteLots,
     AppStateController? appState,
   ) {
+    final lotIdSet = <String>{
+      ..._managedLots,
+      if (remoteLots != null) ...remoteLots.keys,
+    };
     final resolved = <String, List<ParkingSlotModel>>{};
-    for (final lotId in _managedLots) {
+    for (final lotId in lotIdSet) {
       final remoteList = remoteLots?[lotId];
-      final baseList = (remoteList != null && remoteList.isNotEmpty)
-          ? remoteList
-          : ParkingSeedData.slotsForLot(lotId);
+      if (remoteList != null && remoteList.isNotEmpty) {
+        // Trust live RTDB snapshots directly so changes from the IoT Simulator
+        // (or another operator) are never shadowed by stale local preview overrides.
+        resolved[lotId] = List<ParkingSlotModel>.from(remoteList)
+          ..sort((a, b) => ParkingSlotModel.compareSlotIds(a.slotId, b.slotId));
+        continue;
+      }
+      final baseList = ParkingSeedData.slotsForLot(lotId);
       final appOverrides = appState?.previewSlotOverridesForLot(lotId);
       resolved[lotId] = baseList.map((slot) {
         final localStatus =
@@ -632,6 +641,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         }
       }
 
+      if (_useLiveSlotsStream) {
+        unawaited(_parkingService.syncLotAvailableSlotsFromRtdb(rtdbLotId));
+      }
+
       if (!mounted) {
         return;
       }
@@ -644,8 +657,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
 
       setState(() {
         _locallyReleasedBookingIds.add(booking.bookingId);
-        if (widget.lotsSlotsStreamOverride == null &&
-            widget.parkingService == null) {
+        if (!_useLiveSlotsStream) {
           _localBayOverrides[_bayOverrideKey(rtdbLotId, booking.slotId)] =
               SlotStatus.available;
         } else {
@@ -713,19 +725,24 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       return;
     }
 
+    if (widget.parkingService != null || _hasLiveFirebase) {
+      unawaited(_parkingService.syncLotAvailableSlotsFromRtdb(rtdbLotId));
+    }
+
     if (!mounted) {
       return;
     }
 
-    AppStateScope.maybeOf(context)?.setPreviewSlotOverride(
-      lotId: rtdbLotId,
-      slotId: slot.slotId,
-      status: targetStatus,
-    );
+    if (!_useLiveSlotsStream) {
+      AppStateScope.maybeOf(context)?.setPreviewSlotOverride(
+        lotId: rtdbLotId,
+        slotId: slot.slotId,
+        status: targetStatus,
+      );
+    }
 
     setState(() {
-      if (widget.lotsSlotsStreamOverride == null &&
-          widget.parkingService == null) {
+      if (!_useLiveSlotsStream) {
         _localBayOverrides[_bayOverrideKey(rtdbLotId, slot.slotId)] =
             targetStatus;
       } else {

@@ -173,8 +173,9 @@ class ParkingService {
 
   /// Streams real-time slot updates from `live_slots/{lotId}` sorted naturally.
   Stream<List<ParkingSlotModel>> streamSlots(String lotId) {
+    final normalizedLotId = normalizeLotId(lotId);
     return _database
-        .ref('$liveSlotsPath/$lotId')
+        .ref('$liveSlotsPath/$normalizedLotId')
         .onValue
         .map((event) => _parseSlotSnapshot(event.snapshot));
   }
@@ -184,7 +185,12 @@ class ParkingService {
     required String lotId,
     required String slotId,
   }) {
-    return _database.ref('$liveSlotsPath/$lotId/$slotId').onValue.map((event) {
+    final normalizedLotId = normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
+    return _database
+        .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')
+        .onValue
+        .map((event) {
       final snapshot = event.snapshot;
       if (!snapshot.exists || snapshot.value == null) {
         return null;
@@ -195,24 +201,25 @@ class ParkingService {
 
   /// Fetches the current snapshot of all slots for [lotId] once.
   Future<List<ParkingSlotModel>> fetchSlotsOnce(String lotId) async {
-    final snapshot = await _database.ref('$liveSlotsPath/$lotId').get();
+    final normalizedLotId = normalizeLotId(lotId);
+    final snapshot = await _database.ref('$liveSlotsPath/$normalizedLotId').get();
     return _parseSlotSnapshot(snapshot);
   }
 
-  /// Streams real-time slot updates for all managed facilities under `live_slots`.
+  /// Streams real-time slot updates for all managed and dynamic facilities under `live_slots`.
   Stream<Map<String, List<ParkingSlotModel>>> streamAllLotsSlots({
     List<String> lotIds = managedLotIds,
   }) {
     return _database.ref(liveSlotsPath).onValue.map((event) {
       final result = <String, List<ParkingSlotModel>>{
-        for (final lotId in lotIds) lotId: <ParkingSlotModel>[],
+        for (final lotId in lotIds) normalizeLotId(lotId): <ParkingSlotModel>[],
       };
       final raw = event.snapshot.value;
       if (raw is Map<dynamic, dynamic>) {
-        for (final lotId in lotIds) {
-          final lotNode = raw[lotId];
-          if (lotNode != null) {
-            result[lotId] = _parseRawSlotMap(lotNode);
+        for (final entry in raw.entries) {
+          final key = normalizeLotId(entry.key.toString());
+          if (entry.value != null) {
+            result[key] = _parseRawSlotMap(entry.value);
           }
         }
       }
@@ -227,18 +234,27 @@ class ParkingService {
     String? plateNumber,
     String? bookingId,
   }) async {
+    final normalizedLotId = normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
     final payload = <String, dynamic>{
-      'slot_id': slotId,
+      'slot_id': normalizedSlotId,
       'status': SlotStatus.occupied.value,
       'last_updated': DateTime.now().toUtc().toIso8601String(),
     };
     if (plateNumber != null && plateNumber.trim().isNotEmpty) {
-      payload['plate_number'] = plateNumber.trim().toUpperCase();
+      final trimmedPlate = plateNumber.trim().toUpperCase();
+      payload['plate_number'] =
+          trimmedPlate.length <= 24 ? trimmedPlate : trimmedPlate.substring(0, 24);
     }
     if (bookingId != null && bookingId.trim().isNotEmpty) {
-      payload['booking_id'] = bookingId.trim();
+      final trimmedBooking = bookingId.trim();
+      payload['booking_id'] = trimmedBooking.length <= 128
+          ? trimmedBooking
+          : trimmedBooking.substring(0, 128);
     }
-    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+    await _database
+        .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')
+        .update(payload);
   }
 
   /// Releases a slot back to `available` (`VACANT`) and clears reservation metadata.
@@ -253,14 +269,17 @@ class ParkingService {
     );
   }
 
-  /// Updates an individual slot's [status] and `last_updated` timestamp in RTDB.
+  /// Updates an individual slot's [status] and `last_updated` timestamp in RTDB,
+  /// normalizing both lot and slot IDs to match `database.rules.json`.
   Future<void> updateSlotStatus({
     required String lotId,
     required String slotId,
     required SlotStatus status,
   }) async {
+    final normalizedLotId = normalizeLotId(lotId);
+    final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
     final payload = <String, dynamic>{
-      'slot_id': slotId,
+      'slot_id': normalizedSlotId,
       'status': status.value,
       'last_updated': DateTime.now().toUtc().toIso8601String(),
     };
@@ -275,7 +294,41 @@ class ParkingService {
       payload['reservedBy'] = null;
       payload['expiresAt'] = null;
     }
-    await _database.ref('$liveSlotsPath/$lotId/$slotId').update(payload);
+    await _database
+        .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')
+        .update(payload);
+  }
+
+  /// Best-effort owner sync aligning Firestore `parking_lots/{lotId}.availableSlots`
+  /// with the current live RTDB `status == 'available'` count (excluding
+  /// `occupied`, `reserved`, and `maintenance` bays).
+  Future<void> syncLotAvailableSlotsFromRtdb(String lotId) async {
+    final normalizedLotId = normalizeLotId(lotId);
+    try {
+      final slots = await fetchSlotsOnce(normalizedLotId);
+      if (slots.isEmpty) {
+        return;
+      }
+      final availableCount = slots.where((s) => s.isAvailable).length;
+      final docRef = _firestore
+          .collection(parkingLotsCollection)
+          .doc(normalizedLotId);
+      final doc = await docRef.get();
+      if (!doc.exists || doc.data() == null) {
+        return;
+      }
+      final lot = ParkingLotModel.fromFirestore(doc);
+      final clampedTotal = slots.isNotEmpty ? slots.length : lot.totalSlots;
+      final nextAvailable = availableCount.clamp(0, clampedTotal);
+      if (lot.availableSlots != nextAvailable || lot.totalSlots != clampedTotal) {
+        await docRef.update(<String, dynamic>{
+          'availableSlots': nextAvailable,
+          'totalSlots': clampedTotal,
+        });
+      }
+    } catch (_) {
+      // Keep RTDB updates authoritative even if Firestore lot metadata is unreachable.
+    }
   }
 
   /// Seeds 24 facility slots (`A01`–`A12`, `B01`–`B12`) in RTDB under `live_slots/{lotId}`.

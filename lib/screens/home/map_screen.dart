@@ -153,7 +153,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   DateTime? _lastLotCacheWriteAt;
 
   Stream<List<ParkingLotModel>>? _lotsStream;
-  StreamSubscription<List<ParkingSlotModel>>? _lot01SlotsSub;
+  StreamSubscription<Map<String, List<ParkingSlotModel>>>? _allLotsSlotsSub;
 
   Timer? _searchDebounce;
   Timer? _cameraOverpassDebounce;
@@ -243,17 +243,25 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   }
 
   void _initFirebaseStreams() {
-    _lot01SlotsSub?.cancel();
+    _allLotsSlotsSub?.cancel();
     final canStreamFirebase = widget.firebaseAvailable &&
         (Firebase.apps.isNotEmpty || widget.parkingService != null);
     if (canStreamFirebase) {
       _lotsStream = _parkingService.streamParkingLots(onlyActive: true);
-      _lot01SlotsSub = _parkingService.streamSlots('lot_01').listen(
-        (slots) {
-          if (!mounted || slots.isEmpty) return;
-          setState(() {
-            _cachedLotSlots['lot_01'] = slots;
-          });
+      _allLotsSlotsSub = _parkingService.streamAllLotsSlots().listen(
+        (allLotsSlots) {
+          if (!mounted || allLotsSlots.isEmpty) return;
+          var changed = false;
+          for (final entry in allLotsSlots.entries) {
+            if (entry.value.isNotEmpty) {
+              _cachedLotSlots[ParkingService.normalizeLotId(entry.key)] =
+                  entry.value;
+              changed = true;
+            }
+          }
+          if (changed) {
+            setState(() {});
+          }
         },
         onError: (_) {},
       );
@@ -494,7 +502,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _overpassBannerTimer?.cancel();
     _ownedHttpClient?.close();
     _ownedHttpClient = null;
-    _lot01SlotsSub?.cancel();
+    _allLotsSlotsSub?.cancel();
     _cameraAnimController?.dispose();
     _expandedSearchFocusNode.dispose();
     _searchController.dispose();
@@ -1051,7 +1059,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
   Future<void> _selectRecentHistoryEntry(SearchHistoryEntry entry) async {
     if (entry.isParqLot && entry.lotId != null) {
-      final syncedAll = _latestBaseLots.map(_syncLot01LiveCounts).toList();
+      final syncedAll = _latestBaseLots.map(_syncLotLiveCounts).toList();
       ParkingLotModel? matchedLot;
       for (final lot in syncedAll) {
         if (lot.id == entry.lotId) {
@@ -1226,11 +1234,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   // Lot Merging, Filtering & Navigation
   // ---------------------------------------------------------------------------
 
-  ParkingLotModel _syncLot01LiveCounts(ParkingLotModel lot) {
-    if (lot.id != 'lot_01') {
-      return lot;
-    }
-    final liveSlots = _cachedLotSlots['lot_01'];
+  ParkingLotModel _syncLotLiveCounts(ParkingLotModel lot) {
+    final normalizedId = ParkingService.normalizeLotId(lot.id);
+    final liveSlots = _cachedLotSlots[normalizedId];
     if (liveSlots == null || liveSlots.isEmpty) {
       return lot;
     }
@@ -1242,7 +1248,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   }
 
   List<ParkingLotModel> _buildVisibleLots(List<ParkingLotModel> baseLots) {
-    final syncedBase = baseLots.map(_syncLot01LiveCounts).toList();
+    final syncedBase = baseLots.map(_syncLotLiveCounts).toList();
     final lot01 = syncedBase.where((l) => l.id == 'lot_01').toList();
 
     // Keep live LOT-01 alongside dynamically discovered Overpass parking lots.
@@ -1390,7 +1396,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     ParkingLotModel? matched;
     for (final lot in _latestBaseLots) {
       if (lot.id == targetId || lot.id == normalizedTarget) {
-        matched = _syncLot01LiveCounts(lot);
+        matched = _syncLotLiveCounts(lot);
         break;
       }
     }
@@ -1557,7 +1563,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
     final syncedSearchLots =
         (allLots.isNotEmpty ? allLots : _latestBaseLots)
-            .map(_syncLot01LiveCounts)
+            .map(_syncLotLiveCounts)
             .toList(growable: false);
 
     return Stack(

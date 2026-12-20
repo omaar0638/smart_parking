@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:smart_parking/core/app_config.dart';
 import 'package:smart_parking/core/app_localizations.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/models/booking_model.dart';
+import 'package:smart_parking/models/parking_lot_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/booking/booking_screen.dart';
@@ -20,6 +22,7 @@ import 'package:smart_parking/screens/my_bookings_screen.dart';
 import 'package:smart_parking/screens/settings/settings_screen.dart';
 import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/local_cache_service.dart';
+import 'package:smart_parking/services/parking_service.dart';
 import 'package:smart_parking/widgets/nominatim_search_helper.dart';
 import 'package:smart_parking/widgets/parking_seed_data.dart';
 
@@ -73,6 +76,49 @@ class _AuditFakeBookingService extends BookingService {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return Stream<List<BookingModel>>.value(list);
   }
+}
+
+class _AuditFakeParkingService extends ParkingService {
+  final StreamController<Map<String, List<ParkingSlotModel>>> allSlotsCtrl =
+      StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+  final List<({String lotId, String slotId, SlotStatus status})> statusWrites =
+      <({String lotId, String slotId, SlotStatus status})>[];
+
+  @override
+  Stream<List<ParkingLotModel>> streamParkingLots({bool onlyActive = false}) =>
+      Stream<List<ParkingLotModel>>.value(ParkingSeedData.sampleLots);
+
+  @override
+  Stream<Map<String, List<ParkingSlotModel>>> streamAllLotsSlots({
+    List<String> lotIds = ParkingService.managedLotIds,
+  }) =>
+      allSlotsCtrl.stream;
+
+  @override
+  Stream<List<ParkingSlotModel>> streamSlots(String lotId) =>
+      allSlotsCtrl.stream.map((map) => map[lotId] ?? const <ParkingSlotModel>[]);
+
+  @override
+  Future<List<ParkingSlotModel>> fetchSlotsOnce(String lotId) async =>
+      const <ParkingSlotModel>[];
+
+  @override
+  Future<void> syncLotAvailableSlotsFromRtdb(String lotId) async {}
+
+  @override
+  Future<void> updateSlotStatus({
+    required String lotId,
+    required String slotId,
+    required SlotStatus status,
+  }) async {
+    statusWrites.add((
+      lotId: ParkingService.normalizeLotId(lotId),
+      slotId: ParkingSlotModel.normalizeSlotId(slotId),
+      status: status,
+    ));
+  }
+
+  Future<void> dispose() => allSlotsCtrl.close();
 }
 
 void main() {
@@ -1351,6 +1397,196 @@ void main() {
         await tester.tap(find.text('Map'));
         await tester.pumpAndSettle();
         expect(find.text('Removed 1 booking from history.'), findsNothing);
+      },
+    );
+
+    test(
+      'ParkingSlotModel normalizes uppercase/whitespace statuses and marks maintenance unavailable for booking',
+      () {
+        final maint = ParkingSlotModel.fromMap(<String, dynamic>{
+          'slot_id': 'A03',
+          'status': '  MAINTENANCE  ',
+          'type': 'standard',
+          'last_updated': '2026-12-20T10:00:00Z',
+        });
+        expect(maint.status, SlotStatus.maintenance);
+        expect(maint.isMaintenance, isTrue);
+        expect(maint.isAvailable, isFalse);
+
+        final occ = ParkingSlotModel.fromMap(<String, dynamic>{
+          'slot_id': 'A04',
+          'status': '  Occupied ',
+          'last_updated': '2026-12-20T10:00:00Z',
+        });
+        expect(occ.status, SlotStatus.occupied);
+        expect(occ.isAvailable, isFalse);
+
+        final res = ParkingSlotModel.fromMap(<String, dynamic>{
+          'slot_id': 'A05',
+          'status': 'RESERVED',
+          'last_updated': '2026-12-20T10:00:00Z',
+        });
+        expect(res.status, SlotStatus.reserved);
+        expect(res.isAvailable, isFalse);
+
+        final avail = ParkingSlotModel.fromMap(<String, dynamic>{
+          'slot_id': 'A06',
+          'status': '  vacant  ',
+          'last_updated': '2026-12-20T10:00:00Z',
+        });
+        expect(avail.status, SlotStatus.available);
+        expect(avail.isAvailable, isTrue);
+
+        expect(ParkingSlotModel.normalizeSlotId('  b04  '), 'B04');
+      },
+    );
+
+    testWidgets(
+      'ManagerDashboardScreen and MapScreen sync maintenance and dynamic multi-lot RTDB updates without stale local overrides shadowing simulator changes',
+      (tester) async {
+        final fakeParking = _AuditFakeParkingService();
+        addTearDown(fakeParking.dispose);
+
+        final owner = UserModel(
+          uid: 'owner_sync',
+          fullName: 'Parq Owner',
+          email: AppConfig.ownerEmail,
+          phone: '',
+          plateNumber: '',
+          role: UserRole.admin,
+          createdAt: DateTime.utc(2026, 12, 20),
+        );
+
+        final lot01Slots = ParkingSeedData.slotsForLot('lot_01')
+            .map((s) => s.slotId == 'A01'
+                ? s.copyWith(status: SlotStatus.maintenance)
+                : s)
+            .toList();
+        final lot02Slots = <ParkingSlotModel>[
+          ParkingSlotModel(
+            slotId: 'A01',
+            status: SlotStatus.available,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 20),
+          ),
+          ParkingSlotModel(
+            slotId: 'A02',
+            status: SlotStatus.maintenance,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 20),
+          ),
+          ParkingSlotModel(
+            slotId: 'A03',
+            status: SlotStatus.occupied,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 20),
+          ),
+          ParkingSlotModel(
+            slotId: 'A04',
+            status: SlotStatus.reserved,
+            type: SlotType.standard,
+            lastUpdated: DateTime.utc(2026, 12, 20),
+          ),
+        ];
+
+        final appState = AppStateController();
+        // Seed a stale preview override that MUST NOT shadow incoming live RTDB data.
+        appState.setPreviewSlotOverride(
+          lotId: 'lot_01',
+          slotId: 'A01',
+          status: SlotStatus.available,
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              home: ManagerDashboardScreen(
+                currentUserProfile: owner,
+                parkingService: fakeParking,
+                lotsSlotsStreamOverride: fakeParking.allSlotsCtrl.stream,
+                bookingsStreamOverride:
+                    Stream<List<BookingModel>>.value(const <BookingModel>[]),
+                firebaseAvailable: false,
+                initialTabIndex: 3,
+              ),
+            ),
+          ),
+        );
+        fakeParking.allSlotsCtrl.add(<String, List<ParkingSlotModel>>{
+          'lot_01': lot01Slots,
+          'lot_02': lot02Slots,
+        });
+        await tester.pumpAndSettle();
+
+        // Live RTDB maintenance status wins over stale preview override.
+        final bayA01 = find.byKey(const Key('manager_bay_lot_01_A01'));
+        expect(
+          find.descendant(of: bayA01, matching: find.text('MAINT')),
+          findsOneWidget,
+        );
+
+        // Now verify MapScreen updates lot_02 free count live from streamAllLotsSlots
+        // (only 1 of 4 bays is available; maintenance, occupied, reserved excluded).
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              home: MapScreen(
+                parkingService: fakeParking,
+                firebaseAvailable: true,
+                enableNativeMapView: false,
+              ),
+            ),
+          ),
+        );
+        fakeParking.allSlotsCtrl.add(<String, List<ParkingSlotModel>>{
+          'lot_01': lot01Slots,
+          'lot_02': lot02Slots,
+        });
+        await tester.pumpAndSettle();
+
+        // Tap lot_02 chip if visible to confirm live 1/4 count.
+        final lot02Chip = find.textContaining('(1)');
+        expect(lot02Chip, findsAtLeastNWidgets(1));
+      },
+    );
+
+    test(
+      'iot_simulator/index.html satisfies maintenance, Firebase Auth, and safe DOM contracts',
+      () {
+        final html = File('iot_simulator/index.html').readAsStringSync();
+
+        // First-class maintenance status everywhere.
+        expect(
+          html,
+          contains(
+            'const STATUS_CYCLE = ["available", "occupied", "reserved", "maintenance"];',
+          ),
+        );
+        expect(html, contains('data-force-status="maintenance"'));
+        expect(html, contains('statMaintenance'));
+        expect(html, contains('normalizeStatus(raw)'));
+
+        // Firebase Auth integration with owner email & zero hardcoded credentials.
+        expect(html, contains('firebase-auth.js'));
+        expect(html, contains('signInWithEmailAndPassword'));
+        expect(html, contains('GoogleAuthProvider'));
+        expect(html, contains('onAuthStateChanged'));
+        expect(html, contains('adminparq@gmail.com'));
+        expect(html, contains('auth/operation-not-supported-in-this-environment'));
+
+        // Auto-sim skips maintenance and reserved bays.
+        expect(
+          html,
+          contains('if (norm === "maintenance" || norm === "reserved") return false;'),
+        );
+
+        // No unsafe innerHTML interpolation of dynamic/Firebase values.
+        expect(html, isNot(contains('inspSensorStatus.innerHTML')));
+        expect(html, isNot(contains('inspSignal.innerHTML')));
+        expect(html, isNot(contains(r'innerHTML = `${')));
+        expect(html, isNot(contains(r'innerHTML = `<span class="led-dot')));
       },
     );
   });

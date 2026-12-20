@@ -169,6 +169,9 @@ class ParkingSlotModel {
     );
   }
 
+  /// Normalizes a parking bay identifier (`" a01 "` -> `"A01"`).
+  static String normalizeSlotId(String slotId) => slotId.trim().toUpperCase();
+
   /// Compares two slot identifiers naturally so `A2` sorts before `A10`.
   static int compareSlotIds(String a, String b) {
     final tokenPattern = RegExp(r'(\d+|\D+)');

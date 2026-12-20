@@ -24,6 +24,8 @@
       --occupied-dim: rgba(239, 68, 68, 0.14);
       --reserved: #f59e0b;
       --reserved-dim: rgba(245, 158, 11, 0.14);
+      --maintenance: #a855f7;
+      --maintenance-dim: rgba(168, 85, 247, 0.16);
       --accent: #3b82f6;
       --cyan: #38bdf8;
       --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -232,14 +234,123 @@
       border-color: var(--cyan);
     }
 
+    /* ==================== AUTH BAR ==================== */
+    .auth-bar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .auth-status-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .auth-role-pill {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel-alt);
+      color: var(--text-muted);
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .auth-role-pill.owner {
+      color: #86efac;
+      border-color: rgba(34, 197, 94, 0.48);
+      background: rgba(34, 197, 94, 0.12);
+    }
+
+    .auth-role-pill.viewer {
+      color: #fde68a;
+      border-color: rgba(245, 158, 11, 0.48);
+      background: rgba(245, 158, 11, 0.12);
+    }
+
+    .auth-email-label {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--text-strong);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 280px;
+    }
+
+    .auth-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .auth-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .auth-input {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 6px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--border-bright);
+      background: var(--panel-inset);
+      color: var(--text-strong);
+      width: 168px;
+      outline: none;
+    }
+
+    .auth-input:focus {
+      border-color: var(--cyan);
+    }
+
+    .auth-error {
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 0.71rem;
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 6px;
+      padding: 6px 10px;
+      display: none;
+    }
+
+    .auth-error.visible {
+      display: block;
+    }
+
     /* ==================== KPI SUMMARY STRIP ==================== */
     .kpi-strip {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 12px;
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 1120px) {
+      .kpi-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 720px) {
       .kpi-strip {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
@@ -276,6 +387,7 @@
     .kpi-card.kpi-available::before { background: var(--available); }
     .kpi-card.kpi-occupied::before { background: var(--occupied); }
     .kpi-card.kpi-reserved::before { background: var(--reserved); }
+    .kpi-card.kpi-maintenance::before { background: var(--maintenance); }
 
     .kpi-top {
       display: flex;
@@ -318,6 +430,7 @@
     .kpi-value.available { color: var(--available); }
     .kpi-value.occupied { color: var(--occupied); }
     .kpi-value.reserved { color: var(--reserved); }
+    .kpi-value.maintenance { color: #d8b4fe; }
 
     .kpi-sub {
       font-family: var(--font-mono);
@@ -345,6 +458,7 @@
     .kpi-available .kpi-meter-fill { background: var(--available); }
     .kpi-occupied .kpi-meter-fill { background: var(--occupied); }
     .kpi-reserved .kpi-meter-fill { background: var(--reserved); }
+    .kpi-maintenance .kpi-meter-fill { background: var(--maintenance); }
 
     /* ==================== 3-COLUMN WORKSPACE ==================== */
     .workspace {
@@ -607,6 +721,8 @@
     .log-state-available { color: var(--available); font-weight: 700; }
     .log-state-occupied { color: var(--occupied); font-weight: 700; }
     .log-state-reserved { color: var(--reserved); font-weight: 700; }
+    .log-state-maintenance { color: #d8b4fe; font-weight: 700; }
+    .log-state-unknown { color: #94a3b8; font-weight: 700; }
 
     .rtdb-status-grid {
       display: grid;
@@ -661,6 +777,8 @@
     .led-dot.available { background: var(--available); box-shadow: 0 0 6px var(--available); }
     .led-dot.occupied { background: var(--occupied); box-shadow: 0 0 6px var(--occupied); }
     .led-dot.reserved { background: var(--reserved); box-shadow: 0 0 6px var(--reserved); }
+    .led-dot.maintenance { background: var(--maintenance); box-shadow: 0 0 6px var(--maintenance); }
+    .led-dot.unknown { background: #64748b; }
 
     .cad-viewport {
       flex: 1;
@@ -989,6 +1107,28 @@
       pointer-events: none;
     }
 
+    .cad-bay.status-maintenance {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(168, 85, 247, 0.16),
+        rgba(168, 85, 247, 0.16) 8px,
+        rgba(15, 23, 42, 0.55) 8px,
+        rgba(15, 23, 42, 0.55) 16px
+      );
+    }
+
+    .cad-bay.status-maintenance::after {
+      content: "";
+      position: absolute;
+      inset: 4px;
+      border: 1px dashed rgba(168, 85, 247, 0.72);
+      pointer-events: none;
+    }
+
+    .cad-bay.status-unknown {
+      background: rgba(71, 85, 105, 0.25);
+    }
+
     .cad-buffer-cell {
       min-height: 66px;
       background: repeating-linear-gradient(
@@ -1058,6 +1198,15 @@
     .cad-bay.status-reserved .bay-led {
       background: var(--reserved);
       box-shadow: 0 0 7px var(--reserved);
+    }
+
+    .cad-bay.status-maintenance .bay-led {
+      background: var(--maintenance);
+      box-shadow: 0 0 7px var(--maintenance);
+    }
+
+    .cad-bay.status-unknown .bay-led {
+      background: #64748b;
     }
 
     .bay-code {
@@ -1142,6 +1291,16 @@
     .cad-bay.status-reserved .bay-status-tag {
       color: #fcd34d;
       border-color: rgba(245, 158, 11, 0.4);
+    }
+
+    .cad-bay.status-maintenance .bay-status-tag {
+      color: #e9d5ff;
+      border-color: rgba(168, 85, 247, 0.55);
+    }
+
+    .cad-bay.status-unknown .bay-status-tag {
+      color: #cbd5e1;
+      border-color: rgba(148, 163, 184, 0.45);
     }
 
     /* Wireframe / CAD Top-Down Vehicle Silhouette */
@@ -1269,6 +1428,18 @@
       border-color: rgba(245, 158, 11, 0.45);
     }
 
+    .inspector-status-badge.maintenance {
+      color: #e9d5ff;
+      background: var(--maintenance-dim);
+      border-color: rgba(168, 85, 247, 0.55);
+    }
+
+    .inspector-status-badge.unknown {
+      color: #cbd5e1;
+      background: rgba(100, 116, 139, 0.22);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+
     .diag-table {
       display: flex;
       flex-direction: column;
@@ -1329,7 +1500,7 @@
 
     .direct-state-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 6px;
     }
 
@@ -1369,6 +1540,18 @@
       color: #fcd34d;
       border-color: rgba(245, 158, 11, 0.55);
       background: var(--reserved-dim);
+    }
+
+    .btn-state-direct.active-maintenance {
+      color: #e9d5ff;
+      border-color: rgba(168, 85, 247, 0.65);
+      background: var(--maintenance-dim);
+    }
+
+    .btn-state-direct:disabled,
+    .btn-industrial:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
     }
 
     .empty-state {
@@ -1416,6 +1599,24 @@
         <div id="facilityClock" class="facility-clock" aria-label="Facility local clock">--.--.---- --:--:--</div>
       </div>
     </header>
+
+    <!-- FIREBASE AUTH BAR -->
+    <section class="auth-bar" aria-label="Firebase authentication">
+      <div class="auth-status-group">
+        <span id="authRolePill" class="auth-role-pill">AUTH REQUIRED</span>
+        <span id="authUserLabel" class="auth-email-label">Sign in to read &amp; control live RTDB bays</span>
+      </div>
+      <div class="auth-controls">
+        <form id="emailAuthForm" class="auth-form" autocomplete="off">
+          <input id="authEmailInput" class="auth-input" type="email" placeholder="Owner / User Email" aria-label="Email address" />
+          <input id="authPasswordInput" class="auth-input" type="password" placeholder="Password" aria-label="Password" />
+          <button id="emailSignInBtn" class="btn-industrial btn-compact" type="submit">Sign In</button>
+        </form>
+        <button id="googleSignInBtn" class="btn-industrial btn-compact" type="button">Google Sign-In</button>
+        <button id="signOutBtn" class="btn-industrial btn-compact" type="button" hidden>Sign Out</button>
+      </div>
+      <div id="authErrorBox" class="auth-error" role="alert"></div>
+    </section>
 
     <!-- KPI SUMMARY STRIP -->
     <section class="kpi-strip" aria-label="Facility capacity KPIs">
@@ -1465,6 +1666,18 @@
           <span class="kpi-sub">ACTIVE BOOKING HOLDS</span>
         </div>
         <div class="kpi-meter"><div id="meterReserved" class="kpi-meter-fill"></div></div>
+      </div>
+
+      <div class="kpi-card kpi-maintenance">
+        <div class="kpi-top">
+          <span class="kpi-label">MAINTENANCE</span>
+          <span id="statMaintenancePct" class="kpi-share">0%</span>
+        </div>
+        <div class="kpi-bottom">
+          <span id="statMaintenance" class="kpi-value maintenance">0</span>
+          <span class="kpi-sub">OUT OF SERVICE</span>
+        </div>
+        <div class="kpi-meter"><div id="meterMaintenance" class="kpi-meter-fill"></div></div>
       </div>
     </section>
 
@@ -1565,6 +1778,7 @@
             <span class="cad-legend-item"><span class="led-dot available"></span>VACANT</span>
             <span class="cad-legend-item"><span class="led-dot occupied"></span>OCCUPIED</span>
             <span class="cad-legend-item"><span class="led-dot reserved"></span>RESERVED</span>
+            <span class="cad-legend-item"><span class="led-dot maintenance"></span>MAINT</span>
             <span class="cad-legend-item">⚡ EV 22KW</span>
             <span class="cad-legend-item">♿ ADA</span>
             <span class="cad-legend-item">SCALE 1:200</span>
@@ -1654,6 +1868,7 @@
               <button id="btnForceAvailable" class="btn-state-direct" type="button" data-force-status="available">VACANT</button>
               <button id="btnForceOccupied" class="btn-state-direct" type="button" data-force-status="occupied">OCCUPIED</button>
               <button id="btnForceReserved" class="btn-state-direct" type="button" data-force-status="reserved">RESERVED</button>
+              <button id="btnForceMaintenance" class="btn-state-direct" type="button" data-force-status="maintenance">MAINTENANCE</button>
             </div>
           </div>
         </div>
@@ -1663,6 +1878,14 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      onAuthStateChanged,
+      signInWithEmailAndPassword,
+      signInWithPopup,
+      signOut
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import {
       getDatabase,
       onValue,
@@ -1685,8 +1908,36 @@
       measurementId: "G-DPWLYXB0HG"
     };
 
-    const STATUS_CYCLE = ["available", "occupied", "reserved"];
+    const OWNER_EMAIL = "adminparq@gmail.com";
+    const STATUS_CYCLE = ["available", "occupied", "reserved", "maintenance"];
     const AUTO_SIMULATION_INTERVAL_MS = 5000;
+
+    function normalizeSlotId(raw) {
+      return String(raw || "").trim().toUpperCase();
+    }
+
+    function normalizeLotId(raw) {
+      const cleaned = String(raw || "").trim();
+      return cleaned ? cleaned.replace(/[.#$\[\]/]/g, "_") : "lot_01";
+    }
+
+    /**
+     * Normalizes an incoming RTDB status string without coercing `'maintenance'`
+     * or unknown values to `'available'`.
+     */
+    function normalizeStatus(raw) {
+      const normalized = String(raw ?? "").trim().toLowerCase();
+      if (normalized === "vacant") return "available";
+      if (STATUS_CYCLE.includes(normalized)) return normalized;
+      return null;
+    }
+
+    function resolveStatusLabel(rawStatus) {
+      const norm = normalizeStatus(rawStatus);
+      if (norm) return STATUS_DISPLAY_LABELS[norm];
+      const fallback = String(rawStatus ?? "UNKNOWN").trim().toUpperCase();
+      return fallback || "UNKNOWN";
+    }
 
     function buildSlotsFromSpec(specs) {
       const now = new Date().toISOString();
@@ -1824,8 +2075,18 @@
     const STATUS_DISPLAY_LABELS = {
       available: "VACANT",
       occupied: "OCCUPIED",
-      reserved: "RESERVED"
+      reserved: "RESERVED",
+      maintenance: "MAINTENANCE"
     };
+
+    const authRolePill = document.getElementById("authRolePill");
+    const authUserLabel = document.getElementById("authUserLabel");
+    const emailAuthForm = document.getElementById("emailAuthForm");
+    const authEmailInput = document.getElementById("authEmailInput");
+    const authPasswordInput = document.getElementById("authPasswordInput");
+    const googleSignInBtn = document.getElementById("googleSignInBtn");
+    const signOutBtn = document.getElementById("signOutBtn");
+    const authErrorBox = document.getElementById("authErrorBox");
 
     const facilitySelect = document.getElementById("facilitySelect");
     const brandSubtitle = document.getElementById("brandSubtitle");
@@ -1850,12 +2111,15 @@
     const statAvailable = document.getElementById("statAvailable");
     const statOccupied = document.getElementById("statOccupied");
     const statReserved = document.getElementById("statReserved");
+    const statMaintenance = document.getElementById("statMaintenance");
     const statAvailablePct = document.getElementById("statAvailablePct");
     const statOccupiedPct = document.getElementById("statOccupiedPct");
     const statReservedPct = document.getElementById("statReservedPct");
+    const statMaintenancePct = document.getElementById("statMaintenancePct");
     const meterAvailable = document.getElementById("meterAvailable");
     const meterOccupied = document.getElementById("meterOccupied");
     const meterReserved = document.getElementById("meterReserved");
+    const meterMaintenance = document.getElementById("meterMaintenance");
 
     const rtdbStreamState = document.getElementById("rtdbStreamState");
     const rtdbLatency = document.getElementById("rtdbLatency");
@@ -1881,6 +2145,9 @@
     let autoSimTimer = null;
     let manualOverridesEnabled = true;
     let db = null;
+    let auth = null;
+    let currentUser = null;
+    let rootLotsUnsubscribe = null;
     let isFirebaseConfigured = false;
     let isInitialRemoteSync = true;
     let renderedLayoutSignature = "";
@@ -1888,6 +2155,78 @@
     const bayElements = new Map();
     const bayZoneNames = new Map();
     const recentLocalWrites = new Map();
+
+    function isOwnerUser(user = currentUser) {
+      if (!user || !user.email) return false;
+      return user.email.trim().toLowerCase() === OWNER_EMAIL;
+    }
+
+    function canWriteOwnerControls() {
+      if (!isFirebaseConfigured) return true;
+      return Boolean(currentUser) && isOwnerUser(currentUser);
+    }
+
+    function showAuthError(message) {
+      if (!message) {
+        authErrorBox.textContent = "";
+        authErrorBox.classList.remove("visible");
+        return;
+      }
+      authErrorBox.textContent = message;
+      authErrorBox.classList.add("visible");
+    }
+
+    function friendlyAuthError(error) {
+      const code = String(error?.code || "");
+      if (code === "auth/operation-not-supported-in-this-environment") {
+        return "Sign-in popups are not supported from file://. Serve this folder via http://localhost (e.g. python -m http.server 8080) and retry.";
+      }
+      if (code === "auth/popup-blocked") {
+        return "Sign-in popup was blocked by your browser. Allow popups for this site or use Email/Password sign-in.";
+      }
+      if (code === "auth/unauthorized-domain") {
+        return "This domain is not authorized in Firebase Auth → Settings → Authorized domains. Use localhost or add this domain.";
+      }
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        return "Invalid email or password. Please verify your Firebase Auth credentials.";
+      }
+      return error?.message || "Authentication failed. Please try again.";
+    }
+
+    function updateAuthUi() {
+      if (!isFirebaseConfigured) {
+        authRolePill.className = "auth-role-pill viewer";
+        authRolePill.textContent = "LOCAL PREVIEW";
+        authUserLabel.textContent = "Firebase config missing — running local preview";
+        emailAuthForm.hidden = true;
+        googleSignInBtn.hidden = true;
+        signOutBtn.hidden = true;
+        return;
+      }
+
+      if (!currentUser) {
+        authRolePill.className = "auth-role-pill";
+        authRolePill.textContent = "AUTH REQUIRED";
+        authUserLabel.textContent = "Sign in to read & control live RTDB bays";
+        emailAuthForm.hidden = false;
+        googleSignInBtn.hidden = false;
+        signOutBtn.hidden = true;
+        return;
+      }
+
+      emailAuthForm.hidden = true;
+      googleSignInBtn.hidden = true;
+      signOutBtn.hidden = false;
+      authUserLabel.textContent = currentUser.email || currentUser.uid;
+      if (isOwnerUser(currentUser)) {
+        authRolePill.className = "auth-role-pill owner";
+        authRolePill.textContent = "OWNER MODE (FULL CONTROL)";
+      } else {
+        authRolePill.className = "auth-role-pill viewer";
+        authRolePill.textContent = "READ-ONLY / RESTRICTED";
+      }
+      renderInspector();
+    }
 
     function hasValidFirebaseConfig(config) {
       return (
@@ -1907,7 +2246,7 @@
         rtdbStreamState.className = "rtdb-val ok";
         rtdbDot.className = "led-dot available";
       } else if (mode === "error") {
-        rtdbStreamState.textContent = "ERROR";
+        rtdbStreamState.textContent = label.includes("AUTH") ? "AUTH REQ" : (label.includes("PERMISSION") ? "DENIED" : "ERROR");
         rtdbStreamState.className = "rtdb-val err";
         rtdbDot.className = "led-dot occupied";
       } else {
@@ -1974,11 +2313,12 @@
 
       const msgSpan = document.createElement("span");
       msgSpan.className = "log-msg";
-      if (statusHint && STATUS_DISPLAY_LABELS[statusHint]) {
-        const prefix = document.createTextNode("State \u2192 ");
+      const normalizedHint = statusHint ? normalizeStatus(statusHint) : null;
+      if (normalizedHint && STATUS_DISPLAY_LABELS[normalizedHint]) {
+        const prefix = document.createTextNode(message ? `${message} ` : "State \u2192 ");
         const stateSpan = document.createElement("span");
-        stateSpan.className = `log-state-${statusHint}`;
-        stateSpan.textContent = STATUS_DISPLAY_LABELS[statusHint];
+        stateSpan.className = `log-state-${normalizedHint}`;
+        stateSpan.textContent = STATUS_DISPLAY_LABELS[normalizedHint];
         msgSpan.append(prefix, stateSpan);
       } else {
         msgSpan.textContent = message;
@@ -2184,16 +2524,18 @@
     }
 
     function updateCadBayElement(bayEl, slotKey, slot) {
-      const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
+      const normStatus = normalizeStatus(slot.status);
+      const cssStatus = normStatus || "unknown";
+      const displayLabel = resolveStatusLabel(slot.status);
       const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
       const orient = bayEl.dataset.orient || "south";
-      const hasCar = status === "occupied" || status === "reserved";
+      const hasCar = normStatus === "occupied" || normStatus === "reserved";
       const isSelected = selectedSlotId === slotKey;
 
-      bayEl.className = `cad-bay orient-${orient} status-${status} type-${type}${hasCar ? " has-car" : ""}${isSelected ? " selected" : ""}`;
+      bayEl.className = `cad-bay orient-${orient} status-${cssStatus} type-${type}${hasCar ? " has-car" : ""}${isSelected ? " selected" : ""}`;
       bayEl.setAttribute(
         "aria-label",
-        `Bay ${slotKey}, ${TYPE_LABELS[type]}, ${STATUS_DISPLAY_LABELS[status]}. Click to inspect, double-click to override.`
+        `Bay ${slotKey}, ${TYPE_LABELS[type]}, ${displayLabel}. Click to inspect, double-click to override.`
       );
 
       if (bayEl.dataset.slotType !== type) {
@@ -2202,7 +2544,8 @@
       }
 
       bayEl._refs.code.textContent = slot.slot_id || slotKey;
-      bayEl._refs.statusTag.textContent = STATUS_DISPLAY_LABELS[status] || "VACANT";
+      bayEl._refs.statusTag.textContent =
+        normStatus === "maintenance" ? "\u2699 MAINT" : displayLabel;
     }
 
     function createDrivingLaneHorizontal(gateType) {
@@ -2472,15 +2815,28 @@
         return;
       }
       const slot = currentSlots[selectedSlotId];
-      if (slot.status === "occupied" || slot.status === "reserved") {
+      const normStatus = normalizeStatus(slot.status);
+      if (normStatus === "occupied" || normStatus === "reserved") {
         inspDuration.textContent = formatDurationElapsed(slot.last_updated);
+      } else if (normStatus === "maintenance") {
+        inspDuration.textContent = "Offline (Maintenance)";
       } else {
         inspDuration.textContent = "00:00:00 (Vacant)";
       }
     }
 
+    function setSensorStatusDom(cssStatus, labelText) {
+      inspSensorStatus.textContent = "";
+      const dot = document.createElement("span");
+      dot.className = `led-dot ${cssStatus}`;
+      const label = document.createElement("span");
+      label.textContent = labelText;
+      inspSensorStatus.append(dot, label);
+    }
+
     function renderInspector() {
       const slot = selectedSlotId ? currentSlots[selectedSlotId] : null;
+      const canWrite = canWriteOwnerControls();
       if (!slot) {
         inspBayTitle.textContent = "BAY —";
         inspBayZone.textContent = "NO ACTIVE BAY SELECTED";
@@ -2488,45 +2844,54 @@
         inspStatusBadge.textContent = "VACANT";
         inspBayId.textContent = "—";
         inspSensorId.textContent = "—";
+        setSensorStatusDom("unknown", "Idle");
         inspType.textContent = "—";
         inspDuration.textContent = "00:00:00";
         inspPlate.textContent = "—";
         inspReservation.textContent = "—";
         inspUpdated.textContent = "—";
         overrideSensorBtn.disabled = true;
+        directStateButtons.forEach((btn) => { btn.disabled = true; });
         return;
       }
 
-      const status = STATUS_CYCLE.includes(slot.status) ? slot.status : "available";
+      const normStatus = normalizeStatus(slot.status);
+      const cssStatus = normStatus || "unknown";
+      const displayLabel = resolveStatusLabel(slot.status);
       const type = TYPE_LABELS[slot.type] ? slot.type : "standard";
       const displayId = slot.slot_id || selectedSlotId;
       const zoneLabel = bayZoneNames.get(selectedSlotId) || activeLotId.toUpperCase();
-      const plate = slot.license_plate || slot.plate_number || slot.plateNumber || "—";
-      const reservationId = slot.reservation_id || slot.booking_id || slot.bookingId || "—";
+      const plate = slot.plate_number || slot.license_plate || slot.plateNumber || "—";
+      const reservationId = slot.booking_id || slot.reservation_id || slot.bookingId || "—";
 
       inspBayTitle.textContent = `BAY ${displayId}`;
       inspBayZone.textContent = `${zoneLabel} • ${TYPE_LABELS[type].toUpperCase()}`;
-      inspStatusBadge.className = `inspector-status-badge ${status}`;
-      inspStatusBadge.textContent = STATUS_DISPLAY_LABELS[status] || "VACANT";
+      inspStatusBadge.className = `inspector-status-badge ${cssStatus}`;
+      inspStatusBadge.textContent = displayLabel;
 
       inspBayId.textContent = displayId;
       inspSensorId.textContent = `US-SENSOR-${displayId}`;
-      inspSensorStatus.innerHTML = `<span class="led-dot ${status}"></span><span>Active</span>`;
-      inspSignal.innerHTML = `<span>98%</span><span class="signal-bars" aria-hidden="true"><span></span><span></span><span></span><span></span></span>`;
+      setSensorStatusDom(
+        cssStatus,
+        normStatus === "maintenance"
+          ? "Offline (Maintenance)"
+          : (normStatus ? "Active" : "Unknown Status")
+      );
       inspType.textContent =
         type === "ev_charging"
           ? "EV Charging (22kW)"
           : type === "disabled"
             ? "ADA Accessible"
             : "Standard Stall";
-      inspPlate.textContent = plate;
-      inspReservation.textContent = reservationId;
+      inspPlate.textContent = String(plate);
+      inspReservation.textContent = String(reservationId);
       inspUpdated.textContent = formatTime(slot.last_updated);
-      overrideSensorBtn.disabled = false;
+      overrideSensorBtn.disabled = !canWrite;
 
       directStateButtons.forEach((btn) => {
         const target = btn.dataset.forceStatus;
-        btn.className = `btn-state-direct${target === status ? ` active-${status}` : ""}`;
+        btn.disabled = !canWrite;
+        btn.className = `btn-state-direct${target === normStatus ? ` active-${cssStatus}` : ""}`;
       });
 
       updateInspectorDuration();
@@ -2534,9 +2899,10 @@
 
     function updateStats(slots) {
       const total = slots.length;
-      const avail = slots.filter((slot) => slot.status === "available").length;
-      const occ = slots.filter((slot) => slot.status === "occupied").length;
-      const res = slots.filter((slot) => slot.status === "reserved").length;
+      const avail = slots.filter((slot) => normalizeStatus(slot.status) === "available").length;
+      const occ = slots.filter((slot) => normalizeStatus(slot.status) === "occupied").length;
+      const res = slots.filter((slot) => normalizeStatus(slot.status) === "reserved").length;
+      const maint = slots.filter((slot) => normalizeStatus(slot.status) === "maintenance").length;
 
       const pct = (count) => (total > 0 ? Math.round((count / total) * 100) : 0);
 
@@ -2544,14 +2910,17 @@
       statAvailable.textContent = String(avail);
       statOccupied.textContent = String(occ);
       statReserved.textContent = String(res);
+      statMaintenance.textContent = String(maint);
 
       statAvailablePct.textContent = `${pct(avail)}%`;
       statOccupiedPct.textContent = `${pct(occ)}%`;
       statReservedPct.textContent = `${pct(res)}%`;
+      statMaintenancePct.textContent = `${pct(maint)}%`;
 
       meterAvailable.style.width = `${pct(avail)}%`;
       meterOccupied.style.width = `${pct(occ)}%`;
       meterReserved.style.width = `${pct(res)}%`;
+      meterMaintenance.style.width = `${pct(maint)}%`;
     }
 
     function hasActiveReservationMetadata(slot) {
@@ -2567,59 +2936,95 @@
     }
 
     async function persistSlotStatus(slotId, nextStatus, reasonCategory, reasonText) {
+      const normalizedSlotId = normalizeSlotId(slotId);
+      const normalizedTarget = normalizeStatus(nextStatus);
+      if (!normalizedTarget) return;
+
+      if (isFirebaseConfigured && !canWriteOwnerControls()) {
+        const msg = currentUser
+          ? `Permission denied: sign in as owner (${OWNER_EMAIL}) to set bay ${normalizedSlotId} to ${normalizedTarget}.`
+          : `Sign in as owner (${OWNER_EMAIL}) to write live RTDB changes.`;
+        showAuthError(msg);
+        addLogEntry("error", "AUTH", msg);
+        return;
+      }
+
       const timestamp = new Date().toISOString();
       const existing = currentSlots[slotId] || {
-        slot_id: slotId,
+        slot_id: normalizedSlotId,
         type: "standard"
       };
+      const prevStatusLabel = resolveStatusLabel(existing.status);
 
       const nextSlotRecord = {
         ...existing,
-        slot_id: slotId,
-        status: nextStatus,
+        slot_id: normalizedSlotId,
+        status: normalizedTarget,
         last_updated: timestamp
       };
 
       const rtdbPatch = {
-        slot_id: slotId,
-        status: nextStatus,
+        slot_id: normalizedSlotId,
+        status: normalizedTarget,
         last_updated: timestamp
       };
 
-      if (nextStatus === "available") {
+      if (normalizedTarget === "available" || normalizedTarget === "maintenance") {
         delete nextSlotRecord.plate_number;
         delete nextSlotRecord.plateNumber;
         delete nextSlotRecord.license_plate;
+        delete nextSlotRecord.plate;
         delete nextSlotRecord.booking_id;
         delete nextSlotRecord.bookingId;
         delete nextSlotRecord.reservation_id;
+        delete nextSlotRecord.reservedBy;
+        delete nextSlotRecord.expiresAt;
         rtdbPatch.plate_number = null;
         rtdbPatch.plateNumber = null;
         rtdbPatch.license_plate = null;
+        rtdbPatch.plate = null;
         rtdbPatch.booking_id = null;
         rtdbPatch.bookingId = null;
         rtdbPatch.reservation_id = null;
+        rtdbPatch.reservedBy = null;
+        rtdbPatch.expiresAt = null;
       }
 
-      currentSlots[slotId] = nextSlotRecord;
+      currentSlots[normalizedSlotId] = nextSlotRecord;
 
-      recentLocalWrites.set(slotId, { status: nextStatus, ts: Date.now() });
+      recentLocalWrites.set(normalizedSlotId, { status: normalizedTarget, ts: Date.now() });
       renderSlots();
-      addLogEntry(reasonCategory, `US-SENSOR-${slotId}`, reasonText, nextStatus);
+      addLogEntry(
+        reasonCategory,
+        `LOCAL ${activeLotId} / ${normalizedSlotId}`,
+        `${prevStatusLabel} \u2192`,
+        normalizedTarget
+      );
 
       if (isFirebaseConfigured && db) {
         const startedAt = performance.now();
         try {
-          await update(ref(db, `${getLotPath()}/${slotId}`), rtdbPatch);
+          await update(ref(db, `${getLotPath()}/${normalizedSlotId}`), rtdbPatch);
           const elapsed = Math.max(1, Math.round(performance.now() - startedAt));
           rtdbLatency.textContent = `${elapsed} ms`;
           rtdbLastSync.textContent = formatTime(new Date().toISOString());
+          showAuthError("");
         } catch (error) {
-          setConnectionStatus("error", "FIREBASE WRITE ERROR (EUROPE-WEST1)");
+          const code = String(error?.code || error?.message || "");
+          const isDenied = code.toLowerCase().includes("permission");
+          setConnectionStatus(
+            "error",
+            isDenied ? "RTDB PERMISSION DENIED" : "FIREBASE WRITE ERROR (EUROPE-WEST1)"
+          );
+          if (isDenied) {
+            showAuthError(
+              `RTDB write denied for ${normalizedSlotId}. Sign in as ${OWNER_EMAIL} and ensure database.rules.json is deployed.`
+            );
+          }
           addLogEntry(
             "error",
             "FIREBASE",
-            `Failed to update ${slotId}: ${error.message}`
+            `Failed to update ${activeLotId}/${normalizedSlotId}: ${error?.message || code}`
           );
         }
       } else {
@@ -2635,18 +3040,37 @@
       handleManualToggle(slotId);
     }
 
+    function confirmStatusTransition(slotId, targetStatus) {
+      const current = currentSlots[slotId];
+      if (!current) return false;
+      const currentNorm = normalizeStatus(current.status);
+      if (
+        currentNorm === "reserved" &&
+        hasActiveReservationMetadata(current) &&
+        (targetStatus === "available" || targetStatus === "maintenance")
+      ) {
+        const refId = current.booking_id || current.reservation_id || current.bookingId || "active hold";
+        return window.confirm(
+          `Bay ${slotId} currently has an active reservation (${refId}). Move to ${targetStatus.toUpperCase()} and clear reservation metadata?`
+        );
+      }
+      return true;
+    }
+
     function handleManualToggle(slotId) {
       const current = currentSlots[slotId];
       if (!current) return;
 
+      const currentNorm = normalizeStatus(current.status);
       let nextStatus;
-      if (current.status === "reserved" && hasActiveReservationMetadata(current)) {
+      if (currentNorm === "reserved" && hasActiveReservationMetadata(current)) {
         // Simulate a reserved driver arriving and triggering the bay sensor.
         nextStatus = "occupied";
       } else {
-        const currentIndex = STATUS_CYCLE.indexOf(current.status);
+        const currentIndex = currentNorm ? STATUS_CYCLE.indexOf(currentNorm) : -1;
         nextStatus = STATUS_CYCLE[(currentIndex + 1) % STATUS_CYCLE.length];
       }
+      if (!confirmStatusTransition(slotId, nextStatus)) return;
       persistSlotStatus(
         slotId,
         nextStatus,
@@ -2656,14 +3080,21 @@
     }
 
     function runAutoSimulationTick() {
-      const keys = Object.keys(currentSlots).filter(
-        (key) => !hasActiveReservationMetadata(currentSlots[key])
-      );
+      // Strictly skip maintenance bays and reserved/held bays during auto-simulation.
+      const keys = Object.keys(currentSlots).filter((key) => {
+        const slot = currentSlots[key];
+        const norm = normalizeStatus(slot?.status);
+        if (norm === "maintenance" || norm === "reserved") return false;
+        if (norm === null) return false;
+        if (hasActiveReservationMetadata(slot)) return false;
+        return true;
+      });
       if (keys.length === 0) return;
 
       const randomKey = keys[Math.floor(Math.random() * keys.length)];
       const slot = currentSlots[randomKey];
-      const nextStatus = slot.status === "occupied" ? "available" : "occupied";
+      const norm = normalizeStatus(slot.status);
+      const nextStatus = norm === "occupied" ? "available" : "occupied";
 
       persistSlotStatus(
         randomKey,
@@ -2793,6 +3224,12 @@
         return;
       }
 
+      if (!currentUser) {
+        setConnectionStatus("error", "AUTH REQUIRED FOR LIVE RTDB");
+        renderSlots();
+        return;
+      }
+
       const initStartedAt = performance.now();
       const lotPath = getLotPath(lotId);
       addLogEntry("sync", "FIREBASE", `Streaming ${lotPath}`);
@@ -2809,7 +3246,7 @@
           }
 
           const remoteData = snapshot.val();
-          if (!remoteData) {
+          if (!remoteData || typeof remoteData !== "object") {
             currentSlots = {};
             renderSlots();
             if (isInitialRemoteSync) {
@@ -2823,9 +3260,22 @@
             return;
           }
 
+          const normalizedMap = {};
+          for (const [rawKey, rawVal] of Object.entries(remoteData)) {
+            if (!rawVal || typeof rawVal !== "object") continue;
+            const slotKey = normalizeSlotId(rawKey);
+            const rawStatus = rawVal.status;
+            const normStatus = normalizeStatus(rawStatus);
+            normalizedMap[slotKey] = {
+              ...rawVal,
+              slot_id: normalizeSlotId(rawVal.slot_id || slotKey),
+              status: normStatus ?? String(rawStatus ?? "unknown").trim().toLowerCase()
+            };
+          }
+
           const previousSlots = currentSlots;
           if (!isInitialRemoteSync) {
-            for (const [slotId, nextSlot] of Object.entries(remoteData)) {
+            for (const [slotId, nextSlot] of Object.entries(normalizedMap)) {
               const prevSlot = previousSlots[slotId];
               const becameReserved =
                 nextSlot?.status === "reserved" &&
@@ -2837,51 +3287,103 @@
               }
             }
           }
-          currentSlots = remoteData;
+          currentSlots = normalizedMap;
           renderSlots();
 
           if (isInitialRemoteSync) {
             addLogEntry(
               "sync",
               "RTDB",
-              `Synced ${Object.keys(remoteData).length} active sensor bays from ${lotPath}.`
+              `Synced ${Object.keys(normalizedMap).length} sensor bays from ${lotPath}.`
             );
             isInitialRemoteSync = false;
           } else {
-            logRemoteTransitions(previousSlots, remoteData);
+            logRemoteTransitions(previousSlots, normalizedMap);
           }
         },
         (error) => {
-          setConnectionStatus("error", "FIREBASE RTDB LISTENER ERROR");
-          addLogEntry("error", "RTDB", error.message);
+          const msg = String(error?.message || error?.code || "RTDB listener error");
+          const isDenied = msg.toLowerCase().includes("permission");
+          setConnectionStatus(
+            "error",
+            isDenied ? "RTDB PERMISSION DENIED" : "FIREBASE RTDB LISTENER ERROR"
+          );
+          if (isDenied) {
+            showAuthError(
+              "Read access denied by database.rules.json. Sign in above (Firebase Auth) and verify rules allow auth != null."
+            );
+          }
+          addLogEntry("error", "RTDB", msg);
+        }
+      );
+    }
+
+    function detachAllRemoteListeners() {
+      if (typeof activeLotUnsubscribe === "function") {
+        activeLotUnsubscribe();
+        activeLotUnsubscribe = null;
+      }
+      if (typeof rootLotsUnsubscribe === "function") {
+        rootLotsUnsubscribe();
+        rootLotsUnsubscribe = null;
+      }
+    }
+
+    function attachRootDiscoveryListener() {
+      if (typeof rootLotsUnsubscribe === "function") {
+        rootLotsUnsubscribe();
+        rootLotsUnsubscribe = null;
+      }
+      if (!isFirebaseConfigured || !db || !currentUser) return;
+      rootLotsUnsubscribe = onValue(
+        ref(db, "live_slots"),
+        (rootSnapshot) => {
+          const val = rootSnapshot.val();
+          if (val && typeof val === "object") {
+            for (const key of Object.keys(val).sort()) {
+              registerFacilityOption(normalizeLotId(key));
+            }
+          }
+        },
+        (error) => {
+          addLogEntry("error", "RTDB", `Lot discovery failed: ${error?.message || error?.code || "error"}`);
         }
       );
     }
 
     function switchFacility(nextLotId) {
-      if (!nextLotId || nextLotId === activeLotId) return;
-      registerFacilityOption(nextLotId);
-      activeLotId = nextLotId;
+      const normalizedLot = normalizeLotId(nextLotId);
+      if (!normalizedLot || normalizedLot === activeLotId) return;
+      registerFacilityOption(normalizedLot);
+      activeLotId = normalizedLot;
       isInitialRemoteSync = true;
       renderedLayoutSignature = "";
       selectedSlotId = "A01";
       recentLocalWrites.clear();
-      updateFacilityLabels(nextLotId);
-      attachLotListener(nextLotId);
+      updateFacilityLabels(normalizedLot);
+      attachLotListener(normalizedLot);
     }
 
     function logRemoteTransitions(previousSlots, nextSlots) {
       const nowMs = Date.now();
       for (const [slotId, nextSlot] of Object.entries(nextSlots)) {
         const prevSlot = previousSlots[slotId];
-        if (!prevSlot || prevSlot.status !== nextSlot.status) {
+        const prevRaw = prevSlot?.status;
+        const nextRaw = nextSlot?.status;
+        if (!prevSlot || prevRaw !== nextRaw) {
+          const normNext = normalizeStatus(nextRaw);
           const recent = recentLocalWrites.get(slotId);
-          if (recent && recent.status === nextSlot.status && nowMs - recent.ts < 2500) {
+          if (recent && recent.status === normNext && nowMs - recent.ts < 2500) {
             recentLocalWrites.delete(slotId);
             continue;
           }
-          const normalized = STATUS_CYCLE.includes(nextSlot.status) ? nextSlot.status : "available";
-          addLogEntry("sync", `US-SENSOR-${slotId}`, `State -> ${STATUS_DISPLAY_LABELS[normalized]}`, normalized);
+          const prevLabel = prevSlot ? resolveStatusLabel(prevRaw) : "NEW";
+          addLogEntry(
+            "sync",
+            `REMOTE ${activeLotId} / ${slotId}`,
+            `${prevLabel} \u2192`,
+            normNext || "unknown"
+          );
         }
       }
     }
@@ -2889,6 +3391,7 @@
     function initializeSimulator() {
       updateFacilityLabels(activeLotId);
       isFirebaseConfigured = hasValidFirebaseConfig(firebaseConfig);
+      updateAuthUi();
 
       if (!isFirebaseConfigured) {
         setConnectionStatus("preview", "LOCAL PREVIEW MODE");
@@ -2903,11 +3406,13 @@
 
       try {
         const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
         db = getDatabase(app, firebaseConfig.databaseURL);
 
-        setConnectionStatus("preview", "CONNECTING TO FIREBASE (EUROPE-WEST1)...");
+        setConnectionStatus("preview", "CHECKING FIREBASE AUTH...");
 
         onValue(ref(db, ".info/connected"), (connectedSnapshot) => {
+          if (!currentUser) return;
           if (connectedSnapshot.val() === true) {
             setConnectionStatus("live", "FIREBASE LIVE: CONNECTED (EUROPE-WEST1)");
           } else {
@@ -2915,21 +3420,39 @@
           }
         });
 
-        // Discover any extra facility IDs written under live_slots/ (e.g. osm_*).
-        onValue(ref(db, "live_slots"), (rootSnapshot) => {
-          const val = rootSnapshot.val();
-          if (val && typeof val === "object") {
-            for (const key of Object.keys(val).sort()) {
-              registerFacilityOption(key);
-            }
-          }
-        });
+        onAuthStateChanged(auth, (user) => {
+          currentUser = user;
+          updateAuthUi();
+          showAuthError("");
 
-        attachLotListener(activeLotId);
+          if (!user) {
+            detachAllRemoteListeners();
+            if (autoSimTimer !== null) {
+              clearInterval(autoSimTimer);
+              autoSimTimer = null;
+              autoSimBtn.classList.remove("active");
+              autoSimBtn.setAttribute("aria-checked", "false");
+              autoSimHint.textContent = "STANDBY • 5.0S INTERVAL";
+            }
+            setConnectionStatus("error", "AUTH REQUIRED FOR LIVE RTDB");
+            addLogEntry("sync", "AUTH", "Signed out. Sign in above to stream live_slots.");
+            renderSlots();
+            return;
+          }
+
+          isInitialRemoteSync = true;
+          addLogEntry(
+            "sync",
+            "AUTH",
+            `Signed in as ${user.email || user.uid} (${isOwnerUser(user) ? "Owner" : "Restricted"}).`
+          );
+          attachRootDiscoveryListener();
+          attachLotListener(activeLotId);
+        });
       } catch (error) {
         setConnectionStatus("error", "FIREBASE INITIALIZATION FAILED");
         renderSlots();
-        addLogEntry("error", "FIREBASE", error.message);
+        addLogEntry("error", "FIREBASE", String(error?.message || error));
       }
     }
 
@@ -2953,8 +3476,52 @@
     autoSimBtn.addEventListener("click", toggleAutoSimulation);
     seedBtn.addEventListener("click", seedDefaultSlots);
     seedAllLotsBtn.addEventListener("click", seedAllFacilities);
+    emailAuthForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!auth) return;
+      const email = authEmailInput.value.trim();
+      const password = authPasswordInput.value;
+      if (!email || !password) {
+        showAuthError("Please enter both email and password.");
+        return;
+      }
+      showAuthError("");
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+        authPasswordInput.value = "";
+      } catch (error) {
+        showAuthError(friendlyAuthError(error));
+        addLogEntry("error", "AUTH", friendlyAuthError(error));
+      }
+    });
+
+    googleSignInBtn.addEventListener("click", async () => {
+      if (!auth) return;
+      showAuthError("");
+      try {
+        const provider = new GoogleAuthProvider();
+        await signInWithPopup(auth, provider);
+      } catch (error) {
+        showAuthError(friendlyAuthError(error));
+        addLogEntry("error", "AUTH", friendlyAuthError(error));
+      }
+    });
+
+    signOutBtn.addEventListener("click", async () => {
+      if (!auth) return;
+      try {
+        await signOut(auth);
+      } catch (error) {
+        showAuthError(friendlyAuthError(error));
+      }
+    });
+
     clearLogBtn.addEventListener("click", () => {
-      logList.innerHTML = '<div class="empty-state">Telemetry log buffer cleared.</div>';
+      logList.textContent = "";
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Telemetry log buffer cleared.";
+      logList.appendChild(empty);
     });
 
     overrideSensorBtn.addEventListener("click", () => {
@@ -2970,8 +3537,9 @@
           addLogEntry("sync", "CONTROL", `Manual overrides locked. Enable 'Manual Overrides' to modify ${selectedSlotId}.`);
           return;
         }
-        const targetStatus = btn.dataset.forceStatus;
-        if (!STATUS_CYCLE.includes(targetStatus)) return;
+        const targetStatus = normalizeStatus(btn.dataset.forceStatus);
+        if (!targetStatus) return;
+        if (!confirmStatusTransition(selectedSlotId, targetStatus)) return;
         persistSlotStatus(
           selectedSlotId,
           targetStatus,
