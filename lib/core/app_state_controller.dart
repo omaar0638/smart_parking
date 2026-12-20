@@ -300,18 +300,30 @@ class AppStateController extends ChangeNotifier {
     }
   }
 
-  /// Resolves the startup language code: saved preference first, then device
-  /// locale (`tr` -> Turkish, `ar` -> Arabic, `en` -> English), defaulting to `'en'`.
+  /// Resolves the startup language code: saved explicit preference (`tr`, `ar`, `en`)
+  /// first, then device locale when saved is `null` or `'auto'`, defaulting to `'en'`.
   static String resolveInitialLanguageCode({
     String? savedCode,
     Locale? deviceLocale,
   }) {
-    final saved = tryParseSupportedLanguageCode(savedCode);
-    if (saved != null) {
-      return saved;
+    final cleanedSaved = savedCode?.trim().toLowerCase() ?? '';
+    if (cleanedSaved != 'auto') {
+      final saved = tryParseSupportedLanguageCode(savedCode);
+      if (saved != null) {
+        return saved;
+      }
     }
     final fromDevice = tryParseSupportedLanguageCode(deviceLocale?.languageCode);
     return fromDevice ?? 'en';
+  }
+
+  /// Normalizes a stored preference (`'auto'`, `'tr'`, `'en'`, `'ar'`).
+  static String normalizeLanguagePreference(String? raw) {
+    final cleaned = raw?.trim().toLowerCase() ?? '';
+    if (cleaned.isEmpty || cleaned == 'auto') {
+      return 'auto';
+    }
+    return tryParseSupportedLanguageCode(cleaned) ?? 'auto';
   }
 
   /// Whether changes are persisted using local browser/in-memory storage.
@@ -334,6 +346,8 @@ class AppStateController extends ChangeNotifier {
   bool _bookingRemindersEnabled = true;
   bool _gracePeriodAlertsEnabled = true;
   bool _evChargingUpdatesEnabled = false;
+  String _languagePreference = 'auto';
+  String _deviceLanguageCode = 'en';
   String _selectedLanguage = 'English';
   bool _userChangedLanguage = false;
   bool _hasExplicitInitialLanguage = false;
@@ -346,15 +360,29 @@ class AppStateController extends ChangeNotifier {
   AppStateController({
     this.persistToStorage = false,
     String? initialLanguageCode,
+    String? initialLanguagePreference,
+    Locale? deviceLocale,
   }) {
+    _deviceLanguageCode = normalizeLanguageCode(
+      (deviceLocale ?? WidgetsBinding.instance.platformDispatcher.locale)
+          .languageCode,
+    );
+    final prefRaw = initialLanguagePreference ?? initialLanguageCode;
     final parsedInitial = tryParseSupportedLanguageCode(initialLanguageCode);
-    if (parsedInitial != null) {
+    if (prefRaw != null && prefRaw.trim().toLowerCase() == 'auto') {
+      _languagePreference = 'auto';
+      _selectedLanguage = displayNameForCode(_deviceLanguageCode);
+    } else if (parsedInitial != null) {
+      _languagePreference = parsedInitial;
       _selectedLanguage = displayNameForCode(parsedInitial);
       _hasExplicitInitialLanguage = true;
+    } else {
+      _languagePreference = 'auto';
+      _selectedLanguage = displayNameForCode(_deviceLanguageCode);
     }
     if (persistToStorage) {
       _hydrateFromStorage();
-      unawaited(loadPersistedLanguage());
+      unawaited(loadPersistedLanguage(deviceLocale: deviceLocale));
     }
   }
 
@@ -382,11 +410,17 @@ class AppStateController extends ChangeNotifier {
           if (decoded['evUpdates'] is bool) {
             _evChargingUpdatesEnabled = decoded['evUpdates'] as bool;
           }
-          final lang = tryParseSupportedLanguageCode(
-            decoded['language']?.toString(),
-          );
-          if (lang != null && !_hasExplicitInitialLanguage) {
-            _selectedLanguage = displayNameForCode(lang);
+          final rawLang = decoded['language']?.toString();
+          if (rawLang?.trim().toLowerCase() == 'auto' &&
+              !_hasExplicitInitialLanguage) {
+            _languagePreference = 'auto';
+            _selectedLanguage = displayNameForCode(_deviceLanguageCode);
+          } else {
+            final lang = tryParseSupportedLanguageCode(rawLang);
+            if (lang != null && !_hasExplicitInitialLanguage) {
+              _languagePreference = lang;
+              _selectedLanguage = displayNameForCode(lang);
+            }
           }
         }
       } catch (_) {}
@@ -529,7 +563,7 @@ class AppStateController extends ChangeNotifier {
         'bookingReminders': _bookingRemindersEnabled,
         'graceAlerts': _gracePeriodAlertsEnabled,
         'evUpdates': _evChargingUpdatesEnabled,
-        'language': _selectedLanguage,
+        'language': _languagePreference,
       }),
     );
   }
@@ -908,9 +942,13 @@ class AppStateController extends ChangeNotifier {
   bool get evChargingUpdatesEnabled => _evChargingUpdatesEnabled;
   String get selectedLanguage => _selectedLanguage;
 
-  /// Loads the persisted ISO language code from [SharedPreferences], falling
-  /// back to the device locale (`tr`/`ar`/`en`) when no preference is saved yet.
+  /// Loads the persisted language preference (`'auto'`, `'tr'`, `'en'`, `'ar'`)
+  /// from [SharedPreferences], falling back to the device locale (`tr`/`ar`/`en`).
   Future<void> loadPersistedLanguage({Locale? deviceLocale}) async {
+    final activeLocale =
+        deviceLocale ?? WidgetsBinding.instance.platformDispatcher.locale;
+    _deviceLanguageCode = normalizeLanguageCode(activeLocale.languageCode);
+
     String? savedCode;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -921,15 +959,37 @@ class AppStateController extends ChangeNotifier {
     if (_userChangedLanguage) {
       return;
     }
+    final normalizedPref = normalizeLanguagePreference(savedCode);
     final resolved = resolveInitialLanguageCode(
       savedCode: savedCode,
-      deviceLocale: deviceLocale ??
-          WidgetsBinding.instance.platformDispatcher.locale,
+      deviceLocale: activeLocale,
     );
     final nextDisplay = displayNameForCode(resolved);
-    if (_selectedLanguage != nextDisplay) {
-      _selectedLanguage = nextDisplay;
+    final changed =
+        _languagePreference != normalizedPref || _selectedLanguage != nextDisplay;
+    _languagePreference = normalizedPref;
+    _selectedLanguage = nextDisplay;
+    if (changed) {
       notifyListeners();
+    }
+  }
+
+  /// Updates the active device locale when following system language (`'auto'`).
+  void syncDeviceLocale(Locale? deviceLocale) {
+    if (deviceLocale == null) {
+      return;
+    }
+    final nextDeviceCode = normalizeLanguageCode(deviceLocale.languageCode);
+    if (_deviceLanguageCode == nextDeviceCode) {
+      return;
+    }
+    _deviceLanguageCode = nextDeviceCode;
+    if (_languagePreference == 'auto') {
+      final nextDisplay = displayNameForCode(nextDeviceCode);
+      if (_selectedLanguage != nextDisplay) {
+        _selectedLanguage = nextDisplay;
+        notifyListeners();
+      }
     }
   }
 
@@ -943,8 +1003,16 @@ class AppStateController extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Stored language preference (`'auto'`, `'tr'`, `'en'`, or `'ar'`).
+  String get languagePreference => _languagePreference;
+
+  /// Whether the app currently tracks the device's system locale automatically.
+  bool get isAutoLanguage => _languagePreference == 'auto';
+
   /// Active ISO language code (`en`, `ar`, or `tr`).
-  String get languageCode => normalizeLanguageCode(_selectedLanguage);
+  String get languageCode => _languagePreference == 'auto'
+      ? _deviceLanguageCode
+      : normalizeLanguageCode(_selectedLanguage);
 
   /// Whether Arabic (`ar`) is currently active.
   bool get isArabic => languageCode == 'ar';
@@ -979,11 +1047,35 @@ class AppStateController extends ChangeNotifier {
 
   /// Updates the active language using an ISO code (`en`, `ar`, `tr`) and
   /// persists it when [persistToStorage] is enabled.
-  void setLanguageCode(String code) {
+  void setLanguageCode(String code, {Locale? deviceLocale}) {
+    final cleaned = code.trim().toLowerCase();
+    _userChangedLanguage = true;
+    if (cleaned == 'auto') {
+      if (deviceLocale != null) {
+        _deviceLanguageCode = normalizeLanguageCode(deviceLocale.languageCode);
+      } else {
+        _deviceLanguageCode = normalizeLanguageCode(
+          WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+        );
+      }
+      final display = displayNameForCode(_deviceLanguageCode);
+      final changed =
+          _languagePreference != 'auto' || _selectedLanguage != display;
+      _languagePreference = 'auto';
+      _selectedLanguage = display;
+      _persistPrefs();
+      unawaited(_persistLanguageCode('auto'));
+      if (changed) {
+        notifyListeners();
+      }
+      return;
+    }
+
     final normalized = normalizeLanguageCode(code);
     final display = displayNameForCode(normalized);
-    _userChangedLanguage = true;
-    final changed = _selectedLanguage != display;
+    final changed =
+        _languagePreference != normalized || _selectedLanguage != display;
+    _languagePreference = normalized;
     _selectedLanguage = display;
     _persistPrefs();
     unawaited(_persistLanguageCode(normalized));

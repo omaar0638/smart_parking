@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:smart_parking/core/app_config.dart';
+import 'package:smart_parking/core/app_localizations.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/main.dart';
 import 'package:smart_parking/models/booking_model.dart';
@@ -153,17 +154,10 @@ void main() {
             enableNativeMapView: false,
           ),
         );
-        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
 
-        expect(find.text('Welcome to Parq'), findsOneWidget);
-
-        await tester.ensureVisible(
-          find.byKey(const Key('toggle_email_signin_button')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('toggle_email_signin_button')));
-        await tester.pumpAndSettle();
+        expect(find.text('Welcome Back'), findsOneWidget);
 
         await tester.enterText(
           find.byKey(const Key('email_signin_field')),
@@ -207,13 +201,21 @@ void main() {
             enableNativeMapView: false,
           ),
         );
-        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
 
-        final guestBtn = find.byKey(const Key('continue_as_guest_button'));
-        await tester.ensureVisible(guestBtn);
+        await tester.enterText(
+          find.byKey(const Key('email_signin_field')),
+          'driver@example.com',
+        );
+        await tester.enterText(
+          find.byKey(const Key('password_signin_field')),
+          'password123',
+        );
+        final signInBtn = find.byKey(const Key('email_signin_submit'));
+        await tester.ensureVisible(signInBtn);
         await tester.pumpAndSettle();
-        await tester.tap(guestBtn);
+        await tester.tap(signInBtn);
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('main_bottom_navigation')), findsOneWidget);
@@ -804,6 +806,227 @@ void main() {
           find.descendant(of: bayA01, matching: find.text('VACANT')),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      '360dp Carbon Black Dark/Light verification for Owner Admin and Manager (Active/Expired/Clear expired, QR Recent checks, hatched MAINT)',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime.utc(2026, 12, 20, 12, 0);
+        final usersController = StreamController<List<UserModel>>.broadcast();
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await usersController.close();
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final ownerController = AppStateController(initialLanguageCode: 'tr');
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: ownerController,
+            child: ListenableBuilder(
+              listenable: ownerController,
+              builder: (context, _) => MaterialApp(
+                theme: AppTheme.themeFor(
+                  Brightness.light,
+                  languageCode: ownerController.languageCode,
+                ),
+                darkTheme: AppTheme.themeFor(
+                  Brightness.dark,
+                  languageCode: ownerController.languageCode,
+                ),
+                themeMode: ThemeMode.dark,
+                locale: ownerController.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                builder: (context, child) => Directionality(
+                  textDirection: ownerController.textDirection,
+                  child: child ?? const SizedBox.shrink(),
+                ),
+                home: OwnerDashboardScreen(
+                  currentUserProfile: _buildOwnerProfile(),
+                  usersStreamOverride: usersController.stream,
+                  nowProvider: () => now,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        usersController.add(<UserModel>[
+          _buildOwnerProfile(),
+          UserModel(
+            uid: 'u_driver_tr',
+            fullName: 'Deniz Şahin',
+            email: 'deniz@example.com',
+            phone: '+905550001122',
+            plateNumber: '06PRQ01',
+            role: UserRole.driver,
+            createdAt: now.subtract(const Duration(days: 3)),
+            lastActiveAt: now.subtract(const Duration(minutes: 1)),
+          ),
+        ]);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text('Yönetim'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('owner_kpi_total_users')),
+            matching: find.text('Kullanıcı'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Çevrimiçi'), findsOneWidget);
+        expect(find.text('Misafir'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        ownerController.setLanguageCode('ar');
+        await tester.pumpAndSettle();
+        expect(
+          Directionality.of(tester.element(find.text('الإدارة'))),
+          TextDirection.rtl,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Manager Dashboard 360dp Light/Dark + Bookings Active/Expired + Clear expired + QR Recent checks + MAINT hatch
+        final seededLots = _buildSeededMultiLotSlots();
+        seededLots['lot_01'] = seededLots['lot_01']!
+            .map(
+              (s) => s.slotId == 'A01'
+                  ? s.copyWith(status: SlotStatus.maintenance)
+                  : s,
+            )
+            .toList();
+
+        final bookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-ACT-1',
+            userId: 'u_1',
+            lotId: 'lot_01',
+            slotId: 'A02',
+            startTime: now.subtract(const Duration(minutes: 5)),
+            endTime: now.add(const Duration(hours: 1)),
+            totalPrice: 12.50,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-ACT-1|lot_01|A02|1',
+            plateNumber: '06ACT01',
+            createdAt: now.subtract(const Duration(minutes: 5)),
+          ),
+          BookingModel(
+            bookingId: 'BK-EXP-1',
+            userId: 'u_2',
+            lotId: 'lot_01',
+            slotId: 'A03',
+            startTime: now.subtract(const Duration(hours: 3)),
+            endTime: now.subtract(const Duration(hours: 1)),
+            totalPrice: 9.00,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.completed,
+            qrCode: 'SPMS|BK-EXP-1|lot_01|A03|1',
+            plateNumber: '06EXP02',
+            createdAt: now.subtract(const Duration(hours: 3)),
+          ),
+        ];
+
+        final managerController = AppStateController(initialLanguageCode: 'tr');
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: managerController,
+            child: ListenableBuilder(
+              listenable: managerController,
+              builder: (context, _) => MaterialApp(
+                theme: AppTheme.themeFor(
+                  Brightness.light,
+                  languageCode: managerController.languageCode,
+                ),
+                darkTheme: AppTheme.themeFor(
+                  Brightness.dark,
+                  languageCode: managerController.languageCode,
+                ),
+                themeMode: ThemeMode.light,
+                locale: managerController.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: ManagerDashboardScreen(
+                  currentUserProfile: _buildOwnerProfile(),
+                  lotsSlotsStreamOverride: lotsController.stream,
+                  bookingsStreamOverride: bookingsController.stream,
+                  nowProvider: () => now,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        bookingsController.add(bookings);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byKey(const Key('facility_maint_segment_lot_01')), findsOneWidget);
+        expect(find.text('Genel Bakış'), findsOneWidget);
+        expect(find.text('Rezervasyonlar'), findsOneWidget);
+        expect(find.text('QR Kapı'), findsOneWidget);
+        expect(find.text('Alan Kontrolü'), findsOneWidget);
+
+        await tester.tap(find.text('Rezervasyonlar'));
+        await tester.pumpAndSettle();
+        expect(find.text('BK-ACT-1'), findsOneWidget);
+        expect(find.text('BK-EXP-1'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('manager_bookings_tab_expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('BK-EXP-1'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('manager_clear_expired_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('BK-EXP-1'), findsNothing);
+
+        await tester.tap(find.text('QR Kapı'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('qr_gate_input')),
+          'SPMS|BK-ACT-1|lot_01|A02|1',
+        );
+        await tester.tap(find.byKey(const Key('qr_gate_validate_button')));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('qr_recent_checks_list')),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('qr_recent_checks_list')),
+            matching: find.textContaining('LOT-01 • A02'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text('Alan Kontrolü'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('manager_bay_lot_01_A01')),
+            matching: find.byType(DiagonalHatchOverlay),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
       },
     );
   });

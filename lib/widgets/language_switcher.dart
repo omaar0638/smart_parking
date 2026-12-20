@@ -35,10 +35,13 @@ class LanguageMenuButton extends StatelessWidget {
 
     final colorScheme = Theme.of(context).colorScheme;
     final activeCode = l10n.languageCode;
+    final isAuto = appState.isAutoLanguage;
     final activeOption = AppLocalizations.supportedLanguages.firstWhere(
       (option) => option.code == activeCode,
       orElse: () => AppLocalizations.supportedLanguages[1],
     );
+    final selectedMenuValue = isAuto ? 'auto' : activeCode;
+    final badgeCode = isAuto ? 'AUTO' : activeOption.shortCode;
 
     final child = Container(
       padding: pillStyle
@@ -46,7 +49,7 @@ class LanguageMenuButton extends StatelessWidget {
           : const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: pillStyle
           ? BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
+              color: colorScheme.surface,
               borderRadius: BorderRadius.circular(999),
               border: Border.all(color: colorScheme.outlineVariant),
             )
@@ -56,15 +59,15 @@ class LanguageMenuButton extends StatelessWidget {
         children: [
           Icon(
             Icons.language_rounded,
-            size: pillStyle ? 17 : 18,
+            size: pillStyle ? 16 : 18,
             color: colorScheme.onSurfaceVariant,
           ),
           const SizedBox(width: 5),
           Text(
-            activeOption.shortCode,
+            badgeCode,
             style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.4,
               color: colorScheme.onSurface,
             ),
@@ -84,28 +87,37 @@ class LanguageMenuButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: l10n.t('language'),
-      value: activeOption.nativeName,
+      value: isAuto ? l10n.t('languageAuto') : activeOption.nativeName,
       child: PopupMenuButton<String>(
         key: buttonKey,
         tooltip: l10n.t('language'),
-        initialValue: activeCode,
+        initialValue: selectedMenuValue,
         position: PopupMenuPosition.under,
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF141620)
+            : colorScheme.surface,
+        elevation: 4,
+        surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? Colors.white.withValues(alpha: 0.12)
+                : colorScheme.outlineVariant,
+          ),
         ),
         onSelected: (code) => appState.setLanguageCode(code),
         itemBuilder: (menuContext) {
           final menuColors = Theme.of(menuContext).colorScheme;
-          return AppLocalizations.supportedLanguages.map((option) {
-            final isSelected = option.code == activeCode;
-            return PopupMenuItem<String>(
-              key: Key('${itemKeyPrefix}_${option.code}'),
-              value: option.code,
+          return <PopupMenuEntry<String>>[
+            PopupMenuItem<String>(
+              key: Key('${itemKeyPrefix}_auto'),
+              value: 'auto',
               child: Row(
                 children: [
                   SizedBox(
                     width: 20,
-                    child: isSelected
+                    child: isAuto
                         ? Icon(
                             Icons.check_rounded,
                             size: 18,
@@ -116,11 +128,10 @@ class LanguageMenuButton extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      option.nativeName,
+                      l10n.t('languageAuto'),
                       style: TextStyle(
-                        fontWeight:
-                            isSelected ? FontWeight.w700 : FontWeight.w500,
-                        color: isSelected
+                        fontWeight: isAuto ? FontWeight.w700 : FontWeight.w500,
+                        color: isAuto
                             ? menuColors.primary
                             : menuColors.onSurface,
                       ),
@@ -128,7 +139,7 @@ class LanguageMenuButton extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(
-                    option.shortCode,
+                    activeOption.shortCode,
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -137,8 +148,52 @@ class LanguageMenuButton extends StatelessWidget {
                   ),
                 ],
               ),
-            );
-          }).toList(growable: false);
+            ),
+            const PopupMenuDivider(height: 6),
+            ...AppLocalizations.supportedLanguages.map((option) {
+              final isSelected = !isAuto && option.code == activeCode;
+              return PopupMenuItem<String>(
+                key: Key('${itemKeyPrefix}_${option.code}'),
+                value: option.code,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      child: isSelected
+                          ? Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: menuColors.primary,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        option.nativeName,
+                        style: TextStyle(
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? menuColors.primary
+                              : menuColors.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      option.shortCode,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: menuColors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ];
         },
         child: child,
       ),

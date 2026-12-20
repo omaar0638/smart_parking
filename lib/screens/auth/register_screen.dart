@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/app_localizations.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
+import '../../widgets/app_theme.dart';
 import '../../widgets/state_views.dart';
 import '../splash_screen.dart';
 
@@ -148,16 +149,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   children: [
                     const Center(
                       child: ParqEmblem(
-                        size: 68,
-                        borderRadius: 20,
+                        size: 56,
+                        borderRadius: 14,
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     Text(
                       l10n.t('joinParq'),
                       textAlign: TextAlign.center,
                       style: textTheme.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -370,18 +372,25 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 },
                               ),
                               const SizedBox(height: 22),
-                              FilledButton(
-                                onPressed:
-                                    _isSubmitting ? null : _handleRegister,
-                                child: _isSubmitting
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.4,
-                                        ),
-                                      )
-                                    : Text(l10n.t('createAccount')),
+                              Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: AppTheme.emeraldCtaGlow,
+                                ),
+                                child: FilledButton(
+                                  onPressed:
+                                      _isSubmitting ? null : _handleRegister,
+                                  child: _isSubmitting
+                                      ? const SizedBox(
+                                          width: 22,
+                                          height: 22,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.4,
+                                            color: AppTheme.darkBackground,
+                                          ),
+                                        )
+                                      : Text(l10n.t('createAccount')),
+                                ),
                               ),
                             ],
                           ),

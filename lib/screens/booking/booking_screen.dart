@@ -636,12 +636,11 @@ class _BookingScreenState extends State<BookingScreen> {
                                                 ),
                                               ),
                                               child: Text(
-                                                '\$${_hourlyRate.toStringAsFixed(2)}/hr',
-                                                style: const TextStyle(
+                                                '₺${_hourlyRate.toStringAsFixed(2)}/hr',
+                                                style: AppTheme.monoStyle(
                                                   color: CadColors.textStrong,
                                                   fontSize: 11.5,
                                                   fontWeight: FontWeight.w700,
-                                                  fontFamily: 'monospace',
                                                 ),
                                               ),
                                             ),
@@ -1071,14 +1070,12 @@ class _BookingScreenState extends State<BookingScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '\$${_totalCost.toStringAsFixed(2)}',
+                                  '₺${_totalCost.toStringAsFixed(2)}',
                                   key: const Key('live_total_cost'),
-                                  style: const TextStyle(
+                                  style: AppTheme.monoStyle(
                                     color: CadColors.vacant,
                                     fontSize: 22,
                                     fontWeight: FontWeight.w800,
-                                    fontFamily: 'monospace',
-                                    fontFeatures: AppTheme.tabularFigures,
                                   ),
                                 ),
                               ],

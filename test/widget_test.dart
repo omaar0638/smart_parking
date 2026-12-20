@@ -186,7 +186,7 @@ void main() {
   });
 
   testWidgets(
-    'SmartParkingApp plays automatic 2.8s Parq SplashScreen, routes to LoginScreen, and navigates through MapScreen and SlotMapScreen',
+    'SmartParkingApp plays 3s animated ParqSplashScreen, routes directly to LoginScreen, and navigates through MapScreen and SlotMapScreen',
     (tester) async {
       await tester.pumpWidget(
         const SmartParkingApp(
@@ -195,41 +195,117 @@ void main() {
         ),
       );
 
-      // Verify automatic Parq SplashScreen renders initially with zero taps using parq_icon.png.
+      // Verify ParqSplashScreen renders clean Carbon Black (#0B0C12), parq_icon.png, Parq., Find • Reserve • Park,
+      // with zero progress bars, spinners, garage images, or Get Started buttons.
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
         'Parq',
       );
-      expect(find.byType(Image), findsOneWidget);
-      expect(find.text('Parq'), findsOneWidget);
-      expect(find.text('Smart Parking'), findsOneWidget);
-      expect(find.text('Welcome to Parq'), findsNothing);
-
-      // Advance past the automatic 2.8-second intro sequence into LoginScreen.
-      await tester.pump(const Duration(milliseconds: 2600));
-      await tester.pumpAndSettle();
-
-      // Verify LoginScreen renders Google + Guest auth options and zero Demo Mode UI.
-      expect(find.text('Welcome to Parq'), findsOneWidget);
-      expect(find.byType(Image), findsOneWidget);
-      expect(find.text('Continue with Google'), findsOneWidget);
-      expect(find.text('Continue as Guest'), findsOneWidget);
-      expect(find.text('Continue in Demo Mode'), findsNothing);
-
-      // Verify secondary Email sign-in toggle expands the email form cleanly.
-      await tester.ensureVisible(
-        find.byKey(const Key('toggle_email_signin_button')),
+      expect(find.byType(ParqSplashScreen), findsOneWidget);
+      expect(
+        find.byKey(const Key('parq_splash_perspective_grid')),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('toggle_email_signin_button')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('email_signin_form')), findsOneWidget);
+      expect(
+        find.byKey(const Key('parq_splash_q_monogram')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('parq_splash_ambient_glow')), findsOneWidget);
+      expect(find.text('Parq.'), findsOneWidget);
+      expect(find.text('Find • Reserve • Park'), findsOneWidget);
+      expect(find.byKey(const Key('splash_garage_image')), findsNothing);
+      expect(find.byKey(const Key('splash_get_started_button')), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Welcome Back'), findsNothing);
 
-      // Enter as Guest to transition to MapScreen.
-      final guestButton = find.byKey(const Key('continue_as_guest_button'));
-      await tester.ensureVisible(guestButton);
+      // Strictly starts at progress = 0.0: Q monogram, wordmark & tagline hidden on first frame.
+      expect(
+        tester
+            .widget<Opacity>(find.byKey(const Key('parq_splash_q_opacity')))
+            .opacity,
+        0.0,
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find.byKey(const Key('parq_splash_wordmark_opacity')),
+            )
+            .opacity,
+        0.0,
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find.byKey(const Key('parq_splash_tagline_opacity')),
+            )
+            .opacity,
+        0.0,
+      );
+
+      // Tick once to start the post-frame animation clock at 0.0, then advance to 1.7s.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1700));
+      expect(
+        tester
+            .widget<Opacity>(find.byKey(const Key('parq_splash_q_opacity')))
+            .opacity,
+        closeTo(1.0, 0.01),
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find.byKey(const Key('parq_splash_wordmark_opacity')),
+            )
+            .opacity,
+        closeTo(1.0, 0.01),
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find.byKey(const Key('parq_splash_tagline_opacity')),
+            )
+            .opacity,
+        closeTo(1.0, 0.01),
+      );
+      expect(find.byType(ParqSplashScreen), findsOneWidget);
+      expect(find.text('Welcome Back'), findsNothing);
+
+      // Ensure it still has not navigated prematurely at 2.85s.
+      await tester.pump(const Duration(milliseconds: 1150));
+      expect(find.byType(ParqSplashScreen), findsOneWidget);
+      expect(find.text('Welcome Back'), findsNothing);
+
+      // Advance past 3.0s + 450ms FadeTransition directly to Sign In screen.
+      await tester.pump(const Duration(milliseconds: 250));
       await tester.pumpAndSettle();
-      await tester.tap(guestButton);
+
+      // Verify LoginScreen renders Email/Password + Google + Apple + Sign Up directly.
+      expect(find.byType(ParqSplashScreen), findsNothing);
+      expect(find.text('Welcome Back'), findsOneWidget);
+      expect(find.text('Sign in to continue'), findsOneWidget);
+      expect(find.byKey(const Key('parq_emblem_image')), findsOneWidget);
+      expect(find.byKey(const Key('email_signin_form')), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Continue with Apple'), findsOneWidget);
+      expect(find.byKey(const Key('continue_as_guest_button')), findsOneWidget);
+      expect(find.text('Continue as Guest'), findsOneWidget);
+      expect(find.text("Don't have an account?"), findsOneWidget);
+      expect(find.text('Sign Up'), findsOneWidget);
+
+      // Sign in cleanly via email preview mode to transition to MapScreen.
+      await tester.enterText(
+        find.byKey(const Key('email_signin_field')),
+        'driver@example.com',
+      );
+      await tester.enterText(
+        find.byKey(const Key('password_signin_field')),
+        'password123',
+      );
+      final signInButton = find.byKey(const Key('email_signin_submit'));
+      await tester.ensureVisible(signInButton);
+      await tester.pumpAndSettle();
+      await tester.tap(signInButton);
       await tester.pumpAndSettle();
 
       // Verify default Ankara fallback center & keyless OpenStreetMap tile configuration.
@@ -240,8 +316,8 @@ void main() {
         MapScreen.osmTileUrl,
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       );
-      expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
       expect(MapScreen.osmTileUrl.contains('cartocdn'), isFalse);
+      expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
       expect(ParkingSeedData.referenceLat, closeTo(39.9334, 0.0001));
       expect(ParkingSeedData.referenceLng, closeTo(32.8597, 0.0001));
 
@@ -258,10 +334,10 @@ void main() {
       expect(find.byTooltip('Directions'), findsOneWidget);
       expect(find.text('Central Plaza Smart Garage'), findsOneWidget);
       expect(find.text('Directions'), findsOneWidget);
-      expect(find.text('View Slots'), findsOneWidget);
+      expect(find.text('Select bay'), findsOneWidget);
 
       // Navigate into SlotMapScreen for the selected lot (lot_01).
-      final viewSlotsButton = find.text('View Slots');
+      final viewSlotsButton = find.text('Select bay');
       await tester.ensureVisible(viewSlotsButton);
       await tester.pumpAndSettle();
       await tester.tap(viewSlotsButton);
@@ -283,12 +359,12 @@ void main() {
       expect(find.text('Reserve Parking Slot'), findsOneWidget);
       expect(find.text('lot_01'), findsOneWidget);
       expect(find.text('A01'), findsOneWidget);
-      expect(find.text('\$4.50/hr'), findsOneWidget);
-      expect(find.text('\$4.50'), findsOneWidget);
+      expect(find.text('₺4.50/hr'), findsOneWidget);
+      expect(find.text('₺4.50'), findsOneWidget);
 
       await tester.tap(find.text('2h'));
       await tester.pumpAndSettle();
-      expect(find.text('\$9.00'), findsOneWidget);
+      expect(find.text('₺9.00'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
@@ -301,7 +377,7 @@ void main() {
       expect(find.text('Booking Confirmed'), findsOneWidget);
       expect(find.text('A01'), findsOneWidget);
       expect(find.text('2 Hours'), findsOneWidget);
-      expect(find.text('\$9.00'), findsOneWidget);
+      expect(find.text('₺9.00'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('return_to_slots_button')));
       await tester.pumpAndSettle();
@@ -499,8 +575,8 @@ void main() {
         findsOneWidget,
       );
 
-      // Open View Slots on 'Ulus Katlı Otoparkı' and confirm 24-bay grid works.
-      final viewSlotsBtn = find.text('View Slots');
+      // Open Select bay on 'Ulus Katlı Otoparkı' and confirm 24-bay grid works.
+      final viewSlotsBtn = find.text('Select bay');
       expect(viewSlotsBtn, findsOneWidget);
       await tester.ensureVisible(viewSlotsBtn);
       await tester.pumpAndSettle();
@@ -909,7 +985,7 @@ void main() {
       // Select 4h duration and enter vehicle plate -> confirm booking updates RTDB.
       await tester.tap(find.text('4h'));
       await tester.pumpAndSettle();
-      expect(find.text('\$18.00'), findsOneWidget);
+      expect(find.text('₺18.00'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
@@ -928,7 +1004,7 @@ void main() {
       expect(find.text('A11'), findsOneWidget);
       expect(find.text('06 ANK 2026'), findsOneWidget);
       expect(find.text('4 Hours'), findsOneWidget);
-      expect(find.text('\$18.00'), findsOneWidget);
+      expect(find.text('₺18.00'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('view_active_booking_button')));
       await tester.pumpAndSettle();
@@ -965,17 +1041,17 @@ void main() {
       );
 
       expect(find.text('1 hr'), findsOneWidget);
-      expect(find.text('\$4.50'), findsOneWidget);
+      expect(find.text('₺4.50'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('increase_duration_button')));
       await tester.pumpAndSettle();
       expect(find.text('2 hrs'), findsOneWidget);
-      expect(find.text('\$9.00'), findsOneWidget);
+      expect(find.text('₺9.00'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('decrease_duration_button')));
       await tester.pumpAndSettle();
       expect(find.text('1 hr'), findsOneWidget);
-      expect(find.text('\$4.50'), findsOneWidget);
+      expect(find.text('₺4.50'), findsOneWidget);
 
       // Empty plate triggers form validation error without navigating.
       await tester.enterText(
@@ -1007,13 +1083,21 @@ void main() {
           enableNativeMapView: false,
         ),
       );
-      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
-      final guestButton = find.byKey(const Key('continue_as_guest_button'));
-      await tester.ensureVisible(guestButton);
+      await tester.enterText(
+        find.byKey(const Key('email_signin_field')),
+        'driver@example.com',
+      );
+      await tester.enterText(
+        find.byKey(const Key('password_signin_field')),
+        'password123',
+      );
+      final signInBtn = find.byKey(const Key('email_signin_submit'));
+      await tester.ensureVisible(signInBtn);
       await tester.pumpAndSettle();
-      await tester.tap(guestButton);
+      await tester.tap(signInBtn);
       await tester.pumpAndSettle();
 
       // Persistent Material 3 bottom NavigationBar with 3 destinations.
@@ -1023,7 +1107,7 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
 
       // Book bay A01 through the persistent Map tab nested navigator.
-      final viewSlotsButton = find.text('View Slots');
+      final viewSlotsButton = find.text('Select bay');
       await tester.ensureVisible(viewSlotsButton);
       await tester.pumpAndSettle();
       await tester.tap(viewSlotsButton);
@@ -1078,13 +1162,21 @@ void main() {
           enableNativeMapView: false,
         ),
       );
-      await tester.pump(const Duration(milliseconds: 2600));
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
-      final guestButton = find.byKey(const Key('continue_as_guest_button'));
-      await tester.ensureVisible(guestButton);
+      await tester.enterText(
+        find.byKey(const Key('email_signin_field')),
+        'driver@example.com',
+      );
+      await tester.enterText(
+        find.byKey(const Key('password_signin_field')),
+        'password123',
+      );
+      final signInBtn = find.byKey(const Key('email_signin_submit'));
+      await tester.ensureVisible(signInBtn);
       await tester.pumpAndSettle();
-      await tester.tap(guestButton);
+      await tester.tap(signInBtn);
       await tester.pumpAndSettle();
 
       // Open Settings tab.
@@ -1192,21 +1284,26 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
-        find.byKey(const Key('language_ar')),
+        find.byKey(const Key('settings_language_tile')),
         200,
         scrollable: settingsScrollable,
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings_language_tile')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('language_ar')));
       await tester.pumpAndSettle();
 
-      // Verify Arabic locale, RTL Directionality, and translated navigation/settings labels.
+      // Verify Arabic locale, RTL Directionality, bottom sheet dismissed, and translated labels.
+      expect(find.byKey(const Key('language_ar')), findsNothing);
       expect(
         tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
         const Locale('ar'),
       );
       expect(
-        Directionality.of(tester.element(find.byKey(const Key('language_ar')))),
+        Directionality.of(
+          tester.element(find.byKey(const Key('settings_language_tile'))),
+        ),
         TextDirection.rtl,
       );
       expect(find.text('الخريطة'), findsOneWidget);
@@ -1214,7 +1311,9 @@ void main() {
       expect(find.text('الإعدادات'), findsOneWidget);
       expect(find.text('الحساب والإعدادات'), findsOneWidget);
 
-      // Switch back to English and verify LTR + English labels return immediately.
+      // Re-open picker sheet and switch back to English; verify LTR + English labels return immediately.
+      await tester.tap(find.byKey(const Key('settings_language_tile')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('language_en')));
       await tester.pumpAndSettle();
       expect(
@@ -1222,7 +1321,9 @@ void main() {
         const Locale('en'),
       );
       expect(
-        Directionality.of(tester.element(find.byKey(const Key('language_en')))),
+        Directionality.of(
+          tester.element(find.byKey(const Key('settings_language_tile'))),
+        ),
         TextDirection.ltr,
       );
       expect(find.text('Account & Settings'), findsOneWidget);
@@ -1256,7 +1357,7 @@ void main() {
       await tester.tap(find.byKey(const Key('confirm_logout_button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Welcome to Parq'), findsOneWidget);
+      expect(find.text('Welcome Back'), findsOneWidget);
     },
   );
 
@@ -1453,7 +1554,7 @@ void main() {
   );
 
   testWidgets(
-    'MapScreen renders OpenStreetMap tiles in natural colors without ColorFiltered inversion in Dark Mode while preserving Dark Mode UI surfaces',
+    'MapScreen renders watermark-free OpenStreetMap tiles with balanced Dark Mode ColorFiltered while preserving Obsidian surfaces',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -1471,6 +1572,16 @@ void main() {
       final tileLayerFinder = find.byType(TileLayer);
       expect(tileLayerFinder, findsOneWidget);
 
+      final flutterMap = tester.widget<FlutterMap>(find.byType(FlutterMap));
+      expect(flutterMap.options.initialCenter, MapScreen.ankaraCenter);
+      expect(flutterMap.options.minZoom, 1.0);
+      expect(flutterMap.options.maxZoom, 20.0);
+      expect(flutterMap.options.backgroundGridOptions, isNull);
+      expect(
+        flutterMap.options.cameraConstraint,
+        isA<UnconstrainedCamera>(),
+      );
+
       final tileLayer = tester.widget<TileLayer>(tileLayerFinder);
       expect(
         tileLayer.urlTemplate,
@@ -1483,7 +1594,7 @@ void main() {
           of: tileLayerFinder,
           matching: find.byType(ColorFiltered),
         ),
-        findsNothing,
+        findsOneWidget,
       );
 
       final mapTheme = Theme.of(tester.element(find.byType(MapScreen)));
@@ -1647,7 +1758,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // 1) Open SlotMapScreen from MapScreen and verify Back pops only 1 screen.
-        await tester.tap(find.text('View Slots').first);
+        await tester.tap(find.text('Select bay').first);
         await tester.pumpAndSettle();
         expect(find.byType(SlotMapScreen), findsOneWidget);
         expect(exitCallCount, 0);
@@ -1899,7 +2010,7 @@ void main() {
     );
 
     testWidgets(
-      'SplashScreen renders kinetic CustomPaint on Light/Dark themes and disposes AnimationController cleanly',
+      'ParqSplashScreen renders Carbon Black ambient glow and disposes AnimationController cleanly',
       (tester) async {
         await tester.pumpWidget(
           AppStateScope(
@@ -1908,7 +2019,7 @@ void main() {
               theme: AppTheme.lightTheme,
               darkTheme: AppTheme.darkTheme,
               themeMode: ThemeMode.dark,
-              home: const SplashScreen(
+              home: const ParqSplashScreen(
                 nextScreen: Scaffold(body: Text('Next')),
               ),
             ),
@@ -1916,13 +2027,23 @@ void main() {
         );
 
         final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-        expect(scaffold.backgroundColor, AppTheme.darkBackground);
-        expect(find.byKey(const Key('splash_kinetic_painter')), findsOneWidget);
-        expect(find.byType(RepaintBoundary), findsWidgets);
-        expect(find.byType(ParqEmblem), findsOneWidget);
+        expect(scaffold.backgroundColor, const Color(0xFF0B0C12));
+        expect(
+          find.byKey(const Key('parq_splash_ambient_glow')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('parq_splash_q_monogram')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('parq_splash_perspective_grid')),
+          findsOneWidget,
+        );
+        expect(find.text('Parq.'), findsOneWidget);
 
-        // Advance mid-animation, then dispose SplashScreen cleanly before completion.
-        await tester.pump(const Duration(milliseconds: 900));
+        // Advance mid-animation, then dispose ParqSplashScreen cleanly before completion.
+        await tester.pump(const Duration(milliseconds: 1600));
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
         await tester.pumpAndSettle();
       },
@@ -2010,12 +2131,16 @@ void main() {
           findsOneWidget,
         );
 
-        // Dark mode still keeps natural-color TileLayer without ColorFiltered inversion.
+        // Dark mode uses keyless OpenStreetMap tiles with balanced ColorFiltered.
         final tileFinder = find.byType(TileLayer);
         expect(tileFinder, findsOneWidget);
         expect(
+          tester.widget<TileLayer>(tileFinder).urlTemplate,
+          MapScreen.osmTileUrl,
+        );
+        expect(
           find.ancestor(of: tileFinder, matching: find.byType(ColorFiltered)),
-          findsNothing,
+          findsOneWidget,
         );
 
         // Tapping Retry clears transient offline banner cleanly.
@@ -2252,11 +2377,11 @@ void main() {
           ),
         );
 
-        await tester.pump(const Duration(milliseconds: 2600));
+        await tester.pump(const Duration(seconds: 3));
         await tester.pumpAndSettle();
 
         expect(find.byKey(const Key('login_language_switcher')), findsOneWidget);
-        expect(find.text('Welcome to Parq'), findsOneWidget);
+        expect(find.text('Welcome Back'), findsOneWidget);
         expect(
           tester.widget<MaterialApp>(find.byType(MaterialApp)).locale,
           const Locale('en'),
@@ -2273,11 +2398,12 @@ void main() {
           const Locale('tr'),
         );
         expect(
-          Directionality.of(tester.element(find.text('Parq’a Hoş Geldiniz'))),
+          Directionality.of(tester.element(find.text('Tekrar Hoş Geldiniz'))),
           TextDirection.ltr,
         );
         expect(find.text('Google ile Devam Et'), findsOneWidget);
-        expect(find.text('Misafir Olarak Devam Et'), findsOneWidget);
+        expect(find.text('Apple ile Devam Et'), findsOneWidget);
+        expect(find.text('Kayıt Ol'), findsOneWidget);
         var prefs = await SharedPreferences.getInstance();
         expect(prefs.getString(AppStateController.languageCodePrefsKey), 'tr');
 
@@ -2292,7 +2418,7 @@ void main() {
           const Locale('ar'),
         );
         expect(
-          Directionality.of(tester.element(find.text('مرحباً بك في Parq'))),
+          Directionality.of(tester.element(find.text('مرحباً بعودتك'))),
           TextDirection.rtl,
         );
         prefs = await SharedPreferences.getInstance();
@@ -2309,7 +2435,7 @@ void main() {
           const Locale('en'),
         );
         expect(
-          Directionality.of(tester.element(find.text('Welcome to Parq'))),
+          Directionality.of(tester.element(find.text('Welcome Back'))),
           TextDirection.ltr,
         );
         prefs = await SharedPreferences.getInstance();
@@ -2345,22 +2471,130 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.scrollUntilVisible(
-          find.byKey(const Key('language_tr')),
+          find.byKey(const Key('settings_language_tile')),
           200,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
 
+        // Compact row opens modal bottom sheet picker cleanly.
+        await tester.tap(find.byKey(const Key('settings_language_tile')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('language_auto')), findsOneWidget);
         expect(find.byKey(const Key('language_tr')), findsOneWidget);
         expect(find.byKey(const Key('language_en')), findsOneWidget);
         expect(find.byKey(const Key('language_ar')), findsOneWidget);
 
+        // Verify equal row widths and minHeight >= 56.
+        final trSize = tester.getSize(find.byKey(const Key('language_tr')));
+        final enSize = tester.getSize(find.byKey(const Key('language_en')));
+        expect(trSize.height, greaterThanOrEqualTo(56));
+        expect(trSize.width, equals(enSize.width));
+
         await tester.tap(find.byKey(const Key('language_tr')));
         await tester.pumpAndSettle();
 
+        // Sheet closed and Turkish locale applied immediately.
+        expect(find.byKey(const Key('language_tr')), findsNothing);
         expect(controller.languageCode, 'tr');
         expect(find.text('Hesap ve Ayarlar'), findsOneWidget);
         expect(find.text('Dil'), findsOneWidget);
+
+        // Re-open sheet to verify active emerald border (#00C676) and checkmark icon.
+        await tester.tap(find.byKey(const Key('settings_language_tile')));
+        await tester.pumpAndSettle();
+        final trContainer = tester.widget<AnimatedContainer>(
+          find.descendant(
+            of: find.byKey(const Key('language_tr')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        );
+        final trDecoration = trContainer.decoration! as BoxDecoration;
+        expect(
+          (trDecoration.border! as Border).top.color,
+          const Color(0xFF00C676),
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('language_tr')),
+            matching: find.byIcon(Icons.check_circle_rounded),
+          ),
+          findsOneWidget,
+        );
+
+        // Switching back to Auto follows the device locale cleanly and closes the sheet.
+        await tester.tap(find.byKey(const Key('language_auto')));
+        await tester.pumpAndSettle();
+        expect(controller.isAutoLanguage, isTrue);
+        expect(find.byKey(const Key('language_auto')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ParqSplashScreen localizes tagline across EN/TR/AR and replaces directly to Sign In after 3s with zero overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          AppStateController.languageCodePrefsKey: 'tr',
+        });
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+            initialLanguageCode: 'tr',
+            initialLanguagePreference: 'tr',
+          ),
+        );
+
+        expect(find.text('Parq.'), findsOneWidget);
+        expect(find.text('Bul · Ayırt · Park Et'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        // Replaced cleanly via pushReplacement directly to Sign In with no dead back button on root.
+        expect(find.byType(ParqSplashScreen), findsNothing);
+        expect(find.text('Tekrar Hoş Geldiniz'), findsOneWidget);
+        expect(find.text('Misafir Olarak Devam Et'), findsOneWidget);
+        expect(find.byKey(const Key('login_back_button')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Continue as Guest enters local guest mode on MainShellScreen and hides owner dashboard access',
+      (tester) async {
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        final guestBtn = find.byKey(const Key('continue_as_guest_button'));
+        expect(guestBtn, findsOneWidget);
+        await tester.ensureVisible(guestBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(guestBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('main_bottom_navigation')), findsOneWidget);
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('open_owner_dashboard_card')),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
       },
     );

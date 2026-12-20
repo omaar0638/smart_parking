@@ -60,9 +60,18 @@ class MapScreen extends StatefulWidget {
   /// Default initial camera zoom level.
   static const double initialZoom = 14.0;
 
-  /// Official keyless OpenStreetMap tile URL template.
+  /// Official keyless OpenStreetMap tile URL template (Light & Dark Mode).
   static const String osmTileUrl =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+
+  /// Balanced hue-preserving dark luminance-inversion matrix applied ONLY in Dark Mode
+  /// so Ankara streets, labels, water, and parks stay crisp with zero tile watermarks.
+  static const List<double> darkOsmColorMatrix = <double>[
+     0.392, -1.138, -0.114, 0, 240,
+    -0.339, -0.407, -0.114, 0, 240,
+    -0.339, -1.138,  0.617, 0, 240,
+     0,      0,      0,     1,   0,
+  ];
 
   /// Package identifier required by OpenStreetMap tile usage policy.
   static const String osmUserAgentPackageName = 'com.parq.smart_parking';
@@ -70,8 +79,8 @@ class MapScreen extends StatefulWidget {
   /// Debounce duration applied to Nominatim autocomplete typing.
   static const Duration searchDebounceDuration = Duration(milliseconds: 350);
 
-  /// Primary cobalt accent used for user GPS halo and active route polylines.
-  static const Color mapsBlue = AppTheme.darkPrimaryAccent;
+  /// Primary accent used for user GPS dot and active route polylines.
+  static const Color mapsBlue = Color(0xFF3B82F6);
 
   /// Optional injected [ParkingService] instance.
   final ParkingService? parkingService;
@@ -160,6 +169,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   Timer? _cameraCacheDebounce;
   Timer? _overpassBannerTimer;
   http.Client? _ownedHttpClient;
+  late final TileProvider _tileProvider;
   late NominatimSearchHelper _effectiveSearchHelper;
   int _activeSearchToken = 0;
   int _activeOverpassToken = 0;
@@ -223,6 +233,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _tileProvider = NetworkTileProvider(
+      attemptDecodeOfHttpErrorResponses: false,
+    );
     _isOffline = widget.initialOffline;
     if (widget.searchHelper != null) {
       _effectiveSearchHelper = widget.searchHelper!;
@@ -506,6 +519,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _cameraAnimController?.dispose();
     _expandedSearchFocusNode.dispose();
     _searchController.dispose();
+    _tileProvider.dispose();
     _mapController.dispose();
     super.dispose();
   }
@@ -1617,20 +1631,21 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
             child: _buildFlutterMap(context, visibleLots, selectedLot),
           ),
         ),
-        Positioned.fill(
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
           child: SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                child: _buildBottomPanel(
-                  context,
-                  visibleLots: visibleLots,
-                  selectedLot: selectedLot,
-                  isLoadingLots: isLoadingLots,
-                  isShowingCachedData: isShowingCachedData,
-                  hasLotsStreamError: hasLotsStreamError,
-                ),
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: _buildBottomPanel(
+                context,
+                visibleLots: visibleLots,
+                selectedLot: selectedLot,
+                isLoadingLots: isLoadingLots,
+                isShowingCachedData: isShowingCachedData,
+                hasLotsStreamError: hasLotsStreamError,
               ),
             ),
           ),
@@ -1749,68 +1764,95 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         ),
     ];
 
-    return ColoredBox(
-      color: isDark ? AppTheme.darkBackground : const Color(0xFFEAEFF5),
-      child: FlutterMap(
-        mapController: _mapController,
-        options: MapOptions(
-          initialCenter: MapScreen.ankaraCenter,
-          initialZoom: MapScreen.initialZoom,
-          minZoom: 2.0,
-          maxZoom: 19.0,
-          interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.all,
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: isDark ? const Color(0xFF0B0C12) : const Color(0xFFEAEFF5),
+        child: FlutterMap(
+          mapController: _mapController,
+          options: MapOptions(
+            initialCenter: MapScreen.ankaraCenter,
+            initialZoom: MapScreen.initialZoom,
+            minZoom: 1.0,
+            maxZoom: 20.0,
+            backgroundColor: isDark
+                ? const Color(0xFF0B0C12)
+                : const Color(0xFFEAEFF5),
+            backgroundGridOptions: null,
+            cameraConstraint: const CameraConstraint.unconstrained(),
+            interactionOptions: const InteractionOptions(
+              flags: InteractiveFlag.all,
+            ),
+            onPositionChanged: _onCameraPositionChanged,
+            onTap: (_, _) {
+              FocusScope.of(context).unfocus();
+              if (_showSuggestions) {
+                setState(() => _showSuggestions = false);
+              }
+            },
           ),
-          onPositionChanged: _onCameraPositionChanged,
-          onTap: (_, _) {
-            FocusScope.of(context).unfocus();
-            if (_showSuggestions) {
-              setState(() => _showSuggestions = false);
-            }
-          },
+          children: <Widget>[
+            if (widget.enableNativeMapView)
+              Builder(
+                builder: (context) {
+                  final tileLayer = TileLayer(
+                    key: ValueKey<int>(_tileRetryAttempt),
+                    urlTemplate: MapScreen.osmTileUrl,
+                    userAgentPackageName: MapScreen.osmUserAgentPackageName,
+                    tileProvider: _tileProvider,
+                    minNativeZoom: 0,
+                    maxNativeZoom: 19,
+                    keepBuffer: 4,
+                    panBuffer: 1,
+                    evictErrorTileStrategy:
+                        EvictErrorTileStrategy.notVisibleRespectMargin,
+                    tileDisplay: const TileDisplay.fadeIn(),
+                    errorTileCallback: (_, _, _) {
+                      if (!_hasTileLoadError) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && !_hasTileLoadError) {
+                            setState(() => _hasTileLoadError = true);
+                          }
+                        });
+                      }
+                    },
+                  );
+                  if (!isDark) {
+                    return tileLayer;
+                  }
+                  return ColorFiltered(
+                    colorFilter: const ColorFilter.matrix(
+                      MapScreen.darkOsmColorMatrix,
+                    ),
+                    child: tileLayer,
+                  );
+                },
+              ),
+            if (_userLocation != null)
+              CircleLayer(
+                circles: <CircleMarker>[
+                  CircleMarker(
+                    point: _userLocation!,
+                    radius: (_userAccuracyMeters ?? 40.0).clamp(18.0, 280.0),
+                    useRadiusInMeter: true,
+                    color: primaryAccent.withAlpha(34),
+                    borderColor: primaryAccent.withAlpha(110),
+                    borderStrokeWidth: 1.4,
+                  ),
+                ],
+              ),
+            if (route != null && route.polylinePoints.length >= 2)
+              PolylineLayer(
+                polylines: <Polyline>[
+                  Polyline(
+                    points: route.polylinePoints,
+                    color: primaryAccent,
+                    strokeWidth: 5.0,
+                  ),
+                ],
+              ),
+            MarkerLayer(markers: markers),
+          ],
         ),
-        children: <Widget>[
-          if (widget.enableNativeMapView)
-            TileLayer(
-              key: ValueKey<int>(_tileRetryAttempt),
-              urlTemplate: MapScreen.osmTileUrl,
-              userAgentPackageName: MapScreen.osmUserAgentPackageName,
-              errorTileCallback: (_, _, _) {
-                if (!_hasTileLoadError) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted && !_hasTileLoadError) {
-                      setState(() => _hasTileLoadError = true);
-                    }
-                  });
-                }
-              },
-            ),
-          if (_userLocation != null)
-            CircleLayer(
-              circles: <CircleMarker>[
-                CircleMarker(
-                  point: _userLocation!,
-                  radius:
-                      (_userAccuracyMeters ?? 40.0).clamp(18.0, 280.0),
-                  useRadiusInMeter: true,
-                  color: primaryAccent.withAlpha(34),
-                  borderColor: primaryAccent.withAlpha(110),
-                  borderStrokeWidth: 1.4,
-                ),
-              ],
-            ),
-          if (route != null && route.polylinePoints.length >= 2)
-            PolylineLayer(
-              polylines: <Polyline>[
-                Polyline(
-                  points: route.polylinePoints,
-                  color: primaryAccent,
-                  strokeWidth: 5.0,
-                ),
-              ],
-            ),
-          MarkerLayer(markers: markers),
-        ],
       ),
     );
   }
@@ -2220,25 +2262,42 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: visibleLots.map((lot) {
+                final brightness = Theme.of(context).brightness;
                 final isSelected = lot.id == selectedLot?.id;
+                final selectedBg = AppTheme.chipSelectedBackground(brightness);
+                final selectedFg = AppTheme.chipSelectedForeground(brightness);
+                final fg = isSelected
+                    ? selectedFg
+                    : Theme.of(context).colorScheme.onSurface;
                 return Padding(
                   padding: const EdgeInsetsDirectional.only(end: 8),
                   child: ChoiceChip(
                     showCheckmark: false,
                     avatar: Icon(
-                      Icons.local_parking_rounded,
+                      Icons.local_parking_outlined,
                       size: 16,
-                      color: lot.availableSlots > 0
-                          ? AppTheme.availableColor
-                          : AppTheme.occupiedColor,
+                      color: isSelected
+                          ? selectedFg
+                          : (lot.availableSlots > 0
+                              ? AppTheme.availableColor
+                              : AppTheme.occupiedColor),
                     ),
                     label: Text(
                       '${lot.name} (${lot.availableSlots})',
-                      style: const TextStyle(
+                      style: TextStyle(
+                        color: fg,
+                        fontWeight: FontWeight.w600,
                         fontFeatures: AppTheme.tabularFigures,
                       ),
                     ),
                     selected: isSelected,
+                    selectedColor: selectedBg,
+                    backgroundColor: AppTheme.surfaceColor(brightness),
+                    side: BorderSide(
+                      color: isSelected
+                          ? selectedBg
+                          : AppTheme.hairlineColor(brightness),
+                    ),
                     onSelected: (_) => _selectParkingLot(lot),
                   ),
                 );
@@ -2277,29 +2336,20 @@ class _GlassSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final fill = isDark
-        ? AppTheme.darkSurface.withAlpha(218)
-        : AppTheme.lightSurface.withAlpha(226);
-    final hairline = isDark
-        ? Colors.white.withAlpha(20)
-        : Colors.white.withAlpha(190);
+        ? AppTheme.darkSurface.withAlpha(242)
+        : AppTheme.lightSurface.withAlpha(242);
+    final hairline = AppTheme.hairlineColor(Theme.of(context).brightness);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
             color: fill,
             borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: hairline),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withAlpha(isDark ? 64 : 18),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            border: Border.all(color: hairline, width: 1),
           ),
           child: Material(
             type: MaterialType.transparency,
@@ -2324,12 +2374,20 @@ class _ParkingMapPin extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
     final hasVacancy = lot.availableSlots > 0;
     final statusColor =
-        hasVacancy ? AppTheme.availableColor : AppTheme.occupiedColor;
-    final primaryAccent =
-        isDark ? AppTheme.darkPrimaryAccent : AppTheme.lightPrimaryAccent;
+        hasVacancy ? AppTheme.availableColor : AppTheme.maintenanceColor;
+    final pillBg = isSelected
+        ? AppTheme.primaryCtaBackground(brightness)
+        : AppTheme.surfaceColor(brightness);
+    final pillFg = isSelected
+        ? AppTheme.primaryCtaForeground(brightness)
+        : (isDark ? AppTheme.darkTextPrimary : AppTheme.lightTextPrimary);
+    final hairline = isSelected
+        ? AppTheme.primaryCtaBackground(brightness)
+        : AppTheme.hairlineColor(brightness);
 
     return GestureDetector(
       onTap: onTap,
@@ -2340,21 +2398,9 @@ class _ParkingMapPin extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            color: isSelected
-                ? primaryAccent
-                : (isDark ? AppTheme.darkSurface : AppTheme.lightSurface),
+            color: pillBg,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: isSelected ? Colors.white : statusColor,
-              width: 1.6,
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withAlpha(55),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            border: Border.all(color: hairline, width: 1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -2364,22 +2410,17 @@ class _ParkingMapPin extends StatelessWidget {
                 width: 7,
                 height: 7,
                 decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : statusColor,
+                  color: statusColor,
                   shape: BoxShape.circle,
                 ),
               ),
               const SizedBox(width: 5),
               Text(
                 '${lot.availableSlots}',
-                style: TextStyle(
-                  color: isSelected
-                      ? Colors.white
-                      : (isDark
-                          ? AppTheme.darkTextPrimary
-                          : AppTheme.lightTextPrimary),
+                style: AppTheme.monoStyle(
+                  color: pillFg,
                   fontWeight: FontWeight.w800,
                   fontSize: 12,
-                  fontFeatures: AppTheme.tabularFigures,
                 ),
               ),
             ],
@@ -2536,38 +2577,43 @@ class _DirectionsMapButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final brightness = Theme.of(context).brightness;
     final enabled = onPressed != null;
     final background = !enabled
-        ? Colors.grey.shade500
-        : (active ? AppTheme.occupiedColor : colorScheme.primary);
+        ? AppTheme.hairlineColor(brightness)
+        : (active
+            ? AppTheme.occupiedColor
+            : AppTheme.primaryCtaBackground(brightness));
+    final foreground = !enabled
+        ? AppTheme.darkTextSecondary
+        : (active ? Colors.white : AppTheme.primaryCtaForeground(brightness));
 
     return Tooltip(
       message: tooltip,
       child: Material(
         elevation: 0,
         color: background,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           onTap: (loading || !enabled) ? null : onPressed,
           child: SizedBox(
-            width: 52,
-            height: 52,
+            width: 50,
+            height: 50,
             child: Center(
               child: loading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.3,
-                        color: Colors.white,
+                        color: foreground,
                       ),
                     )
                   : Icon(
                       active ? Icons.close_rounded : Icons.directions_rounded,
-                      size: 25,
-                      color: Colors.white,
+                      size: 23,
+                      color: foreground,
                     ),
             ),
           ),
@@ -2593,36 +2639,40 @@ class _MapChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBg = AppTheme.chipSelectedBackground(brightness);
+    final selectedFg = AppTheme.chipSelectedForeground(brightness);
+    final hairline = AppTheme.hairlineColor(brightness);
+    final fg = selected ? selectedFg : colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
       child: FilterChip(
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
         ),
-        side: BorderSide.none,
+        side: BorderSide(
+          color: selected ? selectedBg : hairline,
+          width: 1,
+        ),
         avatar: icon == null
             ? null
             : Icon(
                 icon,
-                size: 16,
-                color: selected
-                    ? colorScheme.primary
-                    : colorScheme.onSurfaceVariant,
+                size: 15,
+                color: selected ? selectedFg : colorScheme.onSurfaceVariant,
               ),
         label: Text(label),
         labelStyle: TextStyle(
+          fontSize: 12.5,
           fontWeight: FontWeight.w600,
-          color: selected ? colorScheme.primary : colorScheme.onSurface,
+          color: fg,
         ),
         selected: selected,
-        backgroundColor: isDark
-            ? AppTheme.darkSurface.withAlpha(222)
-            : AppTheme.lightSurface.withAlpha(232),
-        selectedColor: colorScheme.primaryContainer,
+        backgroundColor: AppTheme.surfaceColor(brightness),
+        selectedColor: selectedBg,
         onSelected: onSelected,
       ),
     );
@@ -3035,11 +3085,13 @@ class _ExpandableSearchOverlay extends StatelessWidget {
                       height: 54,
                       decoration: BoxDecoration(
                         color: isDark
-                            ? AppTheme.darkElevatedCard
-                            : AppTheme.lightElevatedCard,
+                            ? AppTheme.darkSurface
+                            : AppTheme.lightSurface,
                         borderRadius: BorderRadius.circular(28),
                         border: Border.all(
-                          color: colorScheme.outlineVariant,
+                          color: AppTheme.hairlineColor(
+                            Theme.of(context).brightness,
+                          ),
                         ),
                       ),
                       child: Row(
@@ -3343,10 +3395,13 @@ class _CompactLotCard extends StatelessWidget {
     final hasVacancy = lot.availableSlots > 0;
     final priceLabel = lot.pricePerHour <= 0
         ? l10n.t('free')
-        : '\$${lot.pricePerHour.toStringAsFixed(2)}/hr';
+        : '₺${lot.pricePerHour.toStringAsFixed(2)}/hr';
+    final normalizedCode = lot.id.startsWith('lot_')
+        ? lot.id.toUpperCase().replaceAll('_', '-')
+        : null;
 
     return _GlassSurface(
-      borderRadius: 20,
+      borderRadius: 18,
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -3355,8 +3410,8 @@ class _CompactLotCard extends StatelessWidget {
           // Top drag-pill handle
           Center(
             child: Container(
-              width: 36,
-              height: 4,
+              width: 34,
+              height: 3.5,
               decoration: BoxDecoration(
                 color: colorScheme.onSurfaceVariant.withAlpha(80),
                 borderRadius: BorderRadius.circular(99),
@@ -3371,15 +3426,45 @@ class _CompactLotCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      lot.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    Row(
+                      children: [
+                        if (normalizedCode != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: colorScheme.outlineVariant,
+                              ),
+                            ),
+                            child: Text(
+                              normalizedCode,
+                              style: AppTheme.monoStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            lot.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       lot.address,
                       maxLines: 1,
@@ -3477,12 +3562,10 @@ class _CompactLotCard extends StatelessWidget {
                     key: const Key('close_route_button'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.occupiedColor,
-                      side: BorderSide(
-                        color: AppTheme.occupiedColor.withAlpha(140),
-                      ),
+                      side: const BorderSide(color: AppTheme.occupiedBorder),
                     ),
                     onPressed: onCloseRoute,
-                    icon: const Icon(Icons.close_rounded, size: 18),
+                    icon: const Icon(Icons.close_rounded, size: 17),
                     label: Text(l10n.t('closeRoute')),
                   ),
                 ),
@@ -3496,24 +3579,33 @@ class _CompactLotCard extends StatelessWidget {
                 const SizedBox(width: 8),
               ] else ...[
                 Expanded(
-                  child: FilledButton.icon(
+                  child: OutlinedButton.icon(
                     key: const Key('directions_action_button'),
                     onPressed: isRouting ? null : onDirections,
-                    icon: const Icon(Icons.directions_rounded, size: 19),
+                    icon: const Icon(Icons.directions_rounded, size: 18),
                     label: Text(l10n.t('directions')),
                   ),
                 ),
                 const SizedBox(width: 10),
               ],
               Expanded(
-                child: OutlinedButton.icon(
+                child: FilledButton(
                   key: const Key('view_slots_action_button'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: colorScheme.primary,
-                  ),
                   onPressed: onViewSlots,
-                  icon: const Icon(Icons.grid_view_rounded, size: 19),
-                  label: Text(l10n.t('viewSlots')),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          l10n.t('selectBay'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.arrow_forward_rounded, size: 17),
+                    ],
+                  ),
                 ),
               ),
             ],

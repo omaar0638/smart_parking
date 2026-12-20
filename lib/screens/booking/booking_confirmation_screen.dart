@@ -655,7 +655,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                   _SummaryDetailRow(
                                     label: 'Total Price',
                                     value:
-                                        '\$${_booking.totalPrice.toStringAsFixed(2)}',
+                                        '₺${_booking.totalPrice.toStringAsFixed(2)}',
                                     valueColor: accentColor,
                                     emphasizeValue: true,
                                   ),
