@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_parking/core/app_config.dart';
 import 'package:smart_parking/core/app_localizations.dart';
@@ -10,6 +13,7 @@ import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
 import 'package:smart_parking/screens/booking/booking_screen.dart';
+import 'package:smart_parking/screens/home/main_shell_screen.dart';
 import 'package:smart_parking/screens/home/map_screen.dart';
 import 'package:smart_parking/screens/manager/manager_dashboard_screen.dart';
 import 'package:smart_parking/screens/my_bookings_screen.dart';
@@ -992,6 +996,361 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Son Aramalar'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'NominatimSearchHelper caches normalized queries across jittered bias coords and uses sequential Overpass mirror fallback with spatial cache and cooldown',
+      () async {
+        NominatimSearchHelper.resetCacheForTesting();
+        var nominatimCalls = 0;
+        final overpassHostsHit = <String>[];
+        var shouldFailAllMirrors = false;
+
+        final mockClient = MockClient((request) async {
+          if (request.url.host == 'nominatim.openstreetmap.org') {
+            nominatimCalls++;
+            return http.Response(
+              jsonEncode(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'place_id': 1,
+                  'name': 'Ankara',
+                  'display_name': 'Ankara, Türkiye',
+                  'lat': '39.9208',
+                  'lon': '32.8541',
+                  'address': <String, dynamic>{'city': 'Ankara'},
+                },
+              ]),
+              200,
+              headers: const <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+
+          if (NominatimSearchHelper.overpassHosts.contains(request.url.host)) {
+            overpassHostsHit.add(request.url.host);
+            if (shouldFailAllMirrors) {
+              return http.Response('Too Many Requests', 429);
+            }
+            if (request.url.host == 'overpass-api.de') {
+              return http.Response('Too Many Requests', 429);
+            }
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'elements': <Map<String, dynamic>>[
+                  <String, dynamic>{
+                    'type': 'node',
+                    'id': 9001,
+                    'lat': 39.921,
+                    'lon': 32.855,
+                    'tags': <String, dynamic>{
+                      'amenity': 'parking',
+                      'name': 'Mirror Otopark',
+                    },
+                  },
+                ],
+              }),
+              200,
+              headers: const <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return http.Response('Not Found', 404);
+        });
+
+        final helper = NominatimSearchHelper(client: mockClient);
+
+        // 1. Nominatim cache hit even when GPS bias drifts slightly.
+        final r1 = await helper.searchPlaces(
+          'Ankara',
+          biasLat: 39.92,
+          biasLng: 32.85,
+          languageCode: 'en',
+        );
+        final r2 = await helper.searchPlaces(
+          'ankara',
+          biasLat: 39.98,
+          biasLng: 32.91,
+          languageCode: 'en',
+        );
+        expect(r1.places.length, 1);
+        expect(r2.places.length, 1);
+        expect(nominatimCalls, 1);
+
+        // 2. Overpass primary 429 falls back sequentially to overpass.kumi.systems.
+        final op1 = await helper.fetchRealNearbyParkingDetailed(
+          39.9208,
+          32.8541,
+          areaHint: 'Kızılay',
+        );
+        expect(op1.usedFallback, isFalse);
+        expect(op1.parkingLots.single.name, 'Mirror Otopark');
+        expect(
+          overpassHostsHit,
+          <String>['overpass-api.de', 'overpass.kumi.systems'],
+        );
+
+        // 3. Spatial grid cache serves repeated cell with zero extra HTTP calls.
+        final op2 = await helper.fetchRealNearbyParkingDetailed(
+          39.9212,
+          32.8544,
+          areaHint: 'Kızılay',
+        );
+        expect(op2.parkingLots.single.name, 'Mirror Otopark');
+        expect(overpassHostsHit.length, 2);
+
+        // 4. All mirrors failing activates cooldown so immediate retry without bypass skips HTTP.
+        shouldFailAllMirrors = true;
+        overpassHostsHit.clear();
+        final opFail = await helper.fetchRealNearbyParkingDetailed(
+          41.0082,
+          28.9784,
+          areaHint: 'Istanbul',
+        );
+        expect(opFail.usedFallback, isTrue);
+        expect(opFail.isCooldownActive, isFalse);
+        expect(overpassHostsHit.length, 3);
+
+        overpassHostsHit.clear();
+        final opCooldown = await helper.fetchRealNearbyParkingDetailed(
+          41.0082,
+          28.9784,
+          areaHint: 'Istanbul',
+        );
+        expect(opCooldown.isCooldownActive, isTrue);
+        expect(overpassHostsHit, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'MapScreen shows local Parq lots immediately on typing, auto-dismisses compact Overpass warning banner after 5s, and supports manual close (x)',
+      (tester) async {
+        NominatimSearchHelper.resetCacheForTesting();
+        final mockClient = MockClient((request) async {
+          if (request.url.host == 'nominatim.openstreetmap.org') {
+            return http.Response(
+              jsonEncode(<Map<String, dynamic>>[
+                <String, dynamic>{
+                  'place_id': 77,
+                  'name': 'Ankara Test',
+                  'display_name': 'Ankara, Türkiye',
+                  'lat': '39.9208',
+                  'lon': '32.8541',
+                },
+              ]),
+              200,
+              headers: const <String, String>{
+                'content-type': 'application/json; charset=utf-8',
+              },
+            );
+          }
+          return http.Response('Rate limited', 429);
+        });
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: AppStateController(),
+            child: MaterialApp(
+              home: MapScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+                searchHelper: NominatimSearchHelper(client: mockClient),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Local Parq lot appears immediately without waiting for Nominatim debounce.
+        await tester.tap(find.byKey(const Key('collapsed_search_field')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('expanded_search_field')),
+          'Central Plaza',
+        );
+        await tester.pump();
+        expect(find.byKey(const Key('search_result_lot_lot_01')), findsOneWidget);
+
+        // Search Ankara and tap result -> triggers Overpass 429 fallback banner.
+        await tester.enterText(
+          find.byKey(const Key('expanded_search_field')),
+          'Ankara',
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ankara Test'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.byKey(const Key('overpass_error_banner')), findsOneWidget);
+        expect(find.byKey(const Key('overpass_dismiss_button')), findsOneWidget);
+
+        // Auto-dismiss after ~5s.
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.byKey(const Key('overpass_error_banner')), findsNothing);
+
+        // Re-trigger via a fresh search result in a different cell and dismiss manually with x.
+        NominatimSearchHelper.resetCacheForTesting();
+        await tester.tap(find.byKey(const Key('collapsed_search_field')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('expanded_search_field')),
+          'Ankara',
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Ankara Test'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.byKey(const Key('overpass_error_banner')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('overpass_dismiss_button')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('overpass_error_banner')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'MyBookingsScreen Undo SnackBar auto-dismisses after 5s and clears on tab switch in MainShellScreen',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime.utc(2026, 12, 20, 12, 0);
+        final pastBooking = BookingModel(
+          bookingId: 'BK-UNDO-01',
+          userId: 'uid_u',
+          lotId: 'lot_01',
+          slotId: 'A01',
+          startTime: now.subtract(const Duration(hours: 3)),
+          endTime: now.subtract(const Duration(hours: 1)),
+          totalPrice: 20.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.completed,
+          qrCode: 'Q-UNDO',
+          createdAt: now.subtract(const Duration(hours: 3)),
+        );
+        final controller = AppStateController();
+        controller.addBookingRecord(
+          LocalBookingRecord(
+            booking: pastBooking,
+            facilityName: 'Central Plaza',
+            slotType: SlotType.standard,
+            plateNumber: '06UND01',
+            durationHours: 2,
+          ),
+        );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: MaterialApp(
+              home: MainShellScreen(
+                firebaseAvailable: false,
+                enableNativeMapView: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to My Bookings tab and archive the single past booking.
+        await tester.tap(find.text('My Bookings'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_select_button')),
+        );
+        await tester.tap(find.byKey(const Key('past_bookings_select_button')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_remove_selected_button')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_bookings_remove_selected_button')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const Key('confirm_archive_bookings_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Removed 1 booking from history.'), findsOneWidget);
+        expect(find.text('Undo'), findsOneWidget);
+
+        // SnackBar auto-dismisses after 5s even with Undo action present.
+        await tester.pump(const Duration(seconds: 6));
+        await tester.pumpAndSettle();
+        expect(find.text('Removed 1 booking from history.'), findsNothing);
+
+        // Restore via controller, archive again, and verify manual Undo restores booking.
+        controller.setBookingsHiddenByUser(
+          const <String>['BK-UNDO-01'],
+          hidden: false,
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_select_button')),
+        );
+        await tester.tap(find.byKey(const Key('past_bookings_select_button')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_remove_selected_button')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_bookings_remove_selected_button')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const Key('confirm_archive_bookings_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('past_booking_tile_BK-UNDO-01')),
+          findsOneWidget,
+        );
+
+        // Archive once more and verify tab switch clears SnackBar immediately.
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_select_button')),
+        );
+        await tester.tap(find.byKey(const Key('past_bookings_select_button')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_booking_checkbox_BK-UNDO-01')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('past_bookings_remove_selected_button')),
+        );
+        await tester
+            .tap(find.byKey(const Key('past_bookings_remove_selected_button')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const Key('confirm_archive_bookings_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Removed 1 booking from history.'), findsOneWidget);
+
+        await tester.tap(find.text('Map'));
+        await tester.pumpAndSettle();
+        expect(find.text('Removed 1 booking from history.'), findsNothing);
       },
     );
   });

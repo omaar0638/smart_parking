@@ -83,6 +83,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   final Set<String> _selectedPastIds = <String>{};
   final Set<String> _localHiddenIds = <String>{};
   final Map<String, String> _localNotesById = <String, String>{};
+  Timer? _undoSnackBarTimer;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+      _activeSnackBarController;
+  ScaffoldMessengerState? _scaffoldMessenger;
 
   @override
   void initState() {
@@ -91,6 +95,32 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       _standaloneBookings.add(widget.initialBooking!);
     }
     _initUserSession();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scaffoldMessenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    _undoSnackBarTimer?.cancel();
+    _undoSnackBarTimer = null;
+    final controller = _activeSnackBarController;
+    final messenger = _scaffoldMessenger;
+    _activeSnackBarController = null;
+    _scaffoldMessenger = null;
+    if (controller != null && messenger != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (messenger.mounted) {
+          try {
+            controller.close();
+          } catch (_) {}
+        }
+      });
+    }
+    super.dispose();
   }
 
   Future<void> _initUserSession() async {
@@ -597,8 +627,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   BookingModel _applyLocalOverrides(BookingModel booking) {
-    final overrideNote = _localNotesById[booking.bookingId];
-    final hiddenLocally = _localHiddenIds.contains(booking.bookingId);
+    final useOverrideOverlay = widget.bookingsStreamOverride != null;
+    final overrideNote =
+        useOverrideOverlay ? _localNotesById[booking.bookingId] : null;
+    final hiddenLocally =
+        useOverrideOverlay && _localHiddenIds.contains(booking.bookingId);
     if (overrideNote == null && !hiddenLocally) {
       return booking;
     }
@@ -673,15 +706,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     });
 
     final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+    final capturedAppState = AppStateScope.maybeOf(context);
+    final capturedService = widget.bookingService ??
+        (hasLiveFirebase ? BookingService() : null);
+    final capturedMessenger =
+        ScaffoldMessenger.maybeOf(context) ?? _scaffoldMessenger;
+    final capturedUserId = _resolvedUserId;
+    final capturedL10n = AppLocalizations.of(context);
+
     try {
-      if (widget.bookingService != null || hasLiveFirebase) {
-        final service = widget.bookingService ?? BookingService();
+      if (capturedService != null) {
         try {
-          await service
+          await capturedService
               .setBookingsHiddenByUser(
                 bookingIds: ids,
                 hidden: hidden,
-                userId: _resolvedUserId,
+                userId: capturedUserId,
               )
               .timeout(const Duration(seconds: 6));
         } on StateError {
@@ -697,7 +737,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         return;
       }
 
-      AppStateScope.maybeOf(context)?.setBookingsHiddenByUser(
+      capturedAppState?.setBookingsHiddenByUser(
         ids,
         hidden: hidden,
       );
@@ -720,35 +760,65 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         }
       });
 
-      if (showUndo && hidden) {
-        final l10n = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(l10n.archivedCountMessage(ids.length)),
-              action: SnackBarAction(
-                label: l10n.t('undo'),
-                onPressed: () {
-                  unawaited(
-                    _setBookingsArchived(
-                      ids,
-                      hidden: false,
-                      showUndo: false,
-                    ),
-                  );
-                },
-              ),
+      if (showUndo && hidden && capturedMessenger != null) {
+        _undoSnackBarTimer?.cancel();
+        _undoSnackBarTimer = null;
+        capturedMessenger.removeCurrentSnackBar();
+        late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason>
+            controller;
+        controller = capturedMessenger.showSnackBar(
+          SnackBar(
+            content: Text(capturedL10n.archivedCountMessage(ids.length)),
+            duration: const Duration(seconds: 5),
+            persist: false,
+            dismissDirection: DismissDirection.horizontal,
+            action: SnackBarAction(
+              label: capturedL10n.t('undo'),
+              onPressed: () {
+                _undoSnackBarTimer?.cancel();
+                _undoSnackBarTimer = null;
+                if (identical(_activeSnackBarController, controller)) {
+                  _activeSnackBarController = null;
+                }
+                unawaited(
+                  _restoreArchivedFromUndo(
+                    ids,
+                    appState: capturedAppState,
+                    service: capturedService,
+                    userId: capturedUserId,
+                  ),
+                );
+              },
             ),
-          );
+          ),
+        );
+        _activeSnackBarController = controller;
+        _undoSnackBarTimer = Timer(const Duration(seconds: 5), () {
+          _undoSnackBarTimer = null;
+          if (identical(_activeSnackBarController, controller)) {
+            _activeSnackBarController = null;
+          }
+          try {
+            controller.close();
+          } catch (_) {}
+        });
+        unawaited(
+          controller.closed.then((_) {
+            if (identical(_activeSnackBarController, controller)) {
+              _undoSnackBarTimer?.cancel();
+              _undoSnackBarTimer = null;
+              _activeSnackBarController = null;
+            }
+          }),
+        );
       }
     } catch (_) {
       if (!mounted) {
         return;
       }
       final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
+      (ScaffoldMessenger.maybeOf(context) ?? capturedMessenger)
+        ?..removeCurrentSnackBar()
         ..showSnackBar(
           SnackBar(
             content: Text(l10n.t('archiveError')),
@@ -762,6 +832,52 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         });
       }
     }
+  }
+
+  Future<void> _restoreArchivedFromUndo(
+    List<String> ids, {
+    required AppStateController? appState,
+    required BookingService? service,
+    required String? userId,
+  }) async {
+    if (ids.isEmpty) {
+      return;
+    }
+    try {
+      if (service != null) {
+        try {
+          await service
+              .setBookingsHiddenByUser(
+                bookingIds: ids,
+                hidden: false,
+                userId: userId,
+              )
+              .timeout(const Duration(seconds: 6));
+        } on StateError {
+          // Local/preview-only booking record: continue restoring local state.
+        } on FirebaseException {
+          // Best-effort undo restoration.
+        }
+      }
+    } catch (_) {
+      // Fall through to local state restore so driver never gets stuck.
+    }
+
+    appState?.setBookingsHiddenByUser(ids, hidden: false);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      for (var i = 0; i < _standaloneBookings.length; i++) {
+        if (ids.contains(_standaloneBookings[i].bookingId)) {
+          _standaloneBookings[i] = _standaloneBookings[i].copyWith(
+            hiddenByUser: false,
+            clearHiddenAt: true,
+          );
+        }
+      }
+      _localHiddenIds.removeAll(ids);
+    });
   }
 
   Future<BookingModel> _savePersonalNote(

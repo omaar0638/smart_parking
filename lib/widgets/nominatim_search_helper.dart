@@ -199,6 +199,10 @@ class OverpassParkingResult {
   /// Whether the failure indicates lost network connectivity.
   final bool isNetworkOffline;
 
+  /// Whether fallback results were served immediately due to an active
+  /// Overpass error cooldown/backoff window (suppresses noisy banner flashes).
+  final bool isCooldownActive;
+
   /// Creates an [OverpassParkingResult].
   const OverpassParkingResult({
     required this.parkingLots,
@@ -206,6 +210,7 @@ class OverpassParkingResult {
     this.usedFallback = false,
     this.noticeMessage,
     this.isNetworkOffline = false,
+    this.isCooldownActive = false,
   });
 }
 
@@ -252,16 +257,34 @@ class NominatimSearchHelper {
   static const String userAgent =
       'ParqSmartParking/1.0 (https://github.com/omaar0638/smart_parking)';
 
-  static const Duration _cacheTtl = Duration(minutes: 5);
-  static const Duration _minLiveRequestSpacing = Duration(milliseconds: 900);
+  /// Sequential public HTTPS Overpass API mirrors tried ONLY when the primary
+  /// fails, times out, or returns HTTP 429/5xx (never queried in parallel).
+  static const List<String> overpassHosts = <String>[
+    'overpass-api.de',
+    'overpass.kumi.systems',
+    'lz4.overpass-api.de',
+  ];
+
+  static const Duration _cacheTtl = Duration(minutes: 10);
+  static const int _maxNominatimCacheEntries = 40;
+  static const Duration _minLiveRequestSpacing = Duration(milliseconds: 500);
   static final Map<String, _CachedNominatimResponse> _searchCache =
       <String, _CachedNominatimResponse>{};
   static DateTime? _lastLiveRequestAt;
 
-  /// Clears the in-memory query cache and live request spacing clock for tests.
+  static const Duration _overpassCacheTtl = Duration(minutes: 10);
+  static const int _maxOverpassCacheEntries = 30;
+  static const Duration _overpassCooldown = Duration(seconds: 45);
+  static final Map<String, _CachedOverpassResponse> _overpassCache =
+      <String, _CachedOverpassResponse>{};
+  static DateTime? _overpassBackoffUntil;
+
+  /// Clears in-memory Nominatim/Overpass caches, spacing clock, and cooldown for tests.
   static void resetCacheForTesting() {
     _searchCache.clear();
+    _overpassCache.clear();
     _lastLiveRequestAt = null;
+    _overpassBackoffUntil = null;
   }
 
   final http.Client? _injectedClient;
@@ -287,8 +310,7 @@ class NominatimSearchHelper {
 
     final refLat = biasLat ?? ankaraCenterLat;
     final refLng = biasLng ?? ankaraCenterLng;
-    final cacheKey =
-        '${languageCode}_${refLat.toStringAsFixed(2)}_${refLng.toStringAsFixed(2)}_${trimmed.toLowerCase()}';
+    final cacheKey = '${languageCode}_${normalizeTurkishText(trimmed)}';
     final cached = _searchCache[cacheKey];
     if (cached != null &&
         DateTime.now().difference(cached.cachedAt) <= _cacheTtl) {
@@ -318,7 +340,7 @@ class NominatimSearchHelper {
         'viewbox': viewbox,
         'bounded': '0',
         'addressdetails': '1',
-        'limit': '8',
+        'limit': '6',
         'accept-language': languageCode == 'ar'
             ? 'ar,en'
             : (languageCode == 'tr' ? 'tr,en' : 'en'),
@@ -396,6 +418,9 @@ class NominatimSearchHelper {
       final result = NominatimSearchResult(
         places: <NominatimPlace>[...localHits, ...globalHits],
       );
+      if (_searchCache.length >= _maxNominatimCacheEntries) {
+        _searchCache.remove(_searchCache.keys.first);
+      }
       _searchCache[cacheKey] = _CachedNominatimResponse(
         result: result,
         cachedAt: DateTime.now(),
@@ -531,22 +556,40 @@ class NominatimSearchHelper {
   }
 
   /// Queries Overpass API for real `amenity=parking` features near `([lat], [lng])`
-  /// and includes per-lot distances and fallback status metadata for the UI.
+  /// using a bounded spatial grid cache, sequential mirror fallback on `429`/5xx/timeout,
+  /// and a 45-second cooldown backoff to avoid spamming public endpoints.
   Future<OverpassParkingResult> fetchRealNearbyParkingDetailed(
     double lat,
     double lng, {
     int radiusMeters = 1500,
     String? areaHint,
+    bool bypassCooldown = false,
   }) async {
-    final overpassQuery =
-        '[out:json];(node["amenity"="parking"](around:$radiusMeters,$lat,$lng);'
-        'way["amenity"="parking"](around:$radiusMeters,$lat,$lng););out center 12;';
+    final now = DateTime.now();
+    final cellKey =
+        '${(lat * 100).round()}_${(lng * 100).round()}_$radiusMeters';
 
-    final uri = Uri.https(
-      'overpass-api.de',
-      '/api/interpreter',
-      <String, String>{'data': overpassQuery},
-    );
+    if (!bypassCooldown) {
+      final cached = _overpassCache[cellKey];
+      if (cached != null && now.difference(cached.cachedAt) <= _overpassCacheTtl) {
+        return cached.result;
+      }
+
+      if (_overpassBackoffUntil != null && now.isBefore(_overpassBackoffUntil!)) {
+        return _buildFallbackNearbyParking(
+          lat: lat,
+          lng: lng,
+          areaHint: areaHint,
+          isCooldownActive: true,
+          reason:
+              'Overpass parking lookup paused briefly after recent error. Showing saved lots.',
+        );
+      }
+    }
+
+    final overpassQuery =
+        '[out:json][timeout:8];(node["amenity"="parking"](around:$radiusMeters,$lat,$lng);'
+        'way["amenity"="parking"](around:$radiusMeters,$lat,$lng););out center 12;';
 
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -556,152 +599,197 @@ class NominatimSearchHelper {
     final client = _injectedClient ?? http.Client();
     final shouldCloseClient = _injectedClient == null;
 
+    int? lastHttpStatus;
+    bool hadTimeout = false;
+
     try {
-      final response = await client
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 9));
-
-      if (response.statusCode != 200) {
-        return _buildFallbackNearbyParking(
-          lat: lat,
-          lng: lng,
-          areaHint: areaHint,
-          reason:
-              'Overpass parking service returned HTTP ${response.statusCode}. Showing fallback nearby parking lots.',
+      for (final host in overpassHosts) {
+        final uri = Uri.https(
+          host,
+          '/api/interpreter',
+          <String, String>{'data': overpassQuery},
         );
-      }
 
-      final decoded = jsonDecode(response.body);
-      final rawElements = (decoded is Map<String, dynamic>)
-          ? decoded['elements']
-          : null;
+        http.Response response;
+        try {
+          response = await client
+              .get(uri, headers: headers)
+              .timeout(const Duration(seconds: 7));
+        } on TimeoutException {
+          hadTimeout = true;
+          continue;
+        } catch (_) {
+          // Socket/offline error: stop trying mirrors immediately.
+          return _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            isNetworkOffline: true,
+            reason:
+                'Overpass parking lookup is offline. Showing fallback nearby parking lots.',
+          );
+        }
 
-      if (rawElements is! List<dynamic> || rawElements.isEmpty) {
-        return _buildFallbackNearbyParking(
-          lat: lat,
-          lng: lng,
-          areaHint: areaHint,
-          reason:
-              'No mapped OSM parking nodes found within ${(radiusMeters / 1000).toStringAsFixed(1)} km. Showing fallback nearby parking lots.',
-        );
-      }
-
-      final lotsWithDistance = <({ParkingLotModel lot, double distanceKm})>[];
-      final seenCoords = <String>{};
-      final usedNameCounts = <String, int>{};
-
-      for (var i = 0; i < rawElements.length; i++) {
-        final element = rawElements[i];
-        if (element is! Map<String, dynamic>) continue;
-
-        final coords = _extractOverpassCoordinates(element);
-        if (coords == null) continue;
-
-        final coordKey =
-            '${coords.lat.toStringAsFixed(4)}_${coords.lng.toStringAsFixed(4)}';
-        if (!seenCoords.add(coordKey)) {
+        if (response.statusCode == 429 || response.statusCode >= 500) {
+          lastHttpStatus = response.statusCode;
           continue;
         }
 
-        final tags = (element['tags'] is Map<String, dynamic>)
-            ? element['tags'] as Map<String, dynamic>
-            : const <String, dynamic>{};
+        if (response.statusCode != 200) {
+          return _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            reason:
+                'Overpass parking service returned HTTP ${response.statusCode}. Showing fallback nearby parking lots.',
+          );
+        }
 
-        final osmId = element['id']?.toString() ?? '${i + 1}';
-        final osmType = element['type']?.toString() ?? 'node';
+        _overpassBackoffUntil = null;
+        final decoded = jsonDecode(response.body);
+        final rawElements = (decoded is Map<String, dynamic>)
+            ? decoded['elements']
+            : null;
 
-        final baseName = _resolveRealParkingBaseName(
-          tags: tags,
-          areaHint: areaHint,
-          fallbackNumber: lotsWithDistance.length + 1,
+        if (rawElements is! List<dynamic> || rawElements.isEmpty) {
+          final emptyResult = _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            reason:
+                'No mapped OSM parking nodes found within ${(radiusMeters / 1000).toStringAsFixed(1)} km. Showing fallback nearby parking lots.',
+          );
+          _storeOverpassCache(cellKey, emptyResult);
+          return emptyResult;
+        }
+
+        final lotsWithDistance = <({ParkingLotModel lot, double distanceKm})>[];
+        final seenCoords = <String>{};
+        final usedNameCounts = <String, int>{};
+
+        for (var i = 0; i < rawElements.length; i++) {
+          final element = rawElements[i];
+          if (element is! Map<String, dynamic>) continue;
+
+          final coords = _extractOverpassCoordinates(element);
+          if (coords == null) continue;
+
+          final coordKey =
+              '${coords.lat.toStringAsFixed(4)}_${coords.lng.toStringAsFixed(4)}';
+          if (!seenCoords.add(coordKey)) {
+            continue;
+          }
+
+          final tags = (element['tags'] is Map<String, dynamic>)
+              ? element['tags'] as Map<String, dynamic>
+              : const <String, dynamic>{};
+
+          final osmId = element['id']?.toString() ?? '${i + 1}';
+          final osmType = element['type']?.toString() ?? 'node';
+
+          final baseName = _resolveRealParkingBaseName(
+            tags: tags,
+            areaHint: areaHint,
+            fallbackNumber: lotsWithDistance.length + 1,
+          );
+          final count = (usedNameCounts[baseName] ?? 0) + 1;
+          usedNameCounts[baseName] = count;
+          final resolvedName = count > 1 ? '$baseName ($count)' : baseName;
+
+          final distanceKm = ParkingSeedData.distanceInKm(
+            fromLat: lat,
+            fromLng: lng,
+            toLat: coords.lat,
+            toLng: coords.lng,
+          );
+
+          final resolvedAddress = _resolveParkingAddress(
+            tags: tags,
+            areaHint: areaHint,
+            distanceKm: distanceKm,
+          );
+
+          final capacity = int.tryParse(tags['capacity']?.toString() ?? '');
+          final totalSlots = (capacity != null && capacity > 0) ? capacity : 10;
+          final availableSlots = (capacity != null && capacity > 0)
+              ? ((capacity * 0.6).round().clamp(1, capacity))
+              : 6;
+
+          final parkingKind = tags['parking']?.toString().toLowerCase() ?? '';
+          final isFree = tags['fee']?.toString().toLowerCase() == 'no';
+          final pricePerHour = isFree
+              ? 0.0
+              : (parkingKind == 'multi-storey' || parkingKind == 'underground'
+                  ? 4.50
+                  : 3.50);
+
+          final lot = ParkingLotModel(
+            id: 'osm_${osmType}_$osmId',
+            name: resolvedName,
+            address: resolvedAddress,
+            lat: coords.lat,
+            lng: coords.lng,
+            pricePerHour: pricePerHour,
+            totalSlots: totalSlots,
+            availableSlots: availableSlots,
+            isActive: true,
+          );
+
+          lotsWithDistance.add((lot: lot, distanceKm: distanceKm));
+        }
+
+        if (lotsWithDistance.isEmpty) {
+          final emptyCoordsResult = _buildFallbackNearbyParking(
+            lat: lat,
+            lng: lng,
+            areaHint: areaHint,
+            reason:
+                'No mapped OSM parking coordinates available nearby. Showing fallback parking lots.',
+          );
+          _storeOverpassCache(cellKey, emptyCoordsResult);
+          return emptyCoordsResult;
+        }
+
+        lotsWithDistance.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+
+        final successResult = OverpassParkingResult(
+          parkingLots: lotsWithDistance.map((entry) => entry.lot).toList(),
+          distanceByLotId: <String, double>{
+            for (final entry in lotsWithDistance) entry.lot.id: entry.distanceKm,
+          },
         );
-        final count = (usedNameCounts[baseName] ?? 0) + 1;
-        usedNameCounts[baseName] = count;
-        final resolvedName = count > 1 ? '$baseName ($count)' : baseName;
-
-        final distanceKm = ParkingSeedData.distanceInKm(
-          fromLat: lat,
-          fromLng: lng,
-          toLat: coords.lat,
-          toLng: coords.lng,
-        );
-
-        final resolvedAddress = _resolveParkingAddress(
-          tags: tags,
-          areaHint: areaHint,
-          distanceKm: distanceKm,
-        );
-
-        final capacity = int.tryParse(tags['capacity']?.toString() ?? '');
-        final totalSlots = (capacity != null && capacity > 0) ? capacity : 10;
-        final availableSlots = (capacity != null && capacity > 0)
-            ? ((capacity * 0.6).round().clamp(1, capacity))
-            : 6;
-
-        final parkingKind = tags['parking']?.toString().toLowerCase() ?? '';
-        final isFree = tags['fee']?.toString().toLowerCase() == 'no';
-        final pricePerHour = isFree
-            ? 0.0
-            : (parkingKind == 'multi-storey' || parkingKind == 'underground'
-                ? 4.50
-                : 3.50);
-
-        final lot = ParkingLotModel(
-          id: 'osm_${osmType}_$osmId',
-          name: resolvedName,
-          address: resolvedAddress,
-          lat: coords.lat,
-          lng: coords.lng,
-          pricePerHour: pricePerHour,
-          totalSlots: totalSlots,
-          availableSlots: availableSlots,
-          isActive: true,
-        );
-
-        lotsWithDistance.add((lot: lot, distanceKm: distanceKm));
+        _storeOverpassCache(cellKey, successResult);
+        return successResult;
       }
 
-      if (lotsWithDistance.isEmpty) {
-        return _buildFallbackNearbyParking(
-          lat: lat,
-          lng: lng,
-          areaHint: areaHint,
-          reason:
-              'No mapped OSM parking coordinates available nearby. Showing fallback parking lots.',
-        );
-      }
-
-      lotsWithDistance.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
-
-      return OverpassParkingResult(
-        parkingLots: lotsWithDistance.map((entry) => entry.lot).toList(),
-        distanceByLotId: <String, double>{
-          for (final entry in lotsWithDistance) entry.lot.id: entry.distanceKm,
-        },
-      );
-    } on TimeoutException {
+      // All mirrors returned 429/5xx or timed out: activate cooldown backoff.
+      _overpassBackoffUntil = DateTime.now().add(_overpassCooldown);
+      final reason = lastHttpStatus != null
+          ? 'Overpass parking service returned HTTP $lastHttpStatus across mirrors. Showing fallback nearby parking lots.'
+          : (hadTimeout
+              ? 'Overpass parking lookup timed out across mirrors. Showing fallback nearby parking lots.'
+              : 'Overpass parking lookup unavailable. Showing fallback nearby parking lots.');
       return _buildFallbackNearbyParking(
         lat: lat,
         lng: lng,
         areaHint: areaHint,
-        isNetworkOffline: false,
-        reason:
-            'Overpass parking lookup timed out. Showing fallback nearby parking lots.',
-      );
-    } catch (_) {
-      return _buildFallbackNearbyParking(
-        lat: lat,
-        lng: lng,
-        areaHint: areaHint,
-        isNetworkOffline: true,
-        reason:
-            'Overpass parking lookup is offline. Showing fallback nearby parking lots.',
+        reason: reason,
       );
     } finally {
       if (shouldCloseClient) {
         client.close();
       }
     }
+  }
+
+  static void _storeOverpassCache(String key, OverpassParkingResult result) {
+    if (_overpassCache.length >= _maxOverpassCacheEntries) {
+      _overpassCache.remove(_overpassCache.keys.first);
+    }
+    _overpassCache[key] = _CachedOverpassResponse(
+      result: result,
+      cachedAt: DateTime.now(),
+    );
   }
 
   static ({double lat, double lng})? _extractOverpassCoordinates(
@@ -817,6 +905,7 @@ class NominatimSearchHelper {
     required String? areaHint,
     required String reason,
     bool isNetworkOffline = false,
+    bool isCooldownActive = false,
   }) {
     final hasArea = areaHint != null && areaHint.trim().isNotEmpty;
     final area = hasArea ? areaHint.trim() : 'Nearby';
@@ -862,6 +951,7 @@ class NominatimSearchHelper {
       usedFallback: true,
       noticeMessage: reason,
       isNetworkOffline: isNetworkOffline,
+      isCooldownActive: isCooldownActive,
     );
   }
 
@@ -1210,6 +1300,16 @@ class _CachedNominatimResponse {
   final DateTime cachedAt;
 
   const _CachedNominatimResponse({
+    required this.result,
+    required this.cachedAt,
+  });
+}
+
+class _CachedOverpassResponse {
+  final OverpassParkingResult result;
+  final DateTime cachedAt;
+
+  const _CachedOverpassResponse({
     required this.result,
     required this.cachedAt,
   });

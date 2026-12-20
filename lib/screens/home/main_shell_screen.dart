@@ -136,6 +136,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
       _parkingNavigatorKey.currentState?.popUntil((route) => route.isFirst);
       return;
     }
+    if (index != _selectedIndex) {
+      ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
+    }
     setState(() {
       _selectedIndex = index;
     });
@@ -145,6 +148,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
     if (_selectedIndex == index) {
       return;
     }
+    ScaffoldMessenger.maybeOf(context)?.removeCurrentSnackBar();
     setState(() {
       _selectedIndex = index;
       _lastBackPressedAt = null;

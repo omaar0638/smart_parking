@@ -6,6 +6,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -67,7 +68,7 @@ class MapScreen extends StatefulWidget {
   static const String osmUserAgentPackageName = 'com.parq.smart_parking';
 
   /// Debounce duration applied to Nominatim autocomplete typing.
-  static const Duration searchDebounceDuration = Duration(milliseconds: 650);
+  static const Duration searchDebounceDuration = Duration(milliseconds: 350);
 
   /// Primary cobalt accent used for user GPS halo and active route polylines.
   static const Color mapsBlue = AppTheme.darkPrimaryAccent;
@@ -157,6 +158,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   Timer? _searchDebounce;
   Timer? _cameraOverpassDebounce;
   Timer? _cameraCacheDebounce;
+  Timer? _overpassBannerTimer;
+  http.Client? _ownedHttpClient;
+  late NominatimSearchHelper _effectiveSearchHelper;
   int _activeSearchToken = 0;
   int _activeOverpassToken = 0;
   int _activeRouteToken = 0;
@@ -203,8 +207,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   ParkingService get _parkingService =>
       widget.parkingService ?? ParkingService();
   AuthService get _authService => widget.authService ?? AuthService();
-  NominatimSearchHelper get _searchHelper =>
-      widget.searchHelper ?? const NominatimSearchHelper();
+  NominatimSearchHelper get _searchHelper => _effectiveSearchHelper;
   Future<UserLocationOutcome> Function() get _detectLocation =>
       widget.locationDetector ?? detectCurrentUserLocation;
 
@@ -221,6 +224,12 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     _isOffline = widget.initialOffline;
+    if (widget.searchHelper != null) {
+      _effectiveSearchHelper = widget.searchHelper!;
+    } else {
+      _ownedHttpClient = http.Client();
+      _effectiveSearchHelper = NominatimSearchHelper(client: _ownedHttpClient);
+    }
     widget.backController?._onDismissOverlay = _dismissTopOverlay;
     widget.backController?._onRebookBooking = _handleRebookBooking;
     unawaited(_loadInitialCache());
@@ -403,6 +412,16 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       widget.backController?._onDismissOverlay = _dismissTopOverlay;
       widget.backController?._onRebookBooking = _handleRebookBooking;
     }
+    if (oldWidget.searchHelper != widget.searchHelper) {
+      if (widget.searchHelper != null) {
+        _ownedHttpClient?.close();
+        _ownedHttpClient = null;
+        _effectiveSearchHelper = widget.searchHelper!;
+      } else {
+        _ownedHttpClient ??= http.Client();
+        _effectiveSearchHelper = NominatimSearchHelper(client: _ownedHttpClient);
+      }
+    }
     if (oldWidget.currentUserProfile?.uid != widget.currentUserProfile?.uid ||
         oldWidget.currentUserProfile?.directoryRole !=
             widget.currentUserProfile?.directoryRole) {
@@ -472,6 +491,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _searchDebounce?.cancel();
     _cameraOverpassDebounce?.cancel();
     _cameraCacheDebounce?.cancel();
+    _overpassBannerTimer?.cancel();
+    _ownedHttpClient?.close();
+    _ownedHttpClient = null;
     _lot01SlotsSub?.cancel();
     _cameraAnimController?.dispose();
     _expandedSearchFocusNode.dispose();
@@ -611,7 +633,34 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     });
   }
 
-  Future<void> _fetchOverpassForCameraCenter(LatLng center) async {
+  void _showOverpassWarningBanner(String message) {
+    _overpassBannerTimer?.cancel();
+    _overpassErrorMessage = message;
+    _overpassBannerTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _overpassErrorMessage = null;
+      });
+    });
+  }
+
+  void _dismissOverpassWarningBanner() {
+    _overpassBannerTimer?.cancel();
+    _overpassBannerTimer = null;
+    if (_overpassErrorMessage == null) {
+      return;
+    }
+    setState(() {
+      _overpassErrorMessage = null;
+    });
+  }
+
+  Future<void> _fetchOverpassForCameraCenter(
+    LatLng center, {
+    bool bypassCooldown = false,
+  }) async {
     _lastOverpassFetchCenter = center;
     final token = ++_activeOverpassToken;
     setState(() {
@@ -622,6 +671,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       center.latitude,
       center.longitude,
       radiusMeters: 1500,
+      bypassCooldown: bypassCooldown,
     );
     if (!mounted || token != _activeOverpassToken) return;
 
@@ -629,12 +679,13 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _isFetchingNearbyParking = false;
       if (!result.usedFallback && result.parkingLots.isNotEmpty) {
         _isOffline = false;
+        _overpassBannerTimer?.cancel();
         _overpassErrorMessage = null;
         _nearbyOverpassLots = result.parkingLots;
         _overpassDistancesKm = result.distanceByLotId;
       } else if (result.isNetworkOffline) {
         _isOffline = true;
-        _overpassErrorMessage = result.noticeMessage;
+        _showOverpassWarningBanner(result.noticeMessage ?? '');
       }
     });
   }
@@ -643,6 +694,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     NominatimPlace place,
     int overpassToken, {
     required String? areaHint,
+    bool bypassCooldown = false,
   }) async {
     _lastOverpassFetchCenter = LatLng(place.lat, place.lng);
     final result = await _searchHelper.fetchRealNearbyParkingDetailed(
@@ -650,6 +702,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       place.lng,
       radiusMeters: 1500,
       areaHint: areaHint,
+      bypassCooldown: bypassCooldown,
     );
     if (!mounted || overpassToken != _activeOverpassToken) return;
 
@@ -666,18 +719,19 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _calculatingRouteLotId = null;
       if (result.isNetworkOffline) {
         _isOffline = true;
+        _overpassBannerTimer?.cancel();
         _overpassErrorMessage = result.noticeMessage;
       } else if (result.usedFallback) {
-        _overpassErrorMessage = result.noticeMessage;
+        if (!result.isCooldownActive) {
+          _showOverpassWarningBanner(result.noticeMessage ?? '');
+        }
       } else {
         _isOffline = false;
+        _overpassBannerTimer?.cancel();
         _overpassErrorMessage = null;
       }
     });
 
-    if (result.noticeMessage != null) {
-      _showSnackBar(result.noticeMessage!);
-    }
     if (nearest != null) {
       _moveCamera(nearest.lat, nearest.lng, zoom: 15.0);
     }
@@ -1116,10 +1170,14 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     });
 
     _animateCameraTo(place.lat, place.lng, zoom: 15.8);
-    await _loadNearbyParkingAround(
-      place,
-      overpassToken,
-      areaHint: place.areaName ?? place.title,
+    // Run Overpass discovery asynchronously in the background so search UI closes
+    // and map camera animates immediately with saved Parq lots visible right away.
+    unawaited(
+      _loadNearbyParkingAround(
+        place,
+        overpassToken,
+        areaHint: place.areaName ?? place.title,
+      ),
     );
   }
 
@@ -1998,14 +2056,20 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           ),
         if (_overpassErrorMessage != null && !_isOffline)
           Padding(
-            padding: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.only(bottom: 6),
             child: _InlineRetryBanner(
               key: const Key('overpass_error_banner'),
               icon: Icons.local_parking_outlined,
               message: l10n.t('overpassErrorMessage'),
               retryLabel: l10n.t('retry'),
               retryKey: const Key('overpass_retry_button'),
+              dismissKey: const Key('overpass_dismiss_button'),
+              dismissTooltip: l10n.t('close'),
+              onDismiss: _dismissOverpassWarningBanner,
+              compact: true,
+              isWarning: true,
               onRetry: () {
+                _dismissOverpassWarningBanner();
                 final place = _activeSearchedPlace;
                 if (place != null) {
                   final token = ++_activeOverpassToken;
@@ -2014,10 +2078,16 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
                       place,
                       token,
                       areaHint: place.areaName ?? place.title,
+                      bypassCooldown: true,
                     ),
                   );
                 } else {
-                  unawaited(_fetchOverpassForCameraCenter(_cameraCenter));
+                  unawaited(
+                    _fetchOverpassForCameraCenter(
+                      _cameraCenter,
+                      bypassCooldown: true,
+                    ),
+                  );
                 }
               },
             ),
@@ -3032,6 +3102,10 @@ class _InlineRetryBanner extends StatelessWidget {
   final String retryLabel;
   final Key? retryKey;
   final VoidCallback onRetry;
+  final VoidCallback? onDismiss;
+  final Key? dismissKey;
+  final String? dismissTooltip;
+  final bool compact;
   final bool isWarning;
 
   const _InlineRetryBanner({
@@ -3041,6 +3115,10 @@ class _InlineRetryBanner extends StatelessWidget {
     required this.retryLabel,
     required this.onRetry,
     this.retryKey,
+    this.onDismiss,
+    this.dismissKey,
+    this.dismissTooltip,
+    this.compact = false,
     this.isWarning = false,
   });
 
@@ -3051,30 +3129,36 @@ class _InlineRetryBanner extends StatelessWidget {
     final accent =
         isWarning ? AppTheme.reservedColor : AppTheme.occupiedColor;
     final fill = isDark
-        ? AppTheme.darkSurface.withAlpha(242)
-        : AppTheme.lightSurface.withAlpha(246);
+        ? AppTheme.darkSurface.withAlpha(236)
+        : AppTheme.lightSurface.withAlpha(242);
 
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: EdgeInsetsDirectional.fromSTEB(
+            compact ? 10 : 12,
+            compact ? 2 : 6,
+            compact && onDismiss != null ? 4 : (compact ? 8 : 12),
+            compact ? 2 : 6,
+          ),
           decoration: BoxDecoration(
             color: fill,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: accent.withAlpha(140)),
+            borderRadius: BorderRadius.circular(compact ? 12 : 14),
+            border: Border.all(color: accent.withAlpha(130)),
           ),
           child: Row(
             children: [
-              Icon(icon, size: 17, color: accent),
+              Icon(icon, size: compact ? 15 : 17, color: accent),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   message,
-                  maxLines: 2,
+                  maxLines: compact ? 1 : 2,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
+                        fontSize: compact ? 11.5 : null,
                         color: colorScheme.onSurface,
                       ),
                 ),
@@ -3084,10 +3168,27 @@ class _InlineRetryBanner extends StatelessWidget {
                 onPressed: onRetry,
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  minimumSize: const Size(0, 30),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
                 ),
                 child: Text(retryLabel),
               ),
+              if (onDismiss != null)
+                IconButton(
+                  key: dismissKey,
+                  tooltip: dismissTooltip,
+                  onPressed: onDismiss,
+                  iconSize: 16,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  color: colorScheme.onSurfaceVariant,
+                  icon: const Icon(Icons.close_rounded),
+                ),
             ],
           ),
         ),
