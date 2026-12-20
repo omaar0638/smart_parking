@@ -1017,12 +1017,21 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         .toList();
 
     if (activeBookings.isEmpty && pastBookings.isEmpty) {
-      return _EmptyBookingsView(
-        title: l10n.t('noBookingsYetTitle'),
-        subtitle: l10n.t('noBookingsYetSub'),
-        actionLabel:
-            widget.onBrowseParking != null ? l10n.t('findParkingSpot') : null,
-        onAction: widget.onBrowseParking,
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: _EmptyBookingsView(
+              title: l10n.t('noBookingsYetTitle'),
+              subtitle: l10n.t('noBookingsYetSub'),
+              actionLabel: widget.onBrowseParking != null
+                  ? l10n.t('findParkingSpot')
+                  : null,
+              onAction: widget.onBrowseParking,
+            ),
+          ),
+        ),
       );
     }
 
@@ -1313,6 +1322,33 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
     );
   }
 
+  String _compactBookingId(String id) {
+    final trimmed = id.trim();
+    if (trimmed.length <= 12) {
+      return trimmed;
+    }
+    return '#${trimmed.substring(0, 4)}…${trimmed.substring(trimmed.length - 4)}';
+  }
+
+  Future<void> _copyBookingId(
+    BuildContext context,
+    String bookingId,
+    AppLocalizations l10n,
+  ) async {
+    await Clipboard.setData(ClipboardData(text: bookingId));
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.t('copiedId')),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1320,38 +1356,43 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
     final isReleasing = widget.isReleasing;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final hairline = AppTheme.hairlineColor(theme.brightness);
     final qrSeed =
         booking.qrCode.isNotEmpty ? booking.qrCode : booking.bookingId;
     final plateDisplay =
         booking.plateNumber.isNotEmpty ? booking.plateNumber : '—';
     final countdownText = _formatRemainingCountdown(booking.endTime);
     final isExpired = booking.endTime.toUtc().isBefore(_now.toUtc());
+    final compactId = _compactBookingId(booking.bookingId);
 
-    return Card(
-      elevation: 2,
+    return Container(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(
-          color: colorScheme.primary.withValues(alpha: 0.4),
-          width: 1.4,
-        ),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: hairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-            color: colorScheme.primary,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              border: Border(
+                bottom: BorderSide(color: hairline, width: 1),
+              ),
+            ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
                   child: Row(
                     children: [
-                      Icon(
+                      const Icon(
                         Icons.verified_user_outlined,
-                        color: colorScheme.onPrimary,
+                        size: 18,
+                        color: AppTheme.availableColor,
                       ),
                       const SizedBox(width: 8),
                       Flexible(
@@ -1360,8 +1401,8 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium?.copyWith(
-                            color: colorScheme.onPrimary,
-                            fontWeight: FontWeight.w800,
+                            color: colorScheme.onSurface,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -1373,16 +1414,17 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.green.shade600,
+                    color: AppTheme.availableBackground,
                     borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppTheme.availableBorder),
                   ),
                   child: Text(
                     l10n.t('statusActiveBadge'),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.6,
+                    style: AppTheme.monoStyle(
+                      color: AppTheme.availableColor,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.5,
                     ),
                   ),
                 ),
@@ -1390,7 +1432,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             child: Column(
               children: [
                 if (_slotStream != null)
@@ -1407,21 +1449,62 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: colorScheme.outlineVariant),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: hairline),
                   ),
                   child: CustomPaint(
-                    size: const Size.square(176),
+                    size: const Size.square(172),
                     painter: DeterministicQrPainter(data: qrSeed),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  l10n.bookingIdLabel(booking.bookingId),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    letterSpacing: 0.4,
-                  ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        l10n.bookingIdLabel(compactId),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.monoStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      key: Key('copy_booking_id_${booking.bookingId}'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () =>
+                          _copyBookingId(context, booking.bookingId, l10n),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.copy_rounded,
+                              size: 13,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              l10n.t('copyId'),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -1431,9 +1514,12 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                   ),
                   decoration: BoxDecoration(
                     color: isExpired
-                        ? colorScheme.errorContainer.withValues(alpha: 0.55)
-                        : colorScheme.primaryContainer.withValues(alpha: 0.55),
+                        ? AppTheme.occupiedBackground
+                        : colorScheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isExpired ? AppTheme.occupiedBorder : hairline,
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1445,8 +1531,8 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                               Icons.timer_outlined,
                               size: 18,
                               color: isExpired
-                                  ? colorScheme.error
-                                  : colorScheme.primary,
+                                  ? AppTheme.occupiedColor
+                                  : AppTheme.availableColor,
                             ),
                             const SizedBox(width: 8),
                             Flexible(
@@ -1467,14 +1553,12 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                       const SizedBox(width: 8),
                       Text(
                         countdownText,
-                        style: theme.textTheme.titleMedium?.copyWith(
+                        style: AppTheme.monoStyle(
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: isExpired
-                              ? colorScheme.error
-                              : colorScheme.primary,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
+                              ? AppTheme.occupiedColor
+                              : colorScheme.onSurface,
                         ),
                       ),
                     ],
@@ -2420,7 +2504,7 @@ class _EmptyBookingsView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.qr_code_2,
+              Icons.qr_code_2_outlined,
               size: 64,
               color: theme.colorScheme.outline,
             ),
@@ -2441,12 +2525,15 @@ class _EmptyBookingsView extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const Key('browse_parking_from_bookings_button'),
-                onPressed: onAction,
-                icon: const Icon(Icons.map_outlined),
-                label: Text(actionLabel!),
+              const SizedBox(height: 18),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 260),
+                child: FilledButton.icon(
+                  key: const Key('browse_parking_from_bookings_button'),
+                  onPressed: onAction,
+                  icon: const Icon(Icons.map_outlined),
+                  label: Text(actionLabel!),
+                ),
               ),
             ],
           ],

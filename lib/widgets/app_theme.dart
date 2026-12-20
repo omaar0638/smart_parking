@@ -1,83 +1,146 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/parking_slot_model.dart';
 
-/// Human-crafted Material 3 theme, layered tonal surfaces, and `IBM Plex Sans Arabic`
-/// typography for **Parq**.
+/// Unified Carbon Black dark utilitarian & clean warm-light design system for **Parq**.
+///
+/// Uses `Inter` for Turkish/English (`TR`/`EN`), `IBM Plex Sans Arabic` for Arabic (`AR`),
+/// and `JetBrains Mono` with tabular figures (`tnum`) for bay codes, counts, prices, and timers.
 class AppTheme {
   AppTheme._();
 
   // ---------------------------------------------------------------------------
-  // Dark Mode Palette
+  // Obsidian-Carbon Dark Mode Palette (#060A0B / #12181A / #1F2A2C)
   // ---------------------------------------------------------------------------
 
-  /// Matte obsidian dark background (`#090D16`).
-  static const Color darkBackground = Color(0xFF090D16);
+  /// Deep obsidian-carbon dark canvas (`#060A0B`).
+  static const Color darkBackground = Color(0xFF060A0B);
 
-  /// Primary dark surface (`#111827`).
-  static const Color darkSurface = Color(0xFF111827);
+  /// Elevated dark surface / sheet / input (`#12181A`).
+  static const Color darkSurface = Color(0xFF12181A);
 
-  /// Elevated dark tonal card (`#1E293B`).
-  static const Color darkElevatedCard = Color(0xFF1E293B);
+  /// Subtle recessed dark tonal surface (`#171E20`).
+  static const Color darkElevatedCard = Color(0xFF171E20);
 
-  /// Primary dark accent blue (`#3B82F6`).
-  static const Color darkPrimaryAccent = Color(0xFF3B82F6);
+  /// Obsidian Dark hairline border (`#1F2A2C`, 1px).
+  static const Color darkHairline = Color(0xFF1F2A2C);
 
-  /// Primary high-contrast dark text (`#F8FAFC`).
-  static const Color darkTextPrimary = Color(0xFFF8FAFC);
+  /// Sensor Emerald primary accent (`#10B981`).
+  static const Color darkPrimaryAccent = Color(0xFF10B981);
+
+  /// Luminous neon mint-green accent matching the Parq opening screens (`#1FE080`).
+  static const Color neonAccent = Color(0xFF1FE080);
+
+  /// Dark canvas shared by the Splash, Onboarding, and Sign-In opening flow.
+  static const Color openingCanvas = darkBackground;
+
+  /// Dark blue-gray rounded input fill matching the Sign-In concept (`#171E28`).
+  static const Color authFieldFill = Color(0xFF171E28);
+
+  /// Subtle hairline border for dark blue-gray auth inputs (`#26303E`).
+  static const Color authFieldBorder = Color(0xFF26303E);
+
+  /// Primary high-contrast dark text (`#F5F5F5`).
+  static const Color darkTextPrimary = Color(0xFFF5F5F5);
 
   /// Secondary muted dark text (`#94A3B8`).
   static const Color darkTextSecondary = Color(0xFF94A3B8);
 
   // ---------------------------------------------------------------------------
-  // Light Mode Palette
+  // Warm Light Mode Palette (#F7F7F5 / #FFFFFF / #E4E4E7)
   // ---------------------------------------------------------------------------
 
-  /// Crisp slate-white light background (`#F8FAFC`).
-  static const Color lightBackground = Color(0xFFF8FAFC);
+  /// Crisp warm paper light background (`#F7F7F5`).
+  static const Color lightBackground = Color(0xFFF7F7F5);
 
   /// Pure white primary light surface (`#FFFFFF`).
   static const Color lightSurface = Color(0xFFFFFFFF);
 
-  /// Elevated light tonal surface (`#F1F5F9`).
-  static const Color lightElevatedCard = Color(0xFFF1F5F9);
+  /// Subtle recessed light tonal surface (`#EFEFEA`).
+  static const Color lightElevatedCard = Color(0xFFEFEFEA);
 
-  /// Primary light accent blue (`#2563EB`).
-  static const Color lightPrimaryAccent = Color(0xFF2563EB);
+  /// Light mode 1px hairline border (`#E4E4E7`).
+  static const Color lightHairline = Color(0xFFE4E4E7);
 
-  /// Primary deep-slate light text (`#0F172A`).
-  static const Color lightTextPrimary = Color(0xFF0F172A);
+  /// Brand emerald accent (`#10B981`).
+  static const Color lightPrimaryAccent = Color(0xFF10B981);
 
-  /// Secondary muted slate light text (`#64748B`).
-  static const Color lightTextSecondary = Color(0xFF64748B);
+  /// Primary near-black light text (`#0A0A0A`).
+  static const Color lightTextPrimary = Color(0xFF0A0A0A);
 
-  /// Brand seed color aligned with Parq cobalt accent.
-  static const Color seedColor = lightPrimaryAccent;
+  /// Secondary muted light text (`#52525B`).
+  static const Color lightTextSecondary = Color(0xFF52525B);
+
+  /// Brand seed color aligned with Parq sensor emerald (`#10B981`).
+  static const Color seedColor = Color(0xFF10B981);
+
+  // ---------------------------------------------------------------------------
+  // Inverted Monochrome Primary Action Tokens
+  // ---------------------------------------------------------------------------
+
+  /// Subtle emerald glow shadow applied to primary hero neon-green CTAs.
+  static const List<BoxShadow> emeraldCtaGlow = <BoxShadow>[
+    BoxShadow(
+      color: Color(0x4A1FE080),
+      blurRadius: 18,
+      offset: Offset(0, 6),
+    ),
+  ];
+
+  /// Inverted monochrome primary button fill (`#F5F5F5` dark / `#0A0A0A` light).
+  static Color primaryCtaBackground(Brightness brightness) =>
+      brightness == Brightness.dark ? darkTextPrimary : lightTextPrimary;
+
+  /// Inverted monochrome primary button foreground (`#060A0B` dark / `#FFFFFF` light).
+  static Color primaryCtaForeground(Brightness brightness) =>
+      brightness == Brightness.dark ? darkBackground : lightSurface;
+
+  /// Selected chip / pill active fill (`#F5F5F5` dark / `#0A0A0A` light).
+  static Color chipSelectedBackground(Brightness brightness) =>
+      brightness == Brightness.dark ? darkTextPrimary : lightTextPrimary;
+
+  /// Selected chip / pill active text & icon (`#0A0A0A` dark / `#FFFFFF` light).
+  static Color chipSelectedForeground(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFF0A0A0A) : Colors.white;
+
+  /// Theme-aware canvas background (`#0A0A0A` dark / `#F7F7F5` light).
+  static Color canvasColor(Brightness brightness) =>
+      brightness == Brightness.dark ? darkBackground : lightBackground;
+
+  /// Theme-aware elevated surface (`#141416` dark / `#FFFFFF` light).
+  static Color surfaceColor(Brightness brightness) =>
+      brightness == Brightness.dark ? darkSurface : lightSurface;
+
+  /// Theme-aware 1px hairline border (`#232326` dark / `#E4E4E7` light).
+  static Color hairlineColor(Brightness brightness) =>
+      brightness == Brightness.dark ? darkHairline : lightHairline;
 
   // ---------------------------------------------------------------------------
   // Semantic Status Tokens
   // ---------------------------------------------------------------------------
 
-  /// Emerald green vacant indicator (`#10B981`).
+  /// Emerald green sensor / vacant / allowed indicator (`#10B981`).
   static const Color availableColor = Color(0xFF10B981);
 
   /// Soft translucent vacant tint.
   static const Color availableBackground = Color(0x1F10B981);
 
-  /// Subtle vacant ring accent.
-  static const Color availableBorder = Color(0x6610B981);
+  /// Subtle vacant border accent.
+  static const Color availableBorder = Color(0x5510B981);
 
-  /// Coral red occupied indicator (`#EF4444`).
+  /// Coral red occupied / expired / denied indicator (`#EF4444`).
   static const Color occupiedColor = Color(0xFFEF4444);
 
   /// Soft translucent occupied tint.
   static const Color occupiedBackground = Color(0x1FEF4444);
 
-  /// Subtle occupied ring accent.
-  static const Color occupiedBorder = Color(0x66EF4444);
+  /// Subtle occupied border accent.
+  static const Color occupiedBorder = Color(0x55EF4444);
 
-  /// Amber yellow reserved indicator (`#F59E0B`).
+  /// Amber held / reserved indicator (`#F59E0B`).
   static const Color reservedColor = Color(0xFFF59E0B);
 
   /// Semantic badge accent for reserved slots (`#F59E0B`).
@@ -86,34 +149,34 @@ class AppTheme {
   /// Soft translucent reserved tint.
   static const Color reservedBackground = Color(0x1FF59E0B);
 
-  /// Subtle reserved ring accent.
-  static const Color reservedBorder = Color(0x66F59E0B);
+  /// Subtle reserved border accent.
+  static const Color reservedBorder = Color(0x55F59E0B);
 
-  /// Muted slate/gray maintenance indicator (`#64748B`).
-  static const Color maintenanceColor = Color(0xFF64748B);
+  /// Neutral slate maintenance indicator (`#94A3B8`).
+  static const Color maintenanceColor = Color(0xFF94A3B8);
 
   /// Soft translucent maintenance tint.
-  static const Color maintenanceBackground = Color(0x1F64748B);
+  static const Color maintenanceBackground = Color(0x1F94A3B8);
 
-  /// Subtle maintenance ring accent.
-  static const Color maintenanceBorder = Color(0x6664748B);
+  /// Subtle maintenance border accent.
+  static const Color maintenanceBorder = Color(0x5594A3B8);
 
-  /// Parq Dark Mode scaffold background (`#090D16`).
+  /// Parq Dark Mode scaffold background (`#0A0A0A`).
   static const Color parqDarkBackground = darkBackground;
 
-  /// Parq Dark Mode surface (`#111827`).
+  /// Parq Dark Mode surface (`#141416`).
   static const Color parqDarkSurface = darkSurface;
 
-  /// Parq Dark Mode elevated card surface (`#1E293B`).
+  /// Parq Dark Mode elevated card surface (`#1B1B1F`).
   static const Color parqDarkElevated = darkElevatedCard;
 
-  /// Parq Light Mode scaffold background (`#F8FAFC`).
+  /// Parq Light Mode scaffold background (`#F7F7F5`).
   static const Color parqLightBackground = lightBackground;
 
   /// Parq Light Mode surface (`#FFFFFF`).
   static const Color parqLightSurface = lightSurface;
 
-  /// Parq Light Mode elevated card surface (`#F1F5F9`).
+  /// Parq Light Mode elevated card surface (`#EFEFEA`).
   static const Color parqLightElevated = lightElevatedCard;
 
   /// Parq semantic status color for Vacant bays (`#10B981`).
@@ -125,16 +188,60 @@ class AppTheme {
   /// Parq semantic status color for Reserved bays (`#F59E0B`).
   static const Color parqReservedColor = reservedColor;
 
-  /// Parq semantic status color for Maintenance bays (`#64748B`).
+  /// Parq semantic status color for Maintenance bays (`#94A3B8`).
   static const Color parqMaintenanceColor = maintenanceColor;
 
-  /// Parq brand typography family (`IBM Plex Sans Arabic`).
-  static const String parqFontFamily = 'IBM Plex Sans Arabic';
+  /// Primary UI font family for Latin/Turkish (`Inter`).
+  static const String parqFontFamily = 'Inter';
+
+  /// Arabic UI font family (`IBM Plex Sans Arabic`).
+  static const String parqArabicFontFamily = 'IBM Plex Sans Arabic';
+
+  /// Monospace font family (`JetBrains Mono`) for bay IDs, timers, and QR codes.
+  static const String parqMonoFontFamily = 'JetBrains Mono';
 
   /// Tabular numeric OpenType feature (`tnum`) for bay numbers, prices, and timers.
   static const List<FontFeature> tabularFigures = <FontFeature>[
     FontFeature.tabularFigures(),
   ];
+
+  /// Returns a `JetBrains Mono` [TextStyle] enforcing [tabularFigures].
+  static TextStyle monoStyle({
+    double fontSize = 13,
+    FontWeight fontWeight = FontWeight.w600,
+    Color? color,
+    double? letterSpacing,
+  }) {
+    return GoogleFonts.jetBrainsMono(
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      color: color,
+      letterSpacing: letterSpacing,
+    ).copyWith(fontFeatures: tabularFigures);
+  }
+
+  /// Resolves the localized body/display [TextTheme] (`IBM Plex Sans Arabic` for `ar`,
+  /// `Inter` for `tr`/`en`).
+  static TextTheme _localizedTextTheme(
+    TextTheme base,
+    String languageCode, {
+    required Color primary,
+  }) {
+    final themed = languageCode == 'ar'
+        ? GoogleFonts.ibmPlexSansArabicTextTheme(base)
+        : GoogleFonts.interTextTheme(base);
+    return themed.apply(
+      bodyColor: primary,
+      displayColor: primary,
+    );
+  }
+
+  /// Returns the Material 3 theme tuned for [brightness] and [languageCode].
+  static ThemeData themeFor(
+    Brightness brightness, {
+    String languageCode = 'en',
+  }) =>
+      _buildTheme(brightness, languageCode: languageCode);
 
   /// Light Material 3 theme configuration for **Parq**.
   static ThemeData get lightTheme => _buildTheme(Brightness.light);
@@ -142,38 +249,44 @@ class AppTheme {
   /// Dark Material 3 theme configuration for **Parq**.
   static ThemeData get darkTheme => _buildTheme(Brightness.dark);
 
-  static ThemeData _buildTheme(Brightness brightness) {
+  static ThemeData _buildTheme(
+    Brightness brightness, {
+    String languageCode = 'en',
+  }) {
     final isDark = brightness == Brightness.dark;
-    final primaryAccent = isDark ? darkPrimaryAccent : lightPrimaryAccent;
     final scaffoldBg = isDark ? darkBackground : lightBackground;
     final primarySurface = isDark ? darkSurface : lightSurface;
     final elevatedSurface = isDark ? darkElevatedCard : lightElevatedCard;
+    final hairline = isDark ? darkHairline : lightHairline;
     final textPrimary = isDark ? darkTextPrimary : lightTextPrimary;
     final textSecondary = isDark ? darkTextSecondary : lightTextSecondary;
 
     final baseScheme = ColorScheme.fromSeed(
-      seedColor: primaryAccent,
+      seedColor: availableColor,
       brightness: brightness,
     );
     final colorScheme = baseScheme.copyWith(
-      primary: primaryAccent,
-      onPrimary: Colors.white,
+      primary: availableColor,
+      onPrimary: isDark ? darkBackground : Colors.white,
       primaryContainer:
-          isDark ? primaryAccent.withAlpha(42) : const Color(0xFFDBEAFE),
+          isDark ? availableColor.withAlpha(34) : const Color(0xFFD1FAE5),
       onPrimaryContainer:
-          isDark ? const Color(0xFF93C5FD) : const Color(0xFF1E3A8A),
-      secondary: availableColor,
-      secondaryContainer:
-          isDark ? availableColor.withAlpha(36) : const Color(0xFFD1FAE5),
-      onSecondaryContainer:
           isDark ? const Color(0xFF6EE7B7) : const Color(0xFF065F46),
+      secondary: isDark ? darkTextPrimary : lightTextPrimary,
+      onSecondary: isDark ? darkBackground : lightSurface,
+      secondaryContainer:
+          isDark ? const Color(0xFF171E20) : const Color(0xFFE7E7E2),
+      onSecondaryContainer: textPrimary,
       error: occupiedColor,
       surface: primarySurface,
+      surfaceContainerLow: primarySurface,
+      surfaceContainer: elevatedSurface,
+      surfaceContainerHigh: elevatedSurface,
+      surfaceContainerHighest: elevatedSurface,
       onSurface: textPrimary,
       onSurfaceVariant: textSecondary,
-      surfaceContainerHighest: elevatedSurface,
-      outlineVariant:
-          isDark ? Colors.white.withAlpha(18) : const Color(0xFFE2E8F0),
+      outline: hairline,
+      outlineVariant: hairline,
     );
 
     final baseTheme = ThemeData(
@@ -182,12 +295,32 @@ class AppTheme {
       colorScheme: colorScheme,
     );
 
-    final textTheme = GoogleFonts.ibmPlexSansArabicTextTheme(
+    final textTheme = _localizedTextTheme(
       baseTheme.textTheme,
-    ).apply(
-      bodyColor: textPrimary,
-      displayColor: textPrimary,
+      languageCode,
+      primary: textPrimary,
     );
+
+    TextStyle fontStyle({
+      double? fontSize,
+      FontWeight? fontWeight,
+      Color? color,
+      double? letterSpacing,
+    }) {
+      return languageCode == 'ar'
+          ? GoogleFonts.ibmPlexSansArabic(
+              fontSize: fontSize,
+              fontWeight: fontWeight,
+              color: color,
+              letterSpacing: letterSpacing,
+            )
+          : GoogleFonts.inter(
+              fontSize: fontSize,
+              fontWeight: fontWeight,
+              color: color,
+              letterSpacing: letterSpacing,
+            );
+    }
 
     return baseTheme.copyWith(
       scaffoldBackgroundColor: scaffoldBg,
@@ -199,9 +332,10 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         backgroundColor: scaffoldBg,
         foregroundColor: textPrimary,
-        titleTextStyle: GoogleFonts.ibmPlexSansArabic(
+        shape: Border(bottom: BorderSide(color: hairline, width: 1)),
+        titleTextStyle: fontStyle(
           color: textPrimary,
-          fontSize: 20,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.2,
         ),
@@ -210,124 +344,156 @@ class AppTheme {
         elevation: 0,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        color: isDark ? darkSurface : lightSurface,
+        color: primarySurface,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide.none,
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: hairline, width: 1),
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: isDark ? Colors.white.withAlpha(16) : const Color(0xFFF1F5F9),
+        color: hairline,
         thickness: 1,
-        space: 20,
+        space: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: elevatedSurface,
-        hintStyle: TextStyle(color: textSecondary),
-        labelStyle: TextStyle(color: textSecondary),
+        fillColor: primarySurface,
+        hintStyle: fontStyle(color: textSecondary, fontSize: 14),
+        labelStyle: fontStyle(color: textSecondary, fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 18,
-          vertical: 15,
+          horizontal: 16,
+          vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: hairline, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: hairline, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: BorderSide(color: primaryAccent, width: 1.8),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: isDark ? const Color(0xFF52525B) : lightTextPrimary,
+            width: 1.4,
+          ),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: occupiedColor, width: 1.4),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: occupiedColor, width: 1.2),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: occupiedColor, width: 1.8),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: occupiedColor, width: 1.5),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           elevation: 0,
-          backgroundColor: primaryAccent,
-          foregroundColor: Colors.white,
-          minimumSize: const Size(0, 50),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          backgroundColor: availableColor,
+          foregroundColor: darkBackground,
+          disabledBackgroundColor: hairline,
+          disabledForegroundColor: textSecondary,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: GoogleFonts.ibmPlexSansArabic(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+          textStyle: fontStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, 50),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          side: BorderSide(
-            color: isDark ? Colors.white.withAlpha(26) : const Color(0xFFCBD5E1),
-          ),
+          foregroundColor: textPrimary,
+          backgroundColor: primarySurface,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          side: BorderSide(color: hairline, width: 1),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: GoogleFonts.ibmPlexSansArabic(
-            fontSize: 15,
+          textStyle: fontStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: textPrimary,
+          textStyle: fontStyle(
+            fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: elevatedSurface,
-        selectedColor: colorScheme.primaryContainer,
-        side: BorderSide.none,
+        backgroundColor: primarySurface,
+        selectedColor: chipSelectedBackground(brightness),
+        checkmarkColor: chipSelectedForeground(brightness),
+        side: BorderSide(color: hairline, width: 1),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(10),
         ),
-        labelStyle: GoogleFonts.ibmPlexSansArabic(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: textPrimary,
+        labelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => fontStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: states.contains(WidgetState.selected)
+                ? chipSelectedForeground(brightness)
+                : textPrimary,
+          ),
         ),
+        iconTheme: IconThemeData(color: textPrimary, size: 17),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: isDark ? darkSurface : lightSurface,
+        backgroundColor: primarySurface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: hairline, width: 1),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: isDark ? darkSurface : lightSurface,
+        backgroundColor: primarySurface,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          side: BorderSide(color: hairline, width: 1),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 70,
+        height: 66,
         elevation: 0,
-        backgroundColor: primarySurface,
-        indicatorColor: colorScheme.primaryContainer,
+        backgroundColor: isDark ? darkBackground : lightSurface,
+        indicatorColor: isDark
+            ? const Color(0xFF1F1F23)
+            : const Color(0xFFE7E7E2),
         surfaceTintColor: Colors.transparent,
+        iconTheme: WidgetStateProperty.resolveWith<IconThemeData>(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected)
+                ? textPrimary
+                : textSecondary,
+            size: 22,
+          ),
+        ),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
-          (states) => GoogleFonts.ibmPlexSansArabic(
-            fontSize: 12,
+          (states) => fontStyle(
+            fontSize: 11.5,
             fontWeight: states.contains(WidgetState.selected)
                 ? FontWeight.w700
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
-                ? primaryAccent
+                ? textPrimary
                 : textSecondary,
           ),
         ),
@@ -335,14 +501,18 @@ class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         elevation: 0,
-        backgroundColor: isDark ? darkElevatedCard : lightTextPrimary,
-        contentTextStyle: GoogleFonts.ibmPlexSansArabic(
-          color: Colors.white,
+        backgroundColor: isDark ? const Color(0xFF1F1F23) : lightTextPrimary,
+        contentTextStyle: fontStyle(
+          color: darkTextPrimary,
           fontSize: 13.5,
           fontWeight: FontWeight.w500,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: isDark ? darkHairline : Colors.transparent,
+            width: 1,
+          ),
         ),
       ),
     );
@@ -426,7 +596,7 @@ class AppTheme {
         return 'Reserved';
       case SlotStatus.maintenance:
         if (code == 'ar') return 'صيانة';
-        if (code == 'tr') return 'Bakımda';
+        if (code == 'tr') return 'Bakım';
         return 'Maintenance';
     }
   }
@@ -474,5 +644,90 @@ class AppTheme {
       case SlotType.evCharging:
         return Icons.ev_station_rounded;
     }
+  }
+}
+
+/// Renders clipped 45-degree diagonal hatching wrapped in [RepaintBoundary]
+/// for Maintenance (`MAINT`) bays and hatched zones.
+class DiagonalHatchOverlay extends StatelessWidget {
+  /// Stroke color of the diagonal lines.
+  final Color color;
+
+  /// Spacing between adjacent diagonal hatch lines in logical pixels.
+  final double step;
+
+  /// Stroke width of each hatch line.
+  final double strokeWidth;
+
+  /// Optional corner radius clipping applied to the hatch layer.
+  final double borderRadius;
+
+  /// Creates a [DiagonalHatchOverlay].
+  const DiagonalHatchOverlay({
+    super.key,
+    this.color = AppTheme.maintenanceColor,
+    this.step = 9.0,
+    this.strokeWidth = 1.1,
+    this.borderRadius = 0.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: CustomPaint(
+          painter: _DiagonalHatchPainter(
+            color: color,
+            step: step,
+            strokeWidth: strokeWidth,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DiagonalHatchPainter extends CustomPainter {
+  final Color color;
+  final double step;
+  final double strokeWidth;
+
+  const _DiagonalHatchPainter({
+    required this.color,
+    required this.step,
+    required this.strokeWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) {
+      return;
+    }
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..style = PaintingStyle.stroke;
+
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final maxExtent = size.width + size.height + step;
+    final count = math.max(1, (maxExtent / step).ceil());
+    for (var i = -2; i <= count; i++) {
+      final startX = (i * step) - size.height;
+      canvas.drawLine(
+        Offset(startX, size.height),
+        Offset(startX + size.height, 0),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _DiagonalHatchPainter oldDelegate) {
+    return oldDelegate.color != color ||
+        oldDelegate.step != step ||
+        oldDelegate.strokeWidth != strokeWidth;
   }
 }

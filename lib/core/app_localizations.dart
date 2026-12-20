@@ -640,6 +640,9 @@ class AppLocalizations {
       'welcomeSubtitle':
           'Find live parking bays, reserve instantly, and scan in seamlessly.',
       'continueWithGoogle': 'Continue with Google',
+      'continueWithApple': 'Continue with Apple',
+      'appleSignInUnavailable':
+          'Apple Sign-In is available once enabled in Firebase Auth.',
       'continueAsGuest': 'Continue as Guest',
       'googleSyncNote':
           'Booking and history synchronization works best when signed in with Google.',
@@ -650,7 +653,8 @@ class AppLocalizations {
       'passwordLabel': 'Password',
       'passwordHint': 'Enter your password',
       'signInButton': 'Sign In',
-      'noAccountPrompt': 'Do not have an account?',
+      'noAccountPrompt': "Don't have an account?",
+      'signUpButton': 'Sign Up',
       'createAccount': 'Create Account',
       'joinParq': 'Join Parq',
       'registerSubtitle':
@@ -764,6 +768,45 @@ class AppLocalizations {
           'This spot is no longer available. Please choose another vacant bay.',
       'bookingNetworkError':
           'Network error while confirming your booking. Please try again.',
+      'languageAuto': 'System / Auto',
+      'languageAutoSub': 'Follow device language',
+      'taglineFindReservePark': 'Find • Reserve • Park',
+      'getStarted': 'Get Started',
+      'skip': 'Skip',
+      'next': 'Next',
+      'onboardingTitle1': 'Live bay availability',
+      'onboardingSub1':
+          'See real-time vacant, EV, and accessible stalls before you arrive.',
+      'onboardingTitle2': 'Reserve & scan in seconds',
+      'onboardingSub2':
+          'Lock your bay cleanly and open the barrier with an instant QR pass.',
+      'selectBay': 'Select bay',
+      'adminTitle': 'Admin',
+      'kpiUsersShort': 'Users',
+      'kpiOnlineShort': 'Online',
+      'kpiGuestsShort': 'Guests',
+      'operationsConsole': 'Operations console',
+      'bookingsActiveTab': 'Active',
+      'bookingsExpiredTab': 'Expired',
+      'clearExpired': 'Clear expired',
+      'noExpiredBookings': 'No expired or completed reservations.',
+      'recentChecks': 'Recent checks',
+      'noRecentChecks':
+          'Validated gate passes from this session appear here.',
+      'copyId': 'Copy ID',
+      'copiedId': 'Booking ID copied',
+      'onboardingHeadline1': 'Find Parking\nNear You',
+      'onboardingSubhead1':
+          'Discover available parking\nin real-time around you.',
+      'onboardingHeadline2': 'Reserve in Seconds',
+      'onboardingSubhead2':
+          'Lock your bay cleanly with transparent ₺ pricing before you arrive.',
+      'onboardingHeadline3': 'Scan & Park Effortlessly',
+      'onboardingSubhead3':
+          'Open the gate barrier immediately with your digital QR pass.',
+      'welcomeBack': 'Welcome Back',
+      'signInToContinue': 'Sign in to continue',
+      'orDivider': 'or',
     },
     'ar': <String, String>{
       // Brand
@@ -1054,6 +1097,9 @@ class AppLocalizations {
       'welcomeSubtitle':
           'اعثر على المواقف الشاغرة مباشرة، احجز فوراً، وادخل بكل سهولة.',
       'continueWithGoogle': 'المتابعة بحساب Google',
+      'continueWithApple': 'المتابعة بحساب Apple',
+      'appleSignInUnavailable':
+          'يتطلب تسجيل الدخول بحساب Apple تفعيل المزوّد في Firebase Auth.',
       'continueAsGuest': 'الدخول كزائر',
       'googleSyncNote':
           'تعمل مزامنة الحجوزات والسجل بأفضل شكل عند تسجيل الدخول بحساب Google.',
@@ -1065,6 +1111,7 @@ class AppLocalizations {
       'passwordHint': 'أدخل كلمة المرور',
       'signInButton': 'تسجيل الدخول',
       'noAccountPrompt': 'ليس لديك حساب؟',
+      'signUpButton': 'إنشاء حساب',
       'createAccount': 'إنشاء حساب',
       'joinParq': 'انضم إلى Parq',
       'registerSubtitle':
@@ -1178,6 +1225,45 @@ class AppLocalizations {
           'هذا الموقف لم يعد متاحاً. يرجى اختيار موقف فارغ آخر.',
       'bookingNetworkError':
           'حدث خطأ في الشبكة أثناء تأكيد الحجز. يرجى المحاولة مرة أخرى.',
+      'languageAuto': 'النظام / تلقائي',
+      'languageAutoSub': 'اتّباع لغة الجهاز',
+      'taglineFindReservePark': 'ابحث · احجز · اركن',
+      'getStarted': 'ابدأ الآن',
+      'skip': 'تخطي',
+      'next': 'التالي',
+      'onboardingTitle1': 'حالة الخانات لحظياً',
+      'onboardingSub1':
+          'تعرّف على المواقف المتاحة ومحطات الشحن الكهربائي قبل وصولك.',
+      'onboardingTitle2': 'احجز وادخل خلال ثوانٍ',
+      'onboardingSub2':
+          'أكّد خانتك فوراً وافتح البوابة باستخدام تصريح QR الرقمي.',
+      'selectBay': 'اختر الخانة',
+      'adminTitle': 'الإدارة',
+      'kpiUsersShort': 'المستخدمون',
+      'kpiOnlineShort': 'متصلون',
+      'kpiGuestsShort': 'الزوار',
+      'operationsConsole': 'لوحة العمليات',
+      'bookingsActiveTab': 'النشطة',
+      'bookingsExpiredTab': 'المنتهية',
+      'clearExpired': 'مسح المنتهية',
+      'noExpiredBookings': 'لا توجد حجوزات منتهية أو مكتملة.',
+      'recentChecks': 'الفحوصات الأخيرة',
+      'noRecentChecks':
+          'تظهر تذاكر البوابة التي تم فحصها خلال هذه الجلسة هنا.',
+      'copyId': 'نسخ المعرف',
+      'copiedId': 'تم نسخ معرف الحجز',
+      'onboardingHeadline1': 'ابحث عن مواقف قريبة منك',
+      'onboardingSubhead1':
+          'حالة المستشعرات الحية عبر المواقف الذكية وخانات الشحن وذوي الهمم.',
+      'onboardingHeadline2': 'احجز خلال ثوانٍ',
+      'onboardingSubhead2':
+          'ثبّت موقفك قبل الوصول بتسعيرة ₺ واضحة وشفافة.',
+      'onboardingHeadline3': 'امسح الرمز واركن بسهولة',
+      'onboardingSubhead3':
+          'افتح بوابة الدخول فوراً باستخدام تصريح QR الرقمي.',
+      'welcomeBack': 'مرحباً بعودتك',
+      'signInToContinue': 'سجّل الدخول للمتابعة',
+      'orDivider': 'أو',
     },
     'tr': <String, String>{
       // Brand
@@ -1375,9 +1461,9 @@ class AppLocalizations {
       // Parq Manager Dashboard
       'managerDashboard': 'Parq Yönetici',
       'managerTabOverview': 'Genel Bakış',
-      'managerTabBookings': 'Rezervasyon',
+      'managerTabBookings': 'Rezervasyonlar',
       'managerTabQrGate': 'QR Kapı',
-      'managerTabBayControl': 'Park Alanları',
+      'managerTabBayControl': 'Alan Kontrolü',
       'allLots': 'Tüm Otoparklar',
       'totalRevenue': 'Toplam Gelir',
       'activeBookings': 'Aktif Rezervasyon',
@@ -1387,12 +1473,12 @@ class AppLocalizations {
       'vacant': 'Müsait',
       'occupied': 'Dolu',
       'reserved': 'Rezerve',
-      'maintenance': 'Bakımda',
+      'maintenance': 'Bakım',
       'liveSync': 'CANLI RTDB',
       'offlineStatus': 'ÇEVRİMDIŞI',
       'recentReservations': 'Son ve Tamamlanan',
       'noActiveBookings': 'Şu anda aktif rezervasyon bulunmuyor.',
-      'forceEndReleaseBay': 'Bitir ve Alanı Boşalt',
+      'forceEndReleaseBay': 'Alanı boşalt',
       'confirmForceReleaseTitle': 'Rezervasyon Bitirilip Alan Boşaltılsın mı?',
       'confirmForceReleaseBody':
           'Bu işlem rezervasyonu tamamlar ve sensör alanını hemen MÜSAİT durumuna sıfırlar.',
@@ -1470,6 +1556,9 @@ class AppLocalizations {
       'welcomeSubtitle':
           'Boş park alanlarını anlık görün, hemen ayırtın ve kolayca giriş yapın.',
       'continueWithGoogle': 'Google ile Devam Et',
+      'continueWithApple': 'Apple ile Devam Et',
+      'appleSignInUnavailable':
+          'Apple ile giriş Firebase Auth üzerinde etkinleştirildiğinde kullanılabilir.',
       'continueAsGuest': 'Misafir Olarak Devam Et',
       'googleSyncNote':
           'Rezervasyon ve geçmiş senkronizasyonu en iyi Google hesabıyla giriş yapıldığında çalışır.',
@@ -1481,6 +1570,7 @@ class AppLocalizations {
       'passwordHint': 'Şifrenizi girin',
       'signInButton': 'Giriş Yap',
       'noAccountPrompt': 'Hesabınız yok mu?',
+      'signUpButton': 'Kayıt Ol',
       'createAccount': 'Hesap Oluştur',
       'joinParq': 'Parq’a Katılın',
       'registerSubtitle':
@@ -1596,6 +1686,45 @@ class AppLocalizations {
           'Bu alan artık müsait değil. Lütfen başka bir boş alan seçin.',
       'bookingNetworkError':
           'Rezervasyon onaylanırken ağ hatası oluştu. Lütfen tekrar deneyin.',
+      'languageAuto': 'Sistem / Otomatik',
+      'languageAutoSub': 'Cihaz dilini izle',
+      'taglineFindReservePark': 'Bul · Ayırt · Park Et',
+      'getStarted': 'Başla',
+      'skip': 'Atla',
+      'next': 'İleri',
+      'onboardingTitle1': 'Anlık park alanı durumu',
+      'onboardingSub1':
+          'Varmadan önce boş, elektrikli ve engelli alanlarını anlık görün.',
+      'onboardingTitle2': 'Saniyeler içinde ayırt ve gir',
+      'onboardingSub2':
+          'Alanınızı kilitleyin ve QR geçiş kartıyla bariyerden hızlıca geçin.',
+      'selectBay': 'Alan seç',
+      'adminTitle': 'Yönetim',
+      'kpiUsersShort': 'Kullanıcı',
+      'kpiOnlineShort': 'Çevrimiçi',
+      'kpiGuestsShort': 'Misafir',
+      'operationsConsole': 'Operasyon konsolu',
+      'bookingsActiveTab': 'Aktif',
+      'bookingsExpiredTab': 'Süresi Dolan',
+      'clearExpired': 'Süresi dolanları temizle',
+      'noExpiredBookings': 'Süresi dolmuş veya tamamlanmış rezervasyon yok.',
+      'recentChecks': 'Son kontroller',
+      'noRecentChecks':
+          'Bu oturumda doğrulanan kapı geçişleri burada görünür.',
+      'copyId': 'Kimliği kopyala',
+      'copiedId': 'Rezervasyon no kopyalandı',
+      'onboardingHeadline1': 'Yakınındaki Otoparkları Bul',
+      'onboardingSubhead1':
+          'Akıllı otoparklarda, elektrikli ve engelli alanlarında anlık sensör durumu.',
+      'onboardingHeadline2': 'Saniyeler İçinde Ayırt',
+      'onboardingSubhead2':
+          'Varmadan önce şeffaf ₺ tarifesiyle park alanını anında kilitle.',
+      'onboardingHeadline3': 'Okut ve Zahmetsizce Park Et',
+      'onboardingSubhead3':
+          'Dijital QR geçiş kartınla bariyeri beklemeden hemen aç.',
+      'welcomeBack': 'Tekrar Hoş Geldiniz',
+      'signInToContinue': 'Devam etmek için giriş yapın',
+      'orDivider': 'veya',
     },
   };
 }

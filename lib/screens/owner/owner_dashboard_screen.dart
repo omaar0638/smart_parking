@@ -356,40 +356,22 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
         onPopInvokedWithResult: _handleBackPress,
         child: Scaffold(
           appBar: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  l10n.t('ownerDashboardTitle'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 17,
-                  ),
-                ),
-                Text(
-                  l10n.t('ownerDashboardSubtitle'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+            titleSpacing: 16,
+            title: Text(
+              l10n.t('adminTitle'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
             ),
             actions: [
-              TextButton.icon(
+              IconButton(
                 key: const Key('open_manager_operations_button'),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
+                tooltip: l10n.t('parkingOperations'),
                 onPressed: _openManagerOperations,
-                icon: const Icon(Icons.analytics_outlined, size: 18),
-                label: Text(l10n.t('parkingOperations')),
+                icon: const Icon(Icons.analytics_outlined, size: 21),
               ),
               if (appState != null)
                 IconButton(
@@ -404,6 +386,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                     isDark
                         ? Icons.light_mode_outlined
                         : Icons.dark_mode_outlined,
+                    size: 20,
                   ),
                 ),
               if (appState != null)
@@ -416,7 +399,7 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 key: const Key('owner_sign_out_button'),
                 tooltip: l10n.t('signOut'),
                 onPressed: _handleSignOut,
-                icon: const Icon(Icons.logout_rounded),
+                icon: const Icon(Icons.logout_rounded, size: 20),
               ),
             ],
           ),
@@ -500,139 +483,143 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                 final guestCount = allUsers.where(_isGuestUser).length;
                 final filteredUsers = _applyFilters(allUsers, now);
 
-                return ListView.builder(
+                final hairline = AppTheme.hairlineColor(
+                  Theme.of(context).brightness,
+                );
+
+                return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-                  itemCount: filteredUsers.isEmpty
-                      ? 2
-                      : filteredUsers.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _OperationsConsoleCard(
+                      title: l10n.t('operationsConsole'),
+                      subtitle: l10n.t('ownerDashboardTitle'),
+                      buttonLabel: l10n.t('openOperations'),
+                      onOpen: _openManagerOperations,
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: hairline, width: 1),
+                      ),
+                      child: IntrinsicHeight(
+                        child: Row(
                           children: [
-                            _OperationsConsoleCard(
-                              title: l10n.t('parkingOperations'),
-                              subtitle: l10n.t('parkingOperationsSubtitle'),
-                              buttonLabel: l10n.t('openOperations'),
-                              onOpen: _openManagerOperations,
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _OwnerKpiCard(
-                                    key: const Key('owner_kpi_total_users'),
-                                    label: l10n.t('kpiTotalUsers'),
-                                    value: '${allUsers.length}',
-                                    icon: Icons.groups_rounded,
-                                    accentColor: colorScheme.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _OwnerKpiCard(
-                                    key: const Key('owner_kpi_active_now'),
-                                    label: l10n.t('kpiActiveNow'),
-                                    value: '$activeCount',
-                                    icon: Icons.circle,
-                                    accentColor: AppTheme.parqVacantColor,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: _OwnerKpiCard(
-                                    key: const Key('owner_kpi_guests'),
-                                    label: l10n.t('kpiGuests'),
-                                    value: '$guestCount',
-                                    icon: Icons.person_outline_rounded,
-                                    accentColor: AppTheme.parqReservedColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              key: const Key('owner_user_search_field'),
-                              controller: _searchController,
-                              onChanged: (value) {
-                                setState(() {
-                                  _searchQuery = value;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                hintText: l10n.t('searchUsersHint'),
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                suffixIcon: _searchQuery.isNotEmpty
-                                    ? IconButton(
-                                        key: const Key(
-                                          'owner_user_search_clear',
-                                        ),
-                                        tooltip: l10n.t('clearSearch'),
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          setState(() {
-                                            _searchQuery = '';
-                                          });
-                                        },
-                                        icon: const Icon(Icons.close_rounded),
-                                      )
-                                    : null,
-                                isDense: true,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
+                            Expanded(
+                              child: _OwnerKpiColumn(
+                                key: const Key('owner_kpi_total_users'),
+                                label: l10n.t('kpiUsersShort'),
+                                value: '${allUsers.length}',
+                                dotColor: colorScheme.onSurfaceVariant,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                FilterChip(
-                                  key: const Key('owner_filter_all'),
-                                  label: Text(l10n.t('filterAllUsers')),
-                                  selected:
-                                      _selectedFilter == OwnerUserFilter.all,
-                                  onSelected: (_) {
-                                    setState(() {
-                                      _selectedFilter = OwnerUserFilter.all;
-                                    });
-                                  },
-                                ),
-                                FilterChip(
-                                  key: const Key('owner_filter_active'),
-                                  label: Text(l10n.t('filterActiveNow')),
-                                  selected: _selectedFilter ==
-                                      OwnerUserFilter.activeNow,
-                                  onSelected: (_) {
-                                    setState(() {
-                                      _selectedFilter =
-                                          OwnerUserFilter.activeNow;
-                                    });
-                                  },
-                                ),
-                                FilterChip(
-                                  key: const Key('owner_filter_guests'),
-                                  label: Text(l10n.t('filterGuests')),
-                                  selected:
-                                      _selectedFilter == OwnerUserFilter.guests,
-                                  onSelected: (_) {
-                                    setState(() {
-                                      _selectedFilter = OwnerUserFilter.guests;
-                                    });
-                                  },
-                                ),
-                              ],
+                            VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                              color: hairline,
+                            ),
+                            Expanded(
+                              child: _OwnerKpiColumn(
+                                key: const Key('owner_kpi_active_now'),
+                                label: l10n.t('kpiOnlineShort'),
+                                value: '$activeCount',
+                                dotColor: AppTheme.parqVacantColor,
+                              ),
+                            ),
+                            VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                              color: hairline,
+                            ),
+                            Expanded(
+                              child: _OwnerKpiColumn(
+                                key: const Key('owner_kpi_guests'),
+                                label: l10n.t('kpiGuestsShort'),
+                                value: '$guestCount',
+                                dotColor: AppTheme.parqReservedColor,
+                              ),
                             ),
                           ],
                         ),
-                      );
-                    }
-
-                    if (filteredUsers.isEmpty) {
-                      return Center(
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('owner_user_search_field'),
+                      controller: _searchController,
+                      onChanged: (value) {
+                        setState(() {
+                          _searchQuery = value;
+                        });
+                      },
+                      decoration: InputDecoration(
+                        hintText: l10n.t('searchUsersHint'),
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                key: const Key('owner_user_search_clear'),
+                                tooltip: l10n.t('clearSearch'),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() {
+                                    _searchQuery = '';
+                                  });
+                                },
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                              )
+                            : null,
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: hairline, width: 1),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _UnderlineFilterTab(
+                              key: const Key('owner_filter_all'),
+                              label: l10n.t('filterAllUsers'),
+                              selected: _selectedFilter == OwnerUserFilter.all,
+                              onTap: () => setState(
+                                () => _selectedFilter = OwnerUserFilter.all,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _UnderlineFilterTab(
+                              key: const Key('owner_filter_active'),
+                              label: l10n.t('filterActiveNow'),
+                              selected:
+                                  _selectedFilter == OwnerUserFilter.activeNow,
+                              onTap: () => setState(
+                                () =>
+                                    _selectedFilter = OwnerUserFilter.activeNow,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: _UnderlineFilterTab(
+                              key: const Key('owner_filter_guests'),
+                              label: l10n.t('filterGuests'),
+                              selected:
+                                  _selectedFilter == OwnerUserFilter.guests,
+                              onTap: () => setState(
+                                () => _selectedFilter = OwnerUserFilter.guests,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (filteredUsers.isEmpty)
+                      Center(
                         key: const Key('owner_users_empty'),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -663,30 +650,45 @@ class _OwnerDashboardScreenState extends State<OwnerDashboardScreen> {
                             ],
                           ),
                         ),
-                      );
-                    }
-
-                    final user = filteredUsers[index - 1];
-                    final roleKey = _resolvedDirectoryRole(user);
-                    final isActiveNow = AppConfig.isActiveNow(
-                      user.lastActiveAt,
-                      referenceTime: now,
-                    );
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _UserDirectoryTile(
-                        user: user,
-                        roleKey: roleKey,
-                        isGuest: roleKey == 'guest',
-                        isActiveNow: isActiveNow,
-                        relativeTime: l10n.formatRelativeTime(
-                          user.lastActiveAt,
-                          now: now,
+                      )
+                    else
+                      Container(
+                        decoration: BoxDecoration(
+                          color: colorScheme.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: hairline, width: 1),
                         ),
-                        l10n: l10n,
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: filteredUsers.length,
+                          separatorBuilder: (_, _) => Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: hairline,
+                          ),
+                          itemBuilder: (context, index) {
+                            final user = filteredUsers[index];
+                            final roleKey = _resolvedDirectoryRole(user);
+                            final isActiveNow = AppConfig.isActiveNow(
+                              user.lastActiveAt,
+                              referenceTime: now,
+                            );
+                            return _UserDirectoryTile(
+                              user: user,
+                              roleKey: roleKey,
+                              isGuest: roleKey == 'guest',
+                              isActiveNow: isActiveNow,
+                              relativeTime: l10n.formatRelativeTime(
+                                user.lastActiveAt,
+                                now: now,
+                              ),
+                              l10n: l10n,
+                            );
+                          },
+                        ),
                       ),
-                    );
-                  },
+                  ],
                 );
               },
             ),
@@ -712,23 +714,31 @@ class _OperationsConsoleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
     final colorScheme = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
+    final hairline = AppTheme.hairlineColor(brightness);
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: hairline, width: 1),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
             Container(
-              width: 42,
-              height: 42,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
-                color: colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
+                color: colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: hairline),
               ),
               child: Icon(
                 Icons.dashboard_customize_rounded,
-                color: colorScheme.onPrimaryContainer,
+                size: 19,
+                color: colorScheme.onSurface,
               ),
             ),
             const SizedBox(width: 12),
@@ -738,24 +748,33 @@ class _OperationsConsoleCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: colorScheme.onSurfaceVariant,
+                          fontSize: 12,
                         ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             FilledButton(
               key: const Key('owner_operations_banner_button'),
               onPressed: onOpen,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 40),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              ),
               child: Text(buttonLabel),
             ),
           ],
@@ -765,46 +784,50 @@ class _OperationsConsoleCard extends StatelessWidget {
   }
 }
 
-class _OwnerKpiCard extends StatelessWidget {
+class _OwnerKpiColumn extends StatelessWidget {
   final String label;
   final String value;
-  final IconData icon;
-  final Color accentColor;
+  final Color dotColor;
 
-  const _OwnerKpiCard({
+  const _OwnerKpiColumn({
     super.key,
     required this.label,
     required this.value,
-    required this.icon,
-    required this.accentColor,
+    required this.dotColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
-              Icon(icon, size: 15, color: accentColor),
-              const SizedBox(width: 6),
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
               Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                      ),
+                child: FittedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
                 ),
               ),
             ],
@@ -812,12 +835,60 @@ class _OwnerKpiCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             value,
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            style: AppTheme.monoStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w700,
+              color: colorScheme.onSurface,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _UnderlineFilterTab extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _UnderlineFilterTab({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? AppTheme.availableColor : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? colorScheme.onSurface
+                        : colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -869,12 +940,7 @@ class _UserDirectoryTile extends StatelessWidget {
 
     return Container(
       key: Key('owner_user_row_${user.uid}'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       child: Row(
         children: [
           Stack(
@@ -929,47 +995,56 @@ class _UserDirectoryTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 8),
+                    Text(
+                      relativeTime,
+                      maxLines: 1,
+                      style: AppTheme.monoStyle(
+                        fontSize: 11.5,
+                        color: isActiveNow
+                            ? AppTheme.parqVacantColor
+                            : colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 7,
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
                         color: roleBg,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         roleLabel,
+                        maxLines: 1,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: roleFg,
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isGuest ? l10n.t('guestSessionBadge') : user.email,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 12,
+                            ),
+                      ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  isGuest ? l10n.t('guestSessionBadge') : user.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                ),
               ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            relativeTime,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: isActiveNow
-                  ? AppTheme.parqVacantColor
-                  : colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w700,
-              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],

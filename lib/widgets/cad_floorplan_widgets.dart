@@ -2,32 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/parking_slot_model.dart';
+import 'app_theme.dart';
 
-/// Dark Architectural CAD palette for **Parq** ("LOT-01").
+/// Carbon Black Architectural CAD palette for **Parq** ("LOT-01").
 class CadColors {
   CadColors._();
 
-  static const Color scaffoldBg = Color(0xFF090D16);
-  static const Color panelBg = Color(0xFF111827);
-  static const Color panelInset = Color(0xFF0B101B);
-  static const Color asphalt = Color(0xFF131A26);
-  static const Color zoneSurface = Color(0xFF101622);
-  static const Color bayBg = Color(0xFF0E1521);
-  static const Color borderSubtle = Color(0xFF1E293B);
-  static const Color borderBright = Color(0xFF334155);
+  static const Color scaffoldBg = AppTheme.darkBackground;
+  static const Color panelBg = AppTheme.darkSurface;
+  static const Color panelInset = Color(0xFF0E0E10);
+  static const Color asphalt = Color(0xFF121215);
+  static const Color zoneSurface = Color(0xFF101012);
+  static const Color bayBg = AppTheme.darkSurface;
+  static const Color borderSubtle = AppTheme.darkHairline;
+  static const Color borderBright = Color(0xFF3F3F46);
 
-  static const Color vacant = Color(0xFF10B981);
-  static const Color occupied = Color(0xFFEF4444);
-  static const Color reserved = Color(0xFFF59E0B);
-  static const Color maintenance = Color(0xFF64748B);
+  static const Color vacant = AppTheme.availableColor;
+  static const Color occupied = AppTheme.occupiedColor;
+  static const Color reserved = AppTheme.reservedColor;
+  static const Color maintenance = AppTheme.maintenanceColor;
 
   static const Color cyan = Color(0xFF38BDF8);
-  static const Color accentBlue = Color(0xFF3B82F6);
+  static const Color accentBlue = Color(0xFFF5F5F5);
   static const Color adaBlue = Color(0xFF60A5FA);
   static const Color laneYellow = Color(0xFFEAB308);
 
-  static const Color textStrong = Color(0xFFF8FAFC);
-  static const Color textMuted = Color(0xFF94A3B8);
+  static const Color textStrong = AppTheme.darkTextPrimary;
+  static const Color textMuted = AppTheme.darkTextSecondary;
 }
 
 /// Physical facing direction of an architectural parking stall relative to its driving lane.
@@ -218,7 +219,7 @@ class _TopDownCarPainter extends CustomPainter {
     canvas.save();
     canvas.scale(sx, sy);
 
-    final chassisFill = Paint()..color = const Color(0xDB0F172A);
+    final chassisFill = Paint()..color = const Color(0xDB141416);
     final chassisStroke = Paint()
       ..color = isReserved ? CadColors.reserved : const Color(0xFF94A3B8)
       ..style = PaintingStyle.stroke
@@ -510,16 +511,24 @@ class CadBayTile extends StatelessWidget {
                 ),
               ),
             )
-          else if (isMaintenance)
+          else if (isMaintenance) ...[
+            Positioned.fill(
+              child: DiagonalHatchOverlay(
+                color: CadColors.maintenance.withAlpha(64),
+                step: 8.5,
+                strokeWidth: 1.1,
+              ),
+            ),
             Positioned.fill(
               child: Center(
                 child: Icon(
                   Icons.build_rounded,
                   size: 20,
-                  color: CadColors.maintenance.withAlpha(210),
+                  color: CadColors.maintenance.withAlpha(225),
                 ),
               ),
             ),
+          ],
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
             child: isHorizontal

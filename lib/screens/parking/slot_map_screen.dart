@@ -854,11 +854,10 @@ class _BottomBookingBar extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '\$${hourlyRate.toStringAsFixed(2)}/hr • Ready to reserve',
+                        '₺${hourlyRate.toStringAsFixed(2)}/hr • Ready to reserve',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
+                        style: AppTheme.monoStyle(
                           fontSize: 11.5,
                           color: CadColors.vacant,
                           fontWeight: FontWeight.w600,

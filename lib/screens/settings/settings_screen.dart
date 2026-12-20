@@ -624,59 +624,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           subtitle: Text(l10n.t('evUpdatesSub')),
                         ),
                         const Divider(height: 12),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
+                        Builder(
+                          builder: (tileContext) {
+                            final isDark = Theme.of(tileContext).brightness ==
+                                Brightness.dark;
+                            final activeOption =
+                                AppLocalizations.supportedLanguages.firstWhere(
+                              (opt) => opt.code == appState.languageCode,
+                              orElse: () =>
+                                  AppLocalizations.supportedLanguages[1],
+                            );
+                            final subtitleText = appState.isAutoLanguage
+                                ? '${l10n.t('languageAuto')} • ${activeOption.nativeName}'
+                                : activeOption.nativeName;
+                            final badgeText = appState.isAutoLanguage
+                                ? 'AUTO'
+                                : activeOption.shortCode;
+                            final isRtl = Directionality.of(tileContext) ==
+                                TextDirection.rtl;
+                            const emerald = Color(0xFF00C676);
+
+                            return ListTile(
+                              key: const Key('settings_language_tile'),
+                              leading: const Icon(Icons.translate_rounded),
+                              title: Text(
+                                l10n.t('language'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                subtitleText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.translate_rounded, size: 20),
-                                  const SizedBox(width: 12),
-                                  Expanded(
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: emerald.withValues(
+                                        alpha: isDark ? 0.16 : 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: emerald.withValues(
+                                          alpha: isDark ? 0.45 : 0.35,
+                                        ),
+                                      ),
+                                    ),
                                     child: Text(
-                                      l10n.t('language'),
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 15,
+                                      badgeText,
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? const Color(0xFF46FF88)
+                                            : const Color(0xFF047857),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.4,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  ChoiceChip(
-                                    key: const Key('language_tr'),
-                                    label: const Text('Türkçe'),
-                                    selected: appState.languageCode == 'tr',
-                                    onSelected: (_) =>
-                                        appState.setLanguageCode('tr'),
-                                  ),
-                                  ChoiceChip(
-                                    key: const Key('language_en'),
-                                    label: const Text('English'),
-                                    selected: appState.languageCode == 'en',
-                                    onSelected: (_) =>
-                                        appState.setLanguageCode('en'),
-                                  ),
-                                  ChoiceChip(
-                                    key: const Key('language_ar'),
-                                    label: const Text('العربية'),
-                                    selected: appState.languageCode == 'ar',
-                                    onSelected: (_) =>
-                                        appState.setLanguageCode('ar'),
+                                  const SizedBox(width: 6),
+                                  Icon(
+                                    isRtl
+                                        ? Icons.chevron_left_rounded
+                                        : Icons.chevron_right_rounded,
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                              onTap: () =>
+                                  _openLanguagePickerSheet(context, appState),
+                            );
+                          },
                         ),
                         const Divider(height: 12),
                         ListTile(
@@ -729,6 +753,262 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openLanguagePickerSheet(
+    BuildContext context,
+    AppStateController appState,
+  ) async {
+    final outerIsDark = Theme.of(context).brightness == Brightness.dark;
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: outerIsDark ? const Color(0xFF141620) : Colors.white,
+      barrierColor: Colors.black.withValues(alpha: outerIsDark ? 0.56 : 0.36),
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(
+          color: outerIsDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : AppTheme.lightHairline,
+        ),
+      ),
+      builder: (sheetContext) {
+        final sheetState =
+            AppStateScope.maybeOf(sheetContext) ?? appState;
+        final sheetL10n = AppLocalizations.of(sheetContext);
+        final isDark = Theme.of(sheetContext).brightness == Brightness.dark;
+        final primaryText = isDark ? Colors.white : const Color(0xFF0A0A0A);
+        final handleColor = isDark
+            ? Colors.white.withValues(alpha: 0.22)
+            : Colors.black.withValues(alpha: 0.18);
+
+        return Directionality(
+          textDirection: sheetL10n.textDirection,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: handleColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          sheetL10n.t('language'),
+                          style: TextStyle(
+                            color: primaryText,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: sheetL10n.t('close'),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        icon: Icon(
+                          Icons.close_rounded,
+                          color: isDark
+                              ? const Color(0xFF94A3B8)
+                              : const Color(0xFF52525B),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildLanguageOption(
+                    sheetContext,
+                    optionKey: const Key('language_auto'),
+                    label: sheetL10n.t('languageAuto'),
+                    subtitle: sheetL10n.t('languageAutoSub'),
+                    codeBadge: 'AUTO',
+                    selected: sheetState.isAutoLanguage,
+                    onSelected: () {
+                      sheetState.setLanguageCode('auto');
+                      Navigator.of(sheetContext).pop();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _buildLanguageOption(
+                    sheetContext,
+                    optionKey: const Key('language_en'),
+                    label: 'English',
+                    codeBadge: 'EN',
+                    selected: !sheetState.isAutoLanguage &&
+                        sheetState.languageCode == 'en',
+                    onSelected: () {
+                      sheetState.setLanguageCode('en');
+                      Navigator.of(sheetContext).pop();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _buildLanguageOption(
+                    sheetContext,
+                    optionKey: const Key('language_tr'),
+                    label: 'Türkçe',
+                    codeBadge: 'TR',
+                    selected: !sheetState.isAutoLanguage &&
+                        sheetState.languageCode == 'tr',
+                    onSelected: () {
+                      sheetState.setLanguageCode('tr');
+                      Navigator.of(sheetContext).pop();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _buildLanguageOption(
+                    sheetContext,
+                    optionKey: const Key('language_ar'),
+                    label: 'العربية',
+                    codeBadge: 'AR',
+                    selected: !sheetState.isAutoLanguage &&
+                        sheetState.languageCode == 'ar',
+                    onSelected: () {
+                      sheetState.setLanguageCode('ar');
+                      Navigator.of(sheetContext).pop();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLanguageOption(
+    BuildContext context, {
+    required Key optionKey,
+    required String label,
+    String? subtitle,
+    required String codeBadge,
+    required bool selected,
+    required VoidCallback onSelected,
+  }) {
+    const emerald = Color(0xFF00C676);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0A0A0A);
+    final secondaryText =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF52525B);
+    final tileBg = selected
+        ? emerald.withValues(alpha: isDark ? 0.14 : 0.10)
+        : (isDark ? const Color(0xFF0E1018) : const Color(0xFFF7F7F5));
+    final borderColor = selected
+        ? emerald
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.10)
+            : AppTheme.lightHairline);
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: optionKey,
+        onTap: onSelected,
+        borderRadius: BorderRadius.circular(12),
+        splashColor: emerald.withValues(alpha: 0.12),
+        highlightColor: emerald.withValues(alpha: 0.06),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: tileBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: borderColor,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: primaryText,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: secondaryText,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? emerald.withValues(alpha: 0.18)
+                      : (isDark
+                          ? Colors.white.withValues(alpha: 0.06)
+                          : const Color(0xFFEFEFEA)),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  codeBadge,
+                  style: TextStyle(
+                    color: selected
+                        ? (isDark
+                            ? const Color(0xFF46FF88)
+                            : const Color(0xFF047857))
+                        : secondaryText,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 20,
+                color: selected
+                    ? emerald
+                    : secondaryText.withValues(alpha: 0.55),
+              ),
+            ],
           ),
         ),
       ),

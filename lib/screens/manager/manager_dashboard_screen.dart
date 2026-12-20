@@ -19,6 +19,7 @@ import '../../widgets/app_theme.dart';
 import '../../widgets/cad_floorplan_widgets.dart';
 import '../../widgets/language_switcher.dart';
 import '../../widgets/parking_seed_data.dart';
+import '../splash_screen.dart';
 
 /// Structured outcome returned by [validateQrGateTicket].
 class QrGateValidationResult {
@@ -284,6 +285,9 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   String? _selectedQuickPickBookingId;
   QrGateValidationResult? _qrValidationResult;
   bool _isMarkingGateParked = false;
+  int _bookingsViewIndex = 0; // 0 = Active, 1 = Expired
+  final Set<String> _clearedExpiredBookingIds = <String>{};
+  final List<_QrCheckLogEntry> _recentQrChecks = <_QrCheckLogEntry>[];
 
   bool get _hasLiveFirebase =>
       widget.firebaseAvailable && Firebase.apps.isNotEmpty;
@@ -784,8 +788,28 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       lotSlots: targetLotId != null ? lotsSlots[targetLotId] : null,
       languageCode: l10n.languageCode,
     );
+    final trimmedInput = rawInput.trim();
     setState(() {
       _qrValidationResult = result;
+      if (trimmedInput.isNotEmpty) {
+        _recentQrChecks.insert(
+          0,
+          _QrCheckLogEntry(
+            reference: result.booking?.bookingId ?? trimmedInput,
+            lotBayLabel: result.booking != null
+                ? '${_lotCode(result.booking!.lotId)} • ${result.booking!.slotId}'
+                : trimmedInput,
+            isGranted: result.isGranted,
+            detail: result.isGranted
+                ? l10n.t('accessGranted')
+                : l10n.t(result.failureReasonKey ?? 'qrReasonNotFound'),
+            checkedAt: _now,
+          ),
+        );
+        if (_recentQrChecks.length > 12) {
+          _recentQrChecks.removeRange(12, _recentQrChecks.length);
+        }
+      }
     });
   }
 
@@ -1284,29 +1308,11 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     return AppBar(
       backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
+      shape: Border(bottom: BorderSide(color: palette.border, width: 1)),
       titleSpacing: 12,
       title: Row(
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [Color(0xFF00796B), Color(0xFF10B981)],
-              ),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: const Center(
-              child: Text(
-                'P',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 16,
-                ),
-              ),
-            ),
-          ),
+          const ParqEmblem(size: 30, borderRadius: 8),
           const SizedBox(width: 10),
           Flexible(
             child: Column(
@@ -1318,8 +1324,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     fontSize: 16,
                     color: palette.textStrong,
                   ),
@@ -1340,8 +1345,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                     const SizedBox(width: 5),
                     Text(
                       isLive ? l10n.t('liveSync') : l10n.t('offlineStatus'),
-                      style: TextStyle(
-                        fontFamily: AppTheme.parqFontFamily,
+                      style: AppTheme.monoStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
                         color: palette.textMuted,
@@ -1444,6 +1448,13 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         .where((s) => s.isAvailable && s.type == SlotType.disabled)
         .length;
     final availableEvAdaCount = availableEvCount + availableAdaCount;
+    final txCount = filteredBookings
+        .where(
+          (b) =>
+              b.bookingStatus == BookingStatus.active ||
+              b.bookingStatus == BookingStatus.completed,
+        )
+        .length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -1452,100 +1463,154 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              ChoiceChip(
+              _LotSegmentChip(
                 key: const Key('overview_filter_all'),
-                label: Text(l10n.t('allLots')),
+                label: l10n.t('allLots'),
                 selected: _overviewLotFilter == null,
-                onSelected: (_) => setState(() => _overviewLotFilter = null),
+                palette: palette,
+                onTap: () => setState(() => _overviewLotFilter = null),
               ),
               for (final lotId in _managedLots) ...[
                 const SizedBox(width: 8),
-                ChoiceChip(
+                _LotSegmentChip(
                   key: Key('overview_filter_$lotId'),
-                  label: Text(_lotCode(lotId)),
+                  label: _lotCode(lotId),
                   selected: _overviewLotFilter == lotId,
-                  onSelected: (_) =>
-                      setState(() => _overviewLotFilter = lotId),
+                  palette: palette,
+                  onTap: () => setState(() => _overviewLotFilter = lotId),
                 ),
               ],
             ],
           ),
         ),
         const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth >= 760 ? 4 : 2;
-            const spacing = 12.0;
-            final cardWidth =
-                (constraints.maxWidth - spacing * (crossAxisCount - 1)) /
-                    crossAxisCount;
-
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: [
-                SizedBox(
-                  width: cardWidth,
-                  child: _KpiSummaryCard(
-                    key: const Key('kpi_total_revenue'),
-                    label: l10n.t('totalRevenue'),
-                    value: '₺${totalRevenue.toStringAsFixed(2)}',
-                    subtitle:
-                        '${filteredBookings.where((b) => b.bookingStatus == BookingStatus.active || b.bookingStatus == BookingStatus.completed).length} tx',
-                    accentColor: AppTheme.parqVacantColor,
-                    icon: Icons.payments_outlined,
-                    palette: palette,
+        Container(
+          key: const Key('kpi_total_revenue'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: palette.border, width: 1),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: AppTheme.parqVacantColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            l10n.t('totalRevenue'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '₺${totalRevenue.toStringAsFixed(2)}',
+                      style: AppTheme.monoStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        color: palette.textStrong,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Text(
+                  '$txCount tx',
+                  style: AppTheme.monoStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textMuted,
                   ),
                 ),
-                SizedBox(
-                  width: cardWidth,
-                  child: _KpiSummaryCard(
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: palette.border, width: 1),
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ManagerKpiColumn(
                     key: const Key('kpi_active_bookings'),
-                    label: l10n.t('activeBookings'),
+                    label: l10n.t('bookingsActiveTab'),
                     value: '$activeBookingsCount',
                     subtitle: _overviewLotFilter == null
                         ? l10n.t('allLots')
                         : _lotCode(_overviewLotFilter!),
-                    accentColor: AppTheme.parqReservedColor,
-                    icon: Icons.confirmation_number_outlined,
+                    dotColor: AppTheme.parqReservedColor,
                     palette: palette,
                   ),
                 ),
-                SizedBox(
-                  width: cardWidth,
-                  child: _KpiSummaryCard(
+                VerticalDivider(width: 1, thickness: 1, color: palette.border),
+                Expanded(
+                  child: _ManagerKpiColumn(
                     key: const Key('kpi_occupancy_rate'),
                     label: l10n.t('liveOccupancyRate'),
                     value: '$occupancyRate%',
-                    subtitle: '$occupiedOrReserved / $totalBays bays',
-                    accentColor: AppTheme.parqOccupiedColor,
-                    icon: Icons.speed_rounded,
+                    subtitle: '$occupiedOrReserved/$totalBays',
+                    dotColor: AppTheme.parqOccupiedColor,
                     palette: palette,
                   ),
                 ),
-                SizedBox(
-                  width: cardWidth,
-                  child: _KpiSummaryCard(
+                VerticalDivider(width: 1, thickness: 1, color: palette.border),
+                Expanded(
+                  child: _ManagerKpiColumn(
                     key: const Key('kpi_ev_ada_available'),
                     label: l10n.t('availableEvAdaBays'),
                     value: '$availableEvAdaCount',
-                    subtitle: 'EV: $availableEvCount • ADA: $availableAdaCount',
-                    accentColor: AppTheme.parqMaintenanceColor,
-                    icon: Icons.ev_station_rounded,
+                    subtitle: 'EV $availableEvCount · ADA $availableAdaCount',
+                    dotColor: AppTheme.parqVacantColor,
                     palette: palette,
                   ),
                 ),
               ],
-            );
-          },
+            ),
+          ),
         ),
         const SizedBox(height: 18),
         Text(
           l10n.t('facilityOccupancyBreakdown'),
           style: TextStyle(
-            fontFamily: AppTheme.parqFontFamily,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
             color: palette.textStrong,
           ),
         ),
@@ -1586,76 +1651,108 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
     final activeBookings = bookings
         .where((b) => b.bookingStatus == BookingStatus.active)
         .toList();
-    final recentBookings = bookings
-        .where((b) => b.bookingStatus != BookingStatus.active)
+    final expiredBookings = bookings
+        .where(
+          (b) =>
+              b.bookingStatus != BookingStatus.active &&
+              !_clearedExpiredBookingIds.contains(b.bookingId),
+        )
         .toList();
+    final showingExpired = _bookingsViewIndex == 1;
+    final visibleList = showingExpired ? expiredBookings : activeBookings;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
       children: [
-        _ModuleHeader(
-          icon: Icons.bolt_rounded,
-          title: '${l10n.t('activeReservations')} (${activeBookings.length})',
-          palette: palette,
+        Container(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: palette.border, width: 1),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _BookingsSegmentTab(
+                  key: const Key('manager_bookings_tab_active'),
+                  label: '${l10n.t('bookingsActiveTab')} (${activeBookings.length})',
+                  selected: !showingExpired,
+                  palette: palette,
+                  onTap: () => setState(() => _bookingsViewIndex = 0),
+                ),
+              ),
+              Expanded(
+                child: _BookingsSegmentTab(
+                  key: const Key('manager_bookings_tab_expired'),
+                  label: '${l10n.t('bookingsExpiredTab')} (${expiredBookings.length})',
+                  selected: showingExpired,
+                  palette: palette,
+                  onTap: () => setState(() => _bookingsViewIndex = 1),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 10),
-        if (activeBookings.isEmpty)
+        if (showingExpired && expiredBookings.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              key: const Key('manager_clear_expired_button'),
+              onPressed: () {
+                setState(() {
+                  _clearedExpiredBookingIds.addAll(
+                    expiredBookings.map((b) => b.bookingId),
+                  );
+                });
+              },
+              icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+              label: Text(l10n.t('clearExpired')),
+            ),
+          ),
+        ] else
+          const SizedBox(height: 12),
+        if (visibleList.isEmpty)
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: palette.elevated,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: palette.border),
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.border, width: 1),
             ),
             child: Text(
-              l10n.t('noActiveBookings'),
+              showingExpired
+                  ? l10n.t('noExpiredBookings')
+                  : l10n.t('noActiveBookings'),
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontFamily: AppTheme.parqFontFamily,
                 color: palette.textMuted,
                 fontWeight: FontWeight.w600,
               ),
             ),
           )
         else
-          for (final booking in activeBookings) ...[
+          for (final booking in visibleList) ...[
             _ManagerBookingCard(
               booking: booking,
               lotCode: _lotCode(booking.lotId),
               driverDisplay: _driverDisplayFor(booking, appState),
               slot: _findSlotForBooking(lotsSlots, booking),
-              countdownText: _formatCountdown(booking.endTime),
-              isExpired: booking.endTime.toUtc().isBefore(_now.toUtc()),
-              isReleasing: _releasingBookingIds.contains(booking.bookingId),
+              countdownText: showingExpired
+                  ? '00:00:00'
+                  : _formatCountdown(booking.endTime),
+              isExpired: showingExpired ||
+                  booking.endTime.toUtc().isBefore(_now.toUtc()),
+              isReleasing:
+                  !showingExpired && _releasingBookingIds.contains(booking.bookingId),
               palette: palette,
               l10n: l10n,
-              onForceRelease: () => _confirmAndForceRelease(booking, l10n),
-            ),
-            const SizedBox(height: 12),
-          ],
-        if (recentBookings.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          _ModuleHeader(
-            icon: Icons.history_rounded,
-            title: '${l10n.t('recentReservations')} (${recentBookings.length})',
-            palette: palette,
-          ),
-          const SizedBox(height: 10),
-          for (final booking in recentBookings) ...[
-            _ManagerBookingCard(
-              booking: booking,
-              lotCode: _lotCode(booking.lotId),
-              driverDisplay: _driverDisplayFor(booking, appState),
-              slot: _findSlotForBooking(lotsSlots, booking),
-              countdownText: '00:00:00',
-              isExpired: true,
-              isReleasing: false,
-              palette: palette,
-              l10n: l10n,
+              onForceRelease: showingExpired
+                  ? null
+                  : () => _confirmAndForceRelease(booking, l10n),
             ),
             const SizedBox(height: 10),
           ],
-        ],
       ],
     );
   }
@@ -1809,13 +1906,23 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                         lotsSlots: lotsSlots,
                         l10n: l10n,
                       ),
-                      icon: const Icon(Icons.verified_outlined),
-                      label: Text(l10n.t('validateTicket')),
+                      icon: const Icon(Icons.verified_outlined, size: 18),
+                      label: Text(
+                        l10n.t('validateTicket'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 8),
                   OutlinedButton(
                     key: const Key('qr_gate_clear_button'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                    ),
                     onPressed: () {
                       setState(() {
                         _qrInputController.clear();
@@ -1823,7 +1930,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                         _qrValidationResult = null;
                       });
                     },
-                    child: Text(l10n.t('clear')),
+                    child: Text(
+                      l10n.t('clear'),
+                      maxLines: 1,
+                    ),
                   ),
                 ],
               ),
@@ -1841,6 +1951,13 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             palette: palette,
           ),
         ],
+        const SizedBox(height: 18),
+        _RecentChecksSection(
+          key: const Key('qr_recent_checks_list'),
+          checks: _recentQrChecks,
+          palette: palette,
+          l10n: l10n,
+        ),
       ],
     );
   }
@@ -2066,56 +2183,74 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
           child: Row(
             children: [
               for (final lotId in _managedLots) ...[
-                ChoiceChip(
+                _LotSegmentChip(
                   key: Key('bay_control_$lotId'),
-                  label: Text('${_lotCode(lotId)} • ${_lotMetadata(lotId).name}'),
+                  label: _lotCode(lotId),
                   selected: _bayControlLotId == lotId,
-                  onSelected: (_) => setState(() => _bayControlLotId = lotId),
+                  palette: palette,
+                  onTap: () => setState(() => _bayControlLotId = lotId),
                 ),
                 const SizedBox(width: 8),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
+        Text(
+          '${_lotCode(_bayControlLotId)} · ${_lotMetadata(_bayControlLotId).name}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: palette.textStrong,
+          ),
+        ),
+        const SizedBox(height: 4),
         Text(
           l10n.t('tapBayToManage'),
           style: TextStyle(
-            fontFamily: AppTheme.parqFontFamily,
-            fontSize: 12.5,
+            fontSize: 12,
             color: palette.textMuted,
           ),
         ),
         const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _StatusLegendPill(
-              label: l10n.t('vacant'),
-              count: vacantCount,
-              color: AppTheme.parqVacantColor,
-              palette: palette,
-            ),
-            _StatusLegendPill(
-              label: l10n.t('occupied'),
-              count: occupiedCount,
-              color: AppTheme.parqOccupiedColor,
-              palette: palette,
-            ),
-            _StatusLegendPill(
-              label: l10n.t('reserved'),
-              count: reservedCount,
-              color: AppTheme.parqReservedColor,
-              palette: palette,
-            ),
-            _StatusLegendPill(
-              label: l10n.t('maintenance'),
-              count: maintCount,
-              color: AppTheme.parqMaintenanceColor,
-              palette: palette,
-            ),
-          ],
+        Container(
+          key: const Key('manager_bay_status_strip'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: palette.border, width: 1),
+          ),
+          child: Row(
+            children: [
+              _CompactLegendItem(
+                label: l10n.t('vacant'),
+                count: vacantCount,
+                color: AppTheme.parqVacantColor,
+                palette: palette,
+              ),
+              _CompactLegendItem(
+                label: l10n.t('occupied'),
+                count: occupiedCount,
+                color: AppTheme.parqOccupiedColor,
+                palette: palette,
+              ),
+              _CompactLegendItem(
+                label: l10n.t('reserved'),
+                count: reservedCount,
+                color: AppTheme.parqReservedColor,
+                palette: palette,
+              ),
+              _CompactLegendItem(
+                label: l10n.t('maintenance'),
+                count: maintCount,
+                color: AppTheme.parqMaintenanceColor,
+                palette: palette,
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         _ZoneGridSection(
@@ -2235,19 +2370,19 @@ class _ParqPalette {
       return const _ParqPalette(
         background: AppTheme.parqDarkBackground,
         surface: AppTheme.parqDarkSurface,
-        elevated: AppTheme.parqDarkElevated,
-        border: Color(0xFF283548),
-        textStrong: Color(0xFFF8FAFC),
-        textMuted: Color(0xFF94A3B8),
+        elevated: AppTheme.parqDarkSurface,
+        border: AppTheme.darkHairline,
+        textStrong: AppTheme.darkTextPrimary,
+        textMuted: AppTheme.darkTextSecondary,
       );
     }
     return const _ParqPalette(
       background: AppTheme.parqLightBackground,
       surface: AppTheme.parqLightSurface,
-      elevated: AppTheme.parqLightElevated,
-      border: Color(0xFFE2E8F0),
-      textStrong: Color(0xFF0F172A),
-      textMuted: Color(0xFF64748B),
+      elevated: AppTheme.parqLightSurface,
+      border: AppTheme.lightHairline,
+      textStrong: AppTheme.lightTextPrimary,
+      textMuted: AppTheme.lightTextSecondary,
     );
   }
 }
@@ -2267,15 +2402,14 @@ class _ModuleHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 20, color: AppTheme.parqVacantColor),
+        Icon(icon, size: 19, color: AppTheme.parqVacantColor),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             title,
             style: TextStyle(
-              fontFamily: AppTheme.parqFontFamily,
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
               color: palette.textStrong,
             ),
           ),
@@ -2285,87 +2419,345 @@ class _ModuleHeader extends StatelessWidget {
   }
 }
 
-class _KpiSummaryCard extends StatelessWidget {
+class _LotSegmentChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final _ParqPalette palette;
+  final VoidCallback onTap;
+
+  const _LotSegmentChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.palette,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final bg = selected
+        ? AppTheme.primaryCtaBackground(brightness)
+        : palette.surface;
+    final fg = selected
+        ? AppTheme.primaryCtaForeground(brightness)
+        : palette.textStrong;
+    final borderColor = selected ? bg : palette.border;
+
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: AppTheme.monoStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: fg,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ManagerKpiColumn extends StatelessWidget {
   final String label;
   final String value;
   final String subtitle;
-  final Color accentColor;
-  final IconData icon;
+  final Color dotColor;
   final _ParqPalette palette;
 
-  const _KpiSummaryCard({
+  const _ManagerKpiColumn({
     super.key,
     required this.label,
     required this.value,
     required this.subtitle,
-    required this.accentColor,
-    required this.icon,
+    required this.dotColor,
     required this.palette,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: palette.elevated,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
               Expanded(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
+                child: FittedBox(
+                  alignment: AlignmentDirectional.centerStart,
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textMuted,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: AppTheme.monoStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: palette.textStrong,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.monoStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: palette.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BookingsSegmentTab extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final _ParqPalette palette;
+  final VoidCallback onTap;
+
+  const _BookingsSegmentTab({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.palette,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    final bg = selected
+        ? AppTheme.primaryCtaBackground(brightness)
+        : Colors.transparent;
+    final fg = selected
+        ? AppTheme.primaryCtaForeground(brightness)
+        : palette.textMuted;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(11),
+      child: Container(
+        margin: const EdgeInsets.all(3),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QrCheckLogEntry {
+  final String reference;
+  final String lotBayLabel;
+  final bool isGranted;
+  final String detail;
+  final DateTime checkedAt;
+
+  const _QrCheckLogEntry({
+    required this.reference,
+    required this.lotBayLabel,
+    required this.isGranted,
+    required this.detail,
+    required this.checkedAt,
+  });
+}
+
+class _RecentChecksSection extends StatelessWidget {
+  final List<_QrCheckLogEntry> checks;
+  final _ParqPalette palette;
+  final AppLocalizations l10n;
+
+  const _RecentChecksSection({
+    super.key,
+    required this.checks,
+    required this.palette,
+    required this.l10n,
+  });
+
+  String _formatTime(DateTime dt) {
+    final local = dt.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final ss = local.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            child: Row(
+              children: [
+                Icon(Icons.history_rounded, size: 17, color: palette.textMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.t('recentChecks'),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textStrong,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${checks.length}',
+                  style: AppTheme.monoStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: palette.textMuted,
                   ),
                 ),
-              ),
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(8),
+              ],
+            ),
+          ),
+          Divider(height: 1, thickness: 1, color: palette.border),
+          if (checks.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 22),
+              child: Text(
+                l10n.t('noRecentChecks'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: palette.textMuted,
                 ),
-                child: Icon(icon, size: 17, color: accentColor),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontFamily: AppTheme.parqFontFamily,
-              fontSize: 22,
-              fontWeight: FontWeight.w900,
-              color: palette.textStrong,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: checks.length,
+              separatorBuilder: (_, _) =>
+                  Divider(height: 1, thickness: 1, color: palette.border),
+              itemBuilder: (context, index) {
+                final entry = checks[index];
+                final color = entry.isGranted
+                    ? AppTheme.parqVacantColor
+                    : AppTheme.parqOccupiedColor;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              entry.lotBayLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.monoStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textStrong,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              entry.detail,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: color,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _formatTime(entry.checkedAt),
+                        style: AppTheme.monoStyle(
+                          fontSize: 11,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontFamily: AppTheme.parqFontFamily,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: accentColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
         ],
       ),
     );
@@ -2495,9 +2887,10 @@ class _FacilityBreakdownCard extends StatelessWidget {
                             if (maint > 0)
                               Flexible(
                                 flex: maint,
-                                child: const ColoredBox(
+                                child: ColoredBox(
+                                  key: Key('facility_maint_segment_${lot.id}'),
                                   color: AppTheme.parqMaintenanceColor,
-                                  child: SizedBox.expand(),
+                                  child: const SizedBox.expand(),
                                 ),
                               ),
                             if (vacant > 0)
@@ -2618,54 +3011,70 @@ class _ManagerBookingCard extends StatelessWidget {
     final sensorLabel = isParked
         ? l10n.t('parkedSensorActive')
         : l10n.t('reservedAwaitingArrival');
+    final accentBarColor = !isActive
+        ? AppTheme.parqOccupiedColor
+        : (isExpired ? AppTheme.parqOccupiedColor : sensorColor);
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: palette.elevated,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isActive
-              ? sensorColor.withValues(alpha: 0.45)
-              : palette.border,
-        ),
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border, width: 1),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 3,
+              color: accentBarColor,
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
           Row(
             children: [
               Expanded(
                 child: Text(
                   booking.bookingId,
-                  style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTheme.monoStyle(
                     fontWeight: FontWeight.w800,
-                    fontSize: 14,
+                    fontSize: 13.5,
                     color: palette.textStrong,
-                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: (isActive ? sensorColor : palette.textMuted)
-                      .withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
+              const SizedBox(width: 8),
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
                     color: (isActive ? sensorColor : palette.textMuted)
-                        .withValues(alpha: 0.45),
+                        .withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: (isActive ? sensorColor : palette.textMuted)
+                          .withValues(alpha: 0.45),
+                    ),
                   ),
-                ),
-                child: Text(
-                  isActive ? sensorLabel : booking.bookingStatus.value.toUpperCase(),
-                  style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isActive ? sensorColor : palette.textMuted,
+                  child: Text(
+                    isActive
+                        ? sensorLabel
+                        : booking.bookingStatus.value.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: isActive ? sensorColor : palette.textMuted,
+                    ),
                   ),
                 ),
               ),
@@ -2736,8 +3145,7 @@ class _ManagerBookingCard extends StatelessWidget {
                 key: Key('force_release_${booking.bookingId}'),
                 onPressed: isReleasing ? null : onForceRelease,
                 style: FilledButton.styleFrom(
-                  backgroundColor:
-                      AppTheme.parqOccupiedColor.withValues(alpha: 0.16),
+                  backgroundColor: AppTheme.occupiedBackground,
                   foregroundColor: AppTheme.parqOccupiedColor,
                   minimumSize: const Size.fromHeight(44),
                 ),
@@ -2752,7 +3160,12 @@ class _ManagerBookingCard extends StatelessWidget {
               ),
             ],
           ],
-        ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2805,13 +3218,13 @@ class _MetaRow extends StatelessWidget {
   }
 }
 
-class _StatusLegendPill extends StatelessWidget {
+class _CompactLegendItem extends StatelessWidget {
   final String label;
   final int count;
   final Color color;
   final _ParqPalette palette;
 
-  const _StatusLegendPill({
+  const _CompactLegendItem({
     required this.label,
     required this.count,
     required this.color,
@@ -2820,33 +3233,29 @@ class _StatusLegendPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: palette.elevated,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$label: $count',
-            style: TextStyle(
-              fontFamily: AppTheme.parqFontFamily,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: palette.textStrong,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    return Expanded(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Text(
+              '$label $count',
+              maxLines: 1,
+              style: AppTheme.monoStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: palette.textStrong,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2954,98 +3363,113 @@ class _ManagerBayTile extends StatelessWidget {
 
     return Material(
       color: palette.surface,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: color.withValues(alpha: 0.7),
-              width: 1.4,
-            ),
-            color: color.withValues(alpha: 0.08),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        borderRadius: BorderRadius.circular(10),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    slot.slotId,
-                    style: TextStyle(
-                      fontFamily: AppTheme.parqFontFamily,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
-                      color: palette.textStrong,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+              if (slot.isMaintenance)
+                Positioned.fill(
+                  child: DiagonalHatchOverlay(
+                    color: AppTheme.parqMaintenanceColor.withAlpha(64),
+                    step: 8,
+                    strokeWidth: 1.0,
                   ),
-                  if (slot.type == SlotType.evCharging)
-                    const Icon(
-                      Icons.bolt_rounded,
-                      size: 15,
-                      color: Color(0xFF38BDF8),
-                    )
-                  else if (slot.type == SlotType.disabled)
-                    const Icon(
-                      Icons.accessible_rounded,
-                      size: 15,
-                      color: Color(0xFF60A5FA),
-                    )
-                  else if (slot.isMaintenance)
-                    const Icon(
-                      Icons.build_rounded,
-                      size: 14,
-                      color: AppTheme.parqMaintenanceColor,
-                    )
-                  else
+                ),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: slot.isMaintenance ? palette.border : color.withValues(alpha: 0.55),
+                    width: 1,
+                  ),
+                  color: slot.isMaintenance
+                      ? Colors.transparent
+                      : color.withValues(alpha: 0.06),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          slot.slotId,
+                          style: AppTheme.monoStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                            color: palette.textStrong,
+                          ),
+                        ),
+                        if (slot.type == SlotType.evCharging)
+                          const Icon(
+                            Icons.bolt_rounded,
+                            size: 15,
+                            color: Color(0xFF38BDF8),
+                          )
+                        else if (slot.type == SlotType.disabled)
+                          const Icon(
+                            Icons.accessible_rounded,
+                            size: 15,
+                            color: Color(0xFF60A5FA),
+                          )
+                        else if (slot.isMaintenance)
+                          const Icon(
+                            Icons.build_rounded,
+                            size: 14,
+                            color: AppTheme.parqMaintenanceColor,
+                          )
+                        else
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Container(
-                      width: 8,
-                      height: 8,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
+                        color: color.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        statusShort,
+                        style: AppTheme.monoStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: color,
+                        ),
                       ),
                     ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  statusShort,
-                  style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
+                    if (slot.plateNumber != null &&
+                        slot.plateNumber!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        slot.plateNumber!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.monoStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (slot.plateNumber != null &&
-                  slot.plateNumber!.trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(
-                  slot.plateNumber!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppTheme.parqFontFamily,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textMuted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
             ],
           ),
         ),

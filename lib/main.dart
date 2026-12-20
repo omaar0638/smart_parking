@@ -56,6 +56,7 @@ Future<void> main() async {
       initializationError: initializationError,
       persistPreferences: true,
       initialLanguageCode: initialLanguageCode,
+      initialLanguagePreference: savedLanguageCode ?? 'auto',
     ),
   );
 }
@@ -77,6 +78,9 @@ class SmartParkingApp extends StatefulWidget {
   /// Optional resolved startup language code (`en`, `ar`, or `tr`).
   final String? initialLanguageCode;
 
+  /// Optional stored language preference (`'auto'`, `'en'`, `'ar'`, or `'tr'`).
+  final String? initialLanguagePreference;
+
   /// Optional injected [AuthService] for deterministic tests.
   final AuthService? authService;
 
@@ -88,6 +92,7 @@ class SmartParkingApp extends StatefulWidget {
     this.enableNativeMapView = true,
     this.persistPreferences = false,
     this.initialLanguageCode,
+    this.initialLanguagePreference,
     this.authService,
   });
 
@@ -95,20 +100,32 @@ class SmartParkingApp extends StatefulWidget {
   State<SmartParkingApp> createState() => _SmartParkingAppState();
 }
 
-class _SmartParkingAppState extends State<SmartParkingApp> {
+class _SmartParkingAppState extends State<SmartParkingApp>
+    with WidgetsBindingObserver {
   late final AppStateController _appStateController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _appStateController = AppStateController(
       persistToStorage: widget.persistPreferences,
       initialLanguageCode: widget.initialLanguageCode,
+      initialLanguagePreference: widget.initialLanguagePreference,
     );
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    final activeLocale = (locales != null && locales.isNotEmpty)
+        ? locales.first
+        : WidgetsBinding.instance.platformDispatcher.locale;
+    _appStateController.syncDeviceLocale(activeLocale);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _appStateController.dispose();
     super.dispose();
   }
@@ -117,6 +134,12 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
   Widget build(BuildContext context) {
     final hasActiveFirebaseApp =
         widget.firebaseInitialized && Firebase.apps.isNotEmpty;
+
+    final authGate = AuthRoutingGate(
+      firebaseAvailable: hasActiveFirebaseApp,
+      authService: widget.authService,
+      enableNativeMapView: widget.enableNativeMapView,
+    );
 
     return AppStateScope(
       controller: _appStateController,
@@ -127,8 +150,14 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
           return MaterialApp(
             title: l10n.t('appTitle'),
             debugShowCheckedModeBanner: false,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
+            theme: AppTheme.themeFor(
+              Brightness.light,
+              languageCode: _appStateController.languageCode,
+            ),
+            darkTheme: AppTheme.themeFor(
+              Brightness.dark,
+              languageCode: _appStateController.languageCode,
+            ),
             themeMode: _appStateController.themeMode,
             locale: _appStateController.locale,
             supportedLocales: AppLocalizations.supportedLocales,
@@ -139,13 +168,7 @@ class _SmartParkingAppState extends State<SmartParkingApp> {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: SplashScreen(
-              nextScreen: AuthRoutingGate(
-                firebaseAvailable: hasActiveFirebaseApp,
-                authService: widget.authService,
-                enableNativeMapView: widget.enableNativeMapView,
-              ),
-            ),
+            home: ParqSplashScreen(nextScreen: authGate),
           );
         },
       ),
@@ -180,6 +203,7 @@ class AuthRoutingGate extends StatefulWidget {
 class _AuthRoutingGateState extends State<AuthRoutingGate>
     with WidgetsBindingObserver {
   UserModel? _localSessionUser;
+  UserModel? _localGuestUser;
   String? _syncedPresenceUid;
   String? _lastAuthUid;
   AuthService? _ownedAuthService;
@@ -305,10 +329,16 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
 
       return LoginScreen(
         firebaseAvailable: false,
+        enableNativeMapView: widget.enableNativeMapView,
         onSignedIn: (user) {
           if (user == null) return;
           setState(() {
             _localSessionUser = user;
+          });
+        },
+        onGuestSignedIn: (guest) {
+          setState(() {
+            _localSessionUser = guest;
           });
         },
       );
@@ -330,11 +360,32 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
           _syncedPresenceUid = null;
           _profileFutureUid = null;
           _profileFuture = null;
+          if (_localGuestUser != null) {
+            return MainShellScreen(
+              firebaseAvailable: widget.firebaseAvailable,
+              currentUserProfile: _localGuestUser,
+              enableNativeMapView: widget.enableNativeMapView,
+              onSignedOut: () {
+                AppStateScope.maybeOf(context)?.resetUserSession();
+                setState(() {
+                  _localGuestUser = null;
+                });
+              },
+            );
+          }
           return LoginScreen(
             authService: _authService,
             firebaseAvailable: widget.firebaseAvailable,
+            enableNativeMapView: widget.enableNativeMapView,
+            onGuestSignedIn: (guest) {
+              setState(() {
+                _localGuestUser = guest;
+              });
+            },
           );
         }
+
+        _localGuestUser = null;
 
         _scheduleSessionResetIfUserChanged(firebaseUser.uid);
         _syncInitialPresence(firebaseUser);
