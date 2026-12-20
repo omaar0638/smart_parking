@@ -288,6 +288,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('\$9.00'), findsOneWidget);
 
+      await tester.enterText(
+        find.byKey(const Key('vehicle_plate_field')),
+        '06PARQ01',
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm_booking_button')));
       await tester.pumpAndSettle();
 
@@ -1025,26 +1030,23 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Book Slot'));
       await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('vehicle_plate_field')),
+        '06PARQ02',
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm_booking_button')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('return_to_slots_button')));
       await tester.pumpAndSettle();
 
-      // Switch to My Bookings tab and confirm active pass + seeded past reservation appear.
+      // Switch to My Bookings tab and confirm active pass appears (no fake seeded history).
       await tester.tap(find.text('My Bookings'));
       await tester.pumpAndSettle();
 
       expect(find.text('Active Passes (1)'), findsOneWidget);
       expect(find.text('A01 (lot_01)'), findsOneWidget);
-
-      await tester.scrollUntilVisible(
-        find.text('Completed & Past (1)'),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Completed & Past (1)'), findsOneWidget);
-      expect(find.text('B04'), findsOneWidget);
+      expect(find.text('Completed & Past (1)'), findsNothing);
 
       // End the active parking session and verify the slot returns to vacant state.
       final releaseButton = find.text('End Parking & Release Spot').first;
@@ -1130,15 +1132,19 @@ void main() {
       expect(find.text('34EV777'), findsOneWidget);
       expect(find.text('Work EV'), findsOneWidget);
 
-      // 3. Payment Methods - verify clean SmartPark Wallet label (no "Wallet Wallet") & Add Mock Card
+      // 3. Payment Methods - starts empty with no fake card, then adds a masked card
       await tester.scrollUntilVisible(
         find.byKey(const Key('add_payment_card_button')),
         200,
         scrollable: settingsScrollable,
       );
       await tester.pumpAndSettle();
+      expect(find.textContaining('4242'), findsNothing);
       expect(find.textContaining('Wallet Wallet'), findsNothing);
-      expect(find.text('SmartPark Wallet • Balance \$48.50'), findsOneWidget);
+      expect(
+        find.text('No saved payment methods yet. Add a card for faster checkout.'),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('add_payment_card_button')));
       await tester.pumpAndSettle();

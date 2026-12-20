@@ -1,8 +1,10 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../models/booking_model.dart';
 import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
@@ -52,6 +54,9 @@ class MainShellScreen extends StatefulWidget {
   /// Optional signed-in or demo [UserModel] profile.
   final UserModel? currentUserProfile;
 
+  /// Optional live [FirebaseAuth] user used to hydrate display name, email, and photo.
+  final User? currentFirebaseUser;
+
   /// Optional callback invoked when the user signs out.
   final VoidCallback? onSignedOut;
 
@@ -72,6 +77,7 @@ class MainShellScreen extends StatefulWidget {
     this.authService,
     this.firebaseAvailable = true,
     this.currentUserProfile,
+    this.currentFirebaseUser,
     this.onSignedOut,
     this.enableNativeMapView = true,
     this.nowProvider,
@@ -96,15 +102,32 @@ class _MainShellScreenState extends State<MainShellScreen> {
       if (!mounted) {
         return;
       }
-      AppStateScope.maybeOf(context)?.syncFromUser(widget.currentUserProfile);
+      AppStateScope.maybeOf(context)?.syncFromUser(
+        widget.currentUserProfile,
+        firebaseUser: widget.currentFirebaseUser,
+      );
     });
   }
 
   @override
   void didUpdateWidget(covariant MainShellScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.currentUserProfile?.uid != widget.currentUserProfile?.uid) {
-      AppStateScope.maybeOf(context)?.syncFromUser(widget.currentUserProfile);
+    if (oldWidget.currentUserProfile?.uid != widget.currentUserProfile?.uid ||
+        oldWidget.currentUserProfile?.fullName !=
+            widget.currentUserProfile?.fullName ||
+        oldWidget.currentUserProfile?.phone !=
+            widget.currentUserProfile?.phone ||
+        oldWidget.currentUserProfile?.plateNumber !=
+            widget.currentUserProfile?.plateNumber ||
+        oldWidget.currentFirebaseUser?.uid != widget.currentFirebaseUser?.uid ||
+        oldWidget.currentFirebaseUser?.displayName !=
+            widget.currentFirebaseUser?.displayName ||
+        oldWidget.currentFirebaseUser?.photoURL !=
+            widget.currentFirebaseUser?.photoURL) {
+      AppStateScope.maybeOf(context)?.syncFromUser(
+        widget.currentUserProfile,
+        firebaseUser: widget.currentFirebaseUser,
+      );
     }
   }
 
@@ -125,6 +148,16 @@ class _MainShellScreenState extends State<MainShellScreen> {
     setState(() {
       _selectedIndex = index;
       _lastBackPressedAt = null;
+    });
+  }
+
+  void _handleRebook(BookingModel booking) {
+    _openTab(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      _mapBackController.openLotForRebook(booking);
     });
   }
 
@@ -219,6 +252,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 parkingService: widget.parkingService,
                 firebaseAvailable: widget.firebaseAvailable,
                 onBrowseParking: () => _openTab(0),
+                onRebook: _handleRebook,
               ),
               SettingsScreen(
                 authService: widget.authService,

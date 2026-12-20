@@ -26,6 +26,12 @@ class SlotMapScreen extends StatefulWidget {
   /// Whether Firebase Realtime Database is initialized on this device.
   final bool firebaseAvailable;
 
+  /// Optional preferred bay ID hint (for example, when re-booking a past spot).
+  final String? initialSlotId;
+
+  /// Optional license plate hint forwarded to [BookingScreen].
+  final String? initialPlateNumber;
+
   /// Creates a [SlotMapScreen].
   const SlotMapScreen({
     super.key,
@@ -33,6 +39,8 @@ class SlotMapScreen extends StatefulWidget {
     this.lot,
     this.parkingService,
     this.firebaseAvailable = true,
+    this.initialSlotId,
+    this.initialPlateNumber,
   });
 
   @override
@@ -108,6 +116,32 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
     });
   }
 
+  bool _appliedInitialSlotHint = false;
+
+  void _maybeApplyInitialSlotHint(List<ParkingSlotModel> slots) {
+    if (_appliedInitialSlotHint) {
+      return;
+    }
+    final hint = widget.initialSlotId?.trim().toUpperCase();
+    if (hint == null || hint.isEmpty) {
+      _appliedInitialSlotHint = true;
+      return;
+    }
+    _appliedInitialSlotHint = true;
+    for (final slot in slots) {
+      if (slot.slotId.trim().toUpperCase() == hint && slot.isAvailable) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _selectedSlotId == null) {
+            setState(() {
+              _selectedSlotId = slot.slotId;
+            });
+          }
+        });
+        break;
+      }
+    }
+  }
+
   void _openBookingForSlot(ParkingSlotModel slot) {
     final appState = AppStateScope.maybeOf(context);
     Navigator.of(context).push<void>(
@@ -118,6 +152,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
           lotName: widget.lot?.name,
           pricePerHour: _hourlyRate,
           slotType: slot.type,
+          initialPlateNumber: widget.initialPlateNumber,
           parkingService: widget.parkingService,
           firebaseAvailable: _useLiveStream,
           onSlotStatusChanged: (newStatus) {
@@ -271,6 +306,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
     String? statusNote,
     VoidCallback? onRetry,
   }) {
+    _maybeApplyInitialSlotHint(slots);
     final activeSelection = _resolveActiveSelection(slots);
 
     return Column(

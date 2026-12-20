@@ -80,6 +80,29 @@ service cloud.firestore {
           && data.endTime > data.startTime;
     }
 
+    function isValidTerminalBookingUserUpdate() {
+      let data = request.resource.data;
+      let prev = resource.data;
+      let changedKeys = data.diff(prev).affectedKeys();
+      return prev.userId == request.auth.uid
+          && prev.bookingStatus in ['completed', 'cancelled', 'expired']
+          && changedKeys.hasOnly(['hiddenByUser', 'hiddenAt', 'userNote'])
+          && data.userId == prev.userId
+          && data.lotId == prev.lotId
+          && data.slotId == prev.slotId
+          && data.startTime == prev.startTime
+          && data.endTime == prev.endTime
+          && data.totalPrice == prev.totalPrice
+          && data.bookingStatus == prev.bookingStatus
+          && (!('status' in prev) || data.status == prev.status)
+          && (!('plateNumber' in prev) || data.plateNumber == prev.plateNumber)
+          && (!('createdAt' in prev) || data.createdAt == prev.createdAt)
+          && (!('hiddenByUser' in data) || data.hiddenByUser is bool)
+          && (!('hiddenAt' in data) || data.hiddenAt == null || data.hiddenAt is timestamp)
+          && (!('userNote' in data)
+              || (data.userNote is string && data.userNote.size() <= 120));
+    }
+
     match /users/{uid} {
       allow get: if isSelf(uid) || isOwner();
       allow list: if isOwner();
@@ -114,7 +137,9 @@ service cloud.firestore {
       allow read: if isOwner()
           || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isOwner() || (isSignedIn() && isValidNewBooking());
-      allow update: if isOwner() || (isSignedIn() && isValidBookingUpdate());
+      allow update: if isOwner()
+          || (isSignedIn()
+              && (isValidBookingUpdate() || isValidTerminalBookingUserUpdate()));
       allow delete: if isOwner();
     }
 

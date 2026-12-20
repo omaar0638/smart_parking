@@ -88,6 +88,16 @@ class BookingModel {
   /// Timestamp when the booking record was created.
   final DateTime createdAt;
 
+  /// Whether the booking owner hid/archived this terminal booking from their
+  /// personal `My Bookings` history without deleting the underlying record.
+  final bool hiddenByUser;
+
+  /// Optional timestamp recorded when the user hid/archived this booking.
+  final DateTime? hiddenAt;
+
+  /// Optional short personal note attached by the booking owner (max 120 chars).
+  final String userNote;
+
   /// Creates a [BookingModel] instance.
   const BookingModel({
     required this.bookingId,
@@ -103,6 +113,9 @@ class BookingModel {
     this.plateNumber = '',
     this.paymentMethod = '',
     required this.createdAt,
+    this.hiddenByUser = false,
+    this.hiddenAt,
+    this.userNote = '',
   });
 
   /// Creates a [BookingModel] from a Firestore document snapshot.
@@ -147,6 +160,9 @@ class BookingModel {
           map['payment_method']?.toString() ??
           '',
       createdAt: _parseDateTime(map['createdAt'] ?? map['created_at']),
+      hiddenByUser: map['hiddenByUser'] == true,
+      hiddenAt: _parseNullableDateTime(map['hiddenAt']),
+      userNote: (map['userNote']?.toString() ?? '').trim(),
     );
   }
 
@@ -166,8 +182,14 @@ class BookingModel {
       'plateNumber': plateNumber,
       'paymentMethod': paymentMethod,
       'createdAt': Timestamp.fromDate(createdAt.toUtc()),
+      'hiddenByUser': hiddenByUser,
+      if (hiddenAt != null) 'hiddenAt': Timestamp.fromDate(hiddenAt!.toUtc()),
+      if (userNote.isNotEmpty) 'userNote': userNote,
     };
   }
+
+  /// Whether this booking is in a terminal state (`completed`, `cancelled`, or `expired`).
+  bool get isTerminal => bookingStatus != BookingStatus.active;
 
   /// Returns a copy of this [BookingModel] with updated fields.
   BookingModel copyWith({
@@ -184,6 +206,10 @@ class BookingModel {
     String? plateNumber,
     String? paymentMethod,
     DateTime? createdAt,
+    bool? hiddenByUser,
+    DateTime? hiddenAt,
+    bool clearHiddenAt = false,
+    String? userNote,
   }) {
     return BookingModel(
       bookingId: bookingId ?? this.bookingId,
@@ -199,6 +225,9 @@ class BookingModel {
       plateNumber: plateNumber ?? this.plateNumber,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       createdAt: createdAt ?? this.createdAt,
+      hiddenByUser: hiddenByUser ?? this.hiddenByUser,
+      hiddenAt: clearHiddenAt ? null : (hiddenAt ?? this.hiddenAt),
+      userNote: userNote ?? this.userNote,
     );
   }
 
@@ -221,6 +250,11 @@ class BookingModel {
   }
 
   static DateTime _parseDateTime(dynamic value) {
+    return _parseNullableDateTime(value) ?? DateTime.now().toUtc();
+  }
+
+  static DateTime? _parseNullableDateTime(dynamic value) {
+    if (value == null) return null;
     if (value is DateTime) return value.toUtc();
     if (value is Timestamp) return value.toDate().toUtc();
     if (value is int) {
@@ -230,7 +264,7 @@ class BookingModel {
       final parsed = DateTime.tryParse(value);
       if (parsed != null) return parsed.toUtc();
     }
-    return DateTime.now().toUtc();
+    return null;
   }
 
   @override

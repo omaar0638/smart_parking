@@ -30,6 +30,18 @@ class BookingService {
   /// Default arrival grace period before an unused active booking expires.
   static const Duration gracePeriod = Duration(minutes: 15);
 
+  /// Maximum allowed length for a user's personal note on a past booking.
+  static const int maxUserNoteLength = 120;
+
+  /// Normalizes and caps a personal note attached to a terminal booking.
+  static String sanitizeUserNote(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[\x00-\x1F\x7F]+'), ' ').trim();
+    if (cleaned.length <= maxUserNoteLength) {
+      return cleaned;
+    }
+    return cleaned.substring(0, maxUserNoteLength).trimRight();
+  }
+
   final FirebaseFirestore? _injectedFirestore;
   final FirebaseDatabase? _injectedDatabase;
 
@@ -701,21 +713,123 @@ class BookingService {
     return BookingModel.fromFirestore(doc);
   }
 
-  /// Streams all bookings belonging to [userId], ordered newest first.
-  Stream<List<BookingModel>> streamUserBookings(String userId) {
+  /// Streams bookings belonging to [userId], ordered newest first.
+  ///
+  /// When [includeHidden] is `false` (default for driver `My Bookings`),
+  /// terminal bookings soft-deleted by the user (`hiddenByUser == true`) are
+  /// excluded without ever deleting Firestore documents.
+  Stream<List<BookingModel>> streamUserBookings(
+    String userId, {
+    bool includeHidden = false,
+  }) {
     return _firestore
         .collection(bookingsCollection)
         .where('userId', isEqualTo: userId)
         .snapshots()
         .map((snapshot) {
-          final bookings =
-              snapshot.docs.map(BookingModel.fromFirestore).toList();
+          final bookings = snapshot.docs
+              .map(BookingModel.fromFirestore)
+              .where((b) => includeHidden || !b.hiddenByUser)
+              .toList();
           bookings.sort((a, b) => b.createdAt.compareTo(a.createdAt));
           return bookings;
         });
   }
 
+  /// Soft-deletes (archives) or restores terminal bookings for the owning user
+  /// by updating only `hiddenByUser` and `hiddenAt`.
+  ///
+  /// Never calls `.delete()` so Owner/Manager revenue KPIs and audit logs
+  /// remain intact.
+  Future<void> setBookingsHiddenByUser({
+    required Iterable<String> bookingIds,
+    required bool hidden,
+    String? userId,
+  }) async {
+    final uniqueIds = bookingIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (uniqueIds.isEmpty) {
+      return;
+    }
+
+    final validRefs = <DocumentReference<Map<String, dynamic>>>[];
+    for (final bookingId in uniqueIds) {
+      final docRef = _firestore.collection(bookingsCollection).doc(bookingId);
+      final snap = await docRef.get();
+      if (!snap.exists || snap.data() == null) {
+        continue;
+      }
+      final booking = BookingModel.fromFirestore(snap);
+      if (userId != null && userId.isNotEmpty && booking.userId != userId) {
+        throw StateError(
+          'Cannot archive booking $bookingId owned by another account.',
+        );
+      }
+      if (!booking.isTerminal) {
+        throw StateError(
+          'Only completed, cancelled, or expired bookings can be removed from history.',
+        );
+      }
+      validRefs.add(docRef);
+    }
+
+    if (validRefs.isEmpty) {
+      return;
+    }
+
+    const chunkSize = 400;
+    for (var i = 0; i < validRefs.length; i += chunkSize) {
+      final end = (i + chunkSize < validRefs.length)
+          ? i + chunkSize
+          : validRefs.length;
+      final batch = _firestore.batch();
+      for (final ref in validRefs.sublist(i, end)) {
+        batch.update(ref, <String, dynamic>{
+          'hiddenByUser': hidden,
+          'hiddenAt': hidden ? FieldValue.serverTimestamp() : null,
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  /// Updates only the personal `userNote` field on a terminal booking,
+  /// leaving financial, spot, plate, status, and timestamp fields immutable.
+  Future<BookingModel> updateBookingUserNote({
+    required String bookingId,
+    required String note,
+    String? userId,
+  }) async {
+    final sanitized = sanitizeUserNote(note);
+    final docRef = _firestore.collection(bookingsCollection).doc(bookingId);
+    final snap = await docRef.get();
+    if (!snap.exists || snap.data() == null) {
+      throw StateError('Booking $bookingId was not found.');
+    }
+
+    final current = BookingModel.fromFirestore(snap);
+    if (userId != null && userId.isNotEmpty && current.userId != userId) {
+      throw StateError(
+        'Cannot edit note on booking $bookingId owned by another account.',
+      );
+    }
+    if (!current.isTerminal) {
+      throw StateError(
+        'Personal history notes can only be edited on past bookings.',
+      );
+    }
+
+    await docRef.update(<String, dynamic>{
+      'userNote': sanitized,
+    });
+    return current.copyWith(userNote: sanitized);
+  }
+
   /// Streams all bookings across all users and lots, ordered newest first.
+  /// Always includes user-archived (`hiddenByUser == true`) bookings so
+  /// Owner/Manager reporting and audit logs remain complete.
   Stream<List<BookingModel>> streamAllBookings() {
     return _firestore
         .collection(bookingsCollection)

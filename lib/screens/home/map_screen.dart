@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../models/booking_model.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../models/user_model.dart';
@@ -32,12 +33,18 @@ enum LotSortOption {
 }
 
 /// Controller allowing a parent shell's [PopScope] to dismiss active
-/// overlays on [MapScreen] (suggestions, route panel, active search).
+/// overlays on [MapScreen] (suggestions, route panel, active search)
+/// and target a lot when re-booking from past history.
 class MapBackController {
   bool Function()? _onDismissOverlay;
+  void Function(BookingModel booking)? _onRebookBooking;
 
   /// Dismisses the topmost active overlay inside [MapScreen] if present.
   bool dismissActiveOverlay() => _onDismissOverlay?.call() ?? false;
+
+  /// Focuses the lot referenced by [booking] and opens its slot flow, or shows
+  /// a graceful message if the lot is no longer active/available.
+  void openLotForRebook(BookingModel booking) => _onRebookBooking?.call(booking);
 }
 
 /// Global open-source **Parq** map screen powered by `flutter_map` + `latlong2`
@@ -138,6 +145,8 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       <String, List<ParkingSlotModel>>{};
   List<ParkingLotModel> _latestBaseLots = ParkingSeedData.sampleLots;
   List<SearchHistoryEntry> _recentSearches = const <SearchHistoryEntry>[];
+  String? _loadedHistoryScopeKey;
+  int _historyLoadToken = 0;
   List<CachedLotSnapshot> _cachedLotSnapshots = const <CachedLotSnapshot>[];
   DateTime? _cachedLotsUpdatedAt;
   DateTime? _lastLotCacheWriteAt;
@@ -213,9 +222,15 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     super.initState();
     _isOffline = widget.initialOffline;
     widget.backController?._onDismissOverlay = _dismissTopOverlay;
-    unawaited(_loadSearchHistory());
+    widget.backController?._onRebookBooking = _handleRebookBooking;
     unawaited(_loadInitialCache());
     _initFirebaseStreams();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncHistoryScopeAndReloadIfNeeded();
   }
 
   void _initFirebaseStreams() {
@@ -318,9 +333,58 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     }
   }
 
+  ({String? userId, bool isGuest}) _resolveHistoryScope() {
+    final appState = AppStateScope.maybeOf(context);
+    final profile = widget.currentUserProfile;
+    final firebaseUser =
+        (widget.firebaseAvailable && Firebase.apps.isNotEmpty)
+            ? _authService.currentUser
+            : null;
+
+    final isGuest = (appState?.isGuest ?? false) ||
+        (firebaseUser?.isAnonymous ?? false) ||
+        (profile?.directoryRole?.trim().toLowerCase() == 'guest');
+
+    if (isGuest) {
+      return (userId: null, isGuest: true);
+    }
+
+    final candidates = <String?>[
+      appState?.activeUid,
+      profile?.uid,
+      firebaseUser?.uid,
+    ];
+    for (final raw in candidates) {
+      final trimmed = raw?.trim();
+      if (trimmed != null && trimmed.isNotEmpty) {
+        return (userId: trimmed, isGuest: false);
+      }
+    }
+    return (userId: null, isGuest: true);
+  }
+
+  void _syncHistoryScopeAndReloadIfNeeded() {
+    final scope = _resolveHistoryScope();
+    final nextKey = SearchHistoryManager.storageKeyForUser(
+      userId: scope.userId,
+      isGuest: scope.isGuest,
+    );
+    if (_loadedHistoryScopeKey == nextKey) {
+      return;
+    }
+    _loadedHistoryScopeKey = nextKey;
+    _recentSearches = const <SearchHistoryEntry>[];
+    unawaited(_loadSearchHistory());
+  }
+
   Future<void> _loadSearchHistory() async {
-    final loaded = await _historyManager.load();
-    if (!mounted) return;
+    final scope = _resolveHistoryScope();
+    final token = ++_historyLoadToken;
+    final loaded = await _historyManager.load(
+      userId: scope.userId,
+      isGuest: scope.isGuest,
+    );
+    if (!mounted || token != _historyLoadToken) return;
     setState(() {
       _recentSearches = loaded;
     });
@@ -333,7 +397,16 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       if (oldWidget.backController?._onDismissOverlay == _dismissTopOverlay) {
         oldWidget.backController?._onDismissOverlay = null;
       }
+      if (oldWidget.backController?._onRebookBooking == _handleRebookBooking) {
+        oldWidget.backController?._onRebookBooking = null;
+      }
       widget.backController?._onDismissOverlay = _dismissTopOverlay;
+      widget.backController?._onRebookBooking = _handleRebookBooking;
+    }
+    if (oldWidget.currentUserProfile?.uid != widget.currentUserProfile?.uid ||
+        oldWidget.currentUserProfile?.directoryRole !=
+            widget.currentUserProfile?.directoryRole) {
+      _syncHistoryScopeAndReloadIfNeeded();
     }
   }
 
@@ -392,6 +465,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   void dispose() {
     if (widget.backController?._onDismissOverlay == _dismissTopOverlay) {
       widget.backController?._onDismissOverlay = null;
+    }
+    if (widget.backController?._onRebookBooking == _handleRebookBooking) {
+      widget.backController?._onRebookBooking = null;
     }
     _searchDebounce?.cancel();
     _cameraOverpassDebounce?.cancel();
@@ -803,12 +879,17 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return;
     FocusScope.of(context).unfocus();
-    await _executePlaceSearch(trimmed, showErrorSnackBar: true);
+    await _executePlaceSearch(
+      trimmed,
+      showErrorSnackBar: true,
+      saveTopMatchToHistory: true,
+    );
   }
 
   Future<void> _executePlaceSearch(
     String query, {
     required bool showErrorSnackBar,
+    bool saveTopMatchToHistory = false,
   }) async {
     final token = ++_activeSearchToken;
     final langCode = AppLocalizations.of(context).languageCode;
@@ -828,9 +909,32 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     );
     if (!mounted || token != _activeSearchToken) return;
 
+    List<SearchHistoryEntry>? updatedHistory;
+    if (saveTopMatchToHistory && result.places.isNotEmpty) {
+      final top = result.places.first;
+      final scope = _resolveHistoryScope();
+      updatedHistory = await _historyManager.saveEntry(
+        SearchHistoryEntry(
+          query: query,
+          title: top.title,
+          subtitle: top.districtSubtitle ?? top.areaName ?? '',
+          lat: top.lat,
+          lng: top.lng,
+          isParqLot: false,
+          savedAtMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+        userId: scope.userId,
+        isGuest: scope.isGuest,
+      );
+      if (!mounted || token != _activeSearchToken) return;
+    }
+
     setState(() {
       _isSearchingPlaces = false;
       _nominatimPlaces = result.places;
+      if (updatedHistory != null) {
+        _recentSearches = updatedHistory;
+      }
       _showSuggestions = true;
       if (result.isNetworkOffline) {
         _isOffline = true;
@@ -858,6 +962,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _activeSearchToken++;
     _activeRouteToken++;
 
+    final scope = _resolveHistoryScope();
     final updatedHistory = await _historyManager.saveEntry(
       SearchHistoryEntry(
         query: lot.name,
@@ -869,6 +974,8 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         isParqLot: true,
         savedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
+      userId: scope.userId,
+      isGuest: scope.isGuest,
     );
     if (!mounted) return;
 
@@ -902,8 +1009,24 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         await _selectLocalLotFromSearch(matchedLot);
         return;
       }
+
+      // Lot is no longer in the live list: animate cleanly to saved coordinates
+      // without issuing any redundant Nominatim request.
+      FocusScope.of(context).unfocus();
+      _searchDebounce?.cancel();
+      _activeSearchToken++;
+      setState(() {
+        _searchController.text = entry.title;
+        _searchQuery = entry.title;
+        _isSearchExpanded = false;
+        _showSuggestions = false;
+      });
+      _animateCameraTo(entry.lat, entry.lng, zoom: 16.0);
+      return;
     }
 
+    // Coordinates are already saved: animate directly and query nearby parking
+    // via Overpass without issuing a redundant Nominatim search request.
     await _selectPlace(
       NominatimPlace(
         placeId: 'history_${entry.savedAtMs}',
@@ -925,12 +1048,33 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     );
   }
 
-  Future<void> _clearSearchHistory() async {
-    await _historyManager.clear();
+  Future<void> _removeSearchHistoryEntry(SearchHistoryEntry entry) async {
+    final scope = _resolveHistoryScope();
+    final updated = await _historyManager.removeEntry(
+      entry,
+      userId: scope.userId,
+      isGuest: scope.isGuest,
+    );
     if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() {
+      _recentSearches = updated;
+    });
+    _showSnackBar(l10n.t('historyItemRemoved'));
+  }
+
+  Future<void> _clearSearchHistory() async {
+    final scope = _resolveHistoryScope();
+    await _historyManager.clear(
+      userId: scope.userId,
+      isGuest: scope.isGuest,
+    );
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
     setState(() {
       _recentSearches = const <SearchHistoryEntry>[];
     });
+    _showSnackBar(l10n.t('historyCleared'));
   }
 
   Future<void> _selectPlace(NominatimPlace place) async {
@@ -939,6 +1083,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _activeSearchToken++;
     _activeRouteToken++;
 
+    final scope = _resolveHistoryScope();
     final updatedHistory = await _historyManager.saveEntry(
       SearchHistoryEntry(
         query: place.title,
@@ -949,6 +1094,8 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         isParqLot: false,
         savedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
+      userId: scope.userId,
+      isGuest: scope.isGuest,
     );
     if (!mounted) return;
 
@@ -1159,7 +1306,11 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     }
   }
 
-  void _openSlotMap(ParkingLotModel lot) {
+  void _openSlotMap(
+    ParkingLotModel lot, {
+    String? initialSlotId,
+    String? initialPlateNumber,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => SlotMapScreen(
@@ -1167,8 +1318,40 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           lot: lot,
           parkingService: widget.parkingService,
           firebaseAvailable: widget.firebaseAvailable,
+          initialSlotId: initialSlotId,
+          initialPlateNumber: initialPlateNumber,
         ),
       ),
+    );
+  }
+
+  void _handleRebookBooking(BookingModel booking) {
+    if (!mounted) return;
+    final targetId = booking.lotId.trim();
+    final normalizedTarget = ParkingService.normalizeLotId(targetId);
+    ParkingLotModel? matched;
+    for (final lot in _latestBaseLots) {
+      if (lot.id == targetId || lot.id == normalizedTarget) {
+        matched = _syncLot01LiveCounts(lot);
+        break;
+      }
+    }
+    if (matched == null || !matched.isActive) {
+      _showSnackBar(AppLocalizations.of(context).t('rebookLotUnavailable'));
+      return;
+    }
+
+    setState(() {
+      _selectedLotId = matched!.id;
+      _isSearchExpanded = false;
+      _showSuggestions = false;
+    });
+    _animateCameraTo(matched.lat, matched.lng, zoom: 16.0);
+    _openSlotMap(
+      matched,
+      initialSlotId: booking.slotId.isNotEmpty ? booking.slotId : null,
+      initialPlateNumber:
+          booking.plateNumber.isNotEmpty ? booking.plateNumber : null,
     );
   }
 
@@ -1409,6 +1592,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
               onSelectLocalLot: _selectLocalLotFromSearch,
               onSelectExternalPlace: _selectPlace,
               onSelectRecent: _selectRecentHistoryEntry,
+              onRemoveRecent: _removeSearchHistoryEntry,
               onClearHistory: _clearSearchHistory,
             ),
           ),
@@ -2313,6 +2497,7 @@ class _ExpandableSearchOverlay extends StatelessWidget {
   final ValueChanged<ParkingLotModel> onSelectLocalLot;
   final ValueChanged<NominatimPlace> onSelectExternalPlace;
   final ValueChanged<SearchHistoryEntry> onSelectRecent;
+  final ValueChanged<SearchHistoryEntry> onRemoveRecent;
   final VoidCallback onClearHistory;
 
   const _ExpandableSearchOverlay({
@@ -2336,6 +2521,7 @@ class _ExpandableSearchOverlay extends StatelessWidget {
     required this.onSelectLocalLot,
     required this.onSelectExternalPlace,
     required this.onSelectRecent,
+    required this.onRemoveRecent,
     required this.onClearHistory,
   });
 
@@ -2393,28 +2579,41 @@ class _ExpandableSearchOverlay extends StatelessWidget {
     if (showHistorySection) {
       rowEntries.add(
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 8, 4),
           child: Row(
             children: [
+              Icon(
+                Icons.history_rounded,
+                size: 18,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   l10n.t('recentSearches'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.labelLarge?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
               TextButton(
                 key: const Key('clear_search_history_button'),
                 onPressed: onClearHistory,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
                 child: Text(l10n.t('clearHistory')),
               ),
             ],
           ),
         ),
       );
-      for (final entry in recentSearches) {
+      for (var i = 0; i < recentSearches.length; i++) {
+        final entry = recentSearches[i];
         final distKm = ParkingSeedData.distanceInKm(
           fromLat: origin.latitude,
           fromLng: origin.longitude,
@@ -2423,6 +2622,8 @@ class _ExpandableSearchOverlay extends StatelessWidget {
         );
         rowEntries.add(
           ListTile(
+            key: Key('recent_search_item_$i'),
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 6, 0),
             leading: CircleAvatar(
               radius: 18,
               backgroundColor: entry.isParqLot
@@ -2480,14 +2681,45 @@ class _ExpandableSearchOverlay extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   )
                 : null,
-            trailing: Text(
-              _formatDistanceKm(distKm),
-              style: textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontFeatures: AppTheme.tabularFigures,
-              ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _formatDistanceKm(distKm),
+                  style: textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontFeatures: AppTheme.tabularFigures,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                IconButton(
+                  key: Key('remove_search_history_$i'),
+                  tooltip: l10n.t('removeFromHistory'),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  iconSize: 18,
+                  color: colorScheme.onSurfaceVariant,
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => onRemoveRecent(entry),
+                ),
+              ],
             ),
             onTap: () => onSelectRecent(entry),
+          ),
+        );
+      }
+      if (combinedResults.isNotEmpty) {
+        rowEntries.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Divider(
+              height: 1,
+              color: colorScheme.outlineVariant,
+            ),
           ),
         );
       }

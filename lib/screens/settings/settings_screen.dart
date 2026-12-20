@@ -107,6 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       builder: (_) => _EditProfileDialog(
         initialName: appState.fullName,
+        email: appState.email,
         initialPhone: appState.phone,
         initialPlate: appState.defaultPlateNumber,
       ),
@@ -117,7 +118,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
         fullName: result.name,
         phone: result.phone,
         defaultPlateNumber: result.plate,
+        allowEmptyPhone: true,
       );
+      final targetUid = _currentFirebaseUser?.uid ?? appState.activeUid;
+      if (targetUid != null &&
+          targetUid.isNotEmpty &&
+          !appState.isGuest &&
+          (widget.authService != null || _hasLiveFirebase)) {
+        try {
+          await _authService.updateUserProfileFields(
+            uid: targetUid,
+            fullName: result.name,
+            phone: result.phone,
+            plateNumber: result.plate,
+          );
+        } catch (_) {
+          // Local per-UID copy remains persisted; retry Firestore when online.
+        }
+      }
+      if (!mounted) {
+        return;
+      }
       _showSnackBar(AppLocalizations.of(context).t('profileUpdated'));
     }
   }
@@ -249,7 +270,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final parts =
         name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) {
-      return 'D';
+      return '?';
     }
     if (parts.length == 1) {
       return parts.first[0].toUpperCase();
@@ -289,17 +310,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         const SizedBox(height: 12),
                         Row(
                           children: [
-                            CircleAvatar(
-                              radius: 28,
-                              backgroundColor: colorScheme.primaryContainer,
-                              child: Text(
-                                _initials(appState.fullName),
-                                style: TextStyle(
-                                  color: colorScheme.onPrimaryContainer,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 18,
-                                ),
-                              ),
+                            Builder(
+                              builder: (context) {
+                                final displayName =
+                                    appState.fullName.trim().isNotEmpty
+                                        ? appState.fullName.trim()
+                                        : (appState.isGuest
+                                            ? l10n.t('guestProfileName')
+                                            : (appState.email.isNotEmpty
+                                                ? appState.email.split('@').first
+                                                : l10n.t('guestProfileName')));
+                                final photo = appState.photoUrl?.trim() ?? '';
+                                final hasPhoto =
+                                    !appState.isGuest &&
+                                        photo.startsWith('https://');
+                                return CircleAvatar(
+                                  radius: 28,
+                                  backgroundColor: colorScheme.primaryContainer,
+                                  foregroundImage:
+                                      hasPhoto ? NetworkImage(photo) : null,
+                                  onForegroundImageError:
+                                      hasPhoto ? (_, _) {} : null,
+                                  child: Text(
+                                    _initials(displayName),
+                                    style: TextStyle(
+                                      color: colorScheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 18,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -307,23 +348,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    appState.fullName,
+                                    appState.fullName.trim().isNotEmpty
+                                        ? appState.fullName.trim()
+                                        : (appState.isGuest
+                                            ? l10n.t('guestProfileName')
+                                            : (appState.email.isNotEmpty
+                                                ? appState.email.split('@').first
+                                                : l10n.t('guestProfileName'))),
                                     style: textTheme.titleMedium?.copyWith(
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    appState.email,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
+                                  if (!appState.isGuest &&
+                                      appState.email.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      appState.email.trim(),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                   const SizedBox(height: 2),
                                   Text(
-                                    appState.phone,
+                                    appState.phone.trim().isNotEmpty
+                                        ? appState.phone.trim()
+                                        : l10n.t('noPhoneAdded'),
                                     style: textTheme.bodySmall?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
+                                      fontStyle: appState.phone.trim().isEmpty
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
                                     ),
                                   ),
                                 ],
@@ -348,14 +403,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
-                                l10n.defaultPlateLabel(
-                                  appState.defaultPlateNumber,
-                                ),
+                                appState.defaultPlateNumber.isNotEmpty
+                                    ? l10n.defaultPlateLabel(
+                                        appState.defaultPlateNumber,
+                                      )
+                                    : l10n.t('noDefaultPlate'),
                                 style: TextStyle(
                                   color: colorScheme.onSecondaryContainer,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  fontFamily: 'monospace',
+                                  fontFamily:
+                                      appState.defaultPlateNumber.isNotEmpty
+                                          ? 'monospace'
+                                          : null,
                                 ),
                               ),
                             ),
@@ -439,16 +499,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        ...appState.paymentMethods.map(
-                          (method) => _PaymentMethodRow(
-                            method: method,
-                            canRemove: appState.paymentMethods.length > 1,
-                            onSetDefault: () =>
-                                appState.setDefaultPaymentMethod(method.id),
-                            onRemove: () =>
-                                appState.removePaymentMethod(method.id),
+                        if (appState.paymentMethods.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Text(
+                              l10n.t('noPaymentMethods'),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          )
+                        else
+                          ...appState.paymentMethods.map(
+                            (method) => _PaymentMethodRow(
+                              method: method,
+                              canRemove: true,
+                              onSetDefault: () =>
+                                  appState.setDefaultPaymentMethod(method.id),
+                              onRemove: () =>
+                                  appState.removePaymentMethod(method.id),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -985,11 +1056,13 @@ class _ThemeOptionButton extends StatelessWidget {
 
 class _EditProfileDialog extends StatefulWidget {
   final String initialName;
+  final String email;
   final String initialPhone;
   final String initialPlate;
 
   const _EditProfileDialog({
     required this.initialName,
+    required this.email,
     required this.initialPhone,
     required this.initialPlate,
   });
@@ -1031,6 +1104,19 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (widget.email.trim().isNotEmpty) ...[
+                TextFormField(
+                  key: const Key('edit_profile_email_field'),
+                  initialValue: widget.email.trim(),
+                  readOnly: true,
+                  enabled: false,
+                  decoration: InputDecoration(
+                    labelText: l10n.t('accountEmailReadOnly'),
+                    prefixIcon: const Icon(Icons.email_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               TextFormField(
                 key: const Key('edit_profile_name_field'),
                 controller: _nameController,

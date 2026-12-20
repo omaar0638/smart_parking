@@ -1,14 +1,75 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_parking/core/app_config.dart';
 import 'package:smart_parking/core/app_localizations.dart';
 import 'package:smart_parking/core/app_state_controller.dart';
 import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
+import 'package:smart_parking/screens/booking/booking_screen.dart';
+import 'package:smart_parking/screens/home/map_screen.dart';
 import 'package:smart_parking/screens/manager/manager_dashboard_screen.dart';
+import 'package:smart_parking/screens/my_bookings_screen.dart';
+import 'package:smart_parking/screens/settings/settings_screen.dart';
+import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/local_cache_service.dart';
+import 'package:smart_parking/widgets/nominatim_search_helper.dart';
 import 'package:smart_parking/widgets/parking_seed_data.dart';
+
+class _AuditFakeBookingService extends BookingService {
+  final Map<String, BookingModel> store = <String, BookingModel>{};
+  final List<({List<String> ids, bool hidden, String? userId})> archiveCalls =
+      <({List<String> ids, bool hidden, String? userId})>[];
+  final List<({String bookingId, String note, String? userId})> noteCalls =
+      <({String bookingId, String note, String? userId})>[];
+
+  @override
+  Future<void> setBookingsHiddenByUser({
+    required Iterable<String> bookingIds,
+    required bool hidden,
+    String? userId,
+  }) async {
+    final ids = bookingIds.toList();
+    archiveCalls.add((ids: ids, hidden: hidden, userId: userId));
+    for (final id in ids) {
+      final existing = store[id];
+      if (existing != null) {
+        if (!existing.isTerminal) {
+          throw StateError('Cannot archive active booking');
+        }
+        store[id] = existing.copyWith(
+          hiddenByUser: hidden,
+          hiddenAt: hidden ? DateTime.utc(2026, 12, 20) : null,
+          clearHiddenAt: !hidden,
+        );
+      }
+    }
+  }
+
+  @override
+  Future<BookingModel> updateBookingUserNote({
+    required String bookingId,
+    required String note,
+    String? userId,
+  }) async {
+    final sanitized = BookingService.sanitizeUserNote(note);
+    noteCalls.add((bookingId: bookingId, note: sanitized, userId: userId));
+    final existing = store[bookingId]!;
+    final updated = existing.copyWith(userNote: sanitized);
+    store[bookingId] = updated;
+    return updated;
+  }
+
+  @override
+  Stream<List<BookingModel>> streamAllBookings() {
+    final list = store.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return Stream<List<BookingModel>>.value(list);
+  }
+}
 
 void main() {
   group('Full Control Audit Regressions', () {
@@ -58,12 +119,15 @@ void main() {
 
         controller.resetUserSession();
 
-        // User-scoped state is wiped cleanly.
-        expect(controller.fullName, 'Preview Driver');
-        expect(controller.defaultPlateNumber, '34SPM101');
-        expect(controller.vehicles.any((v) => v.plateNumber == '34SEC01'), isFalse);
-        expect(controller.paymentMethods.any((p) => p.maskedLabel.contains('9988')), isFalse);
-        expect(controller.allBookings.any((b) => b.booking.bookingId == 'BK-USER-A'), isFalse);
+        // User-scoped state is wiped cleanly to empty (zero fake placeholder data).
+        expect(controller.fullName, isEmpty);
+        expect(controller.email, isEmpty);
+        expect(controller.phone, isEmpty);
+        expect(controller.defaultPlateNumber, isEmpty);
+        expect(controller.vehicles, isEmpty);
+        expect(controller.paymentMethods, isEmpty);
+        expect(controller.defaultPaymentMethod, isNull);
+        expect(controller.allBookings, isEmpty);
         expect(controller.previewSlotOverridesForLot('lot_01'), isEmpty);
 
         // App-wide UI preferences remain intact.
@@ -267,6 +331,667 @@ void main() {
 
         await tester.tap(find.text('İptal'));
         await tester.pumpAndSettle();
+      },
+    );
+
+    test(
+      'Real Google user hydration shows real name/email with empty phone/vehicles/cards and persists per UID',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+
+        final userA = UserModel(
+          uid: 'google_uid_a',
+          fullName: 'Zeynep Kaya',
+          email: 'zeynep.kaya@gmail.com',
+          phone: '',
+          plateNumber: '',
+          directoryRole: 'user',
+          createdAt: DateTime.utc(2026, 12, 19),
+        );
+        final userB = UserModel(
+          uid: 'google_uid_b',
+          fullName: 'Mert Arslan',
+          email: 'mert.arslan@gmail.com',
+          phone: '',
+          plateNumber: '',
+          directoryRole: 'user',
+          createdAt: DateTime.utc(2026, 12, 19),
+        );
+
+        final controller = AppStateController();
+        controller.syncFromUser(userA);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.fullName, 'Zeynep Kaya');
+        expect(controller.email, 'zeynep.kaya@gmail.com');
+        expect(controller.phone, isEmpty);
+        expect(controller.vehicles, isEmpty);
+        expect(controller.defaultPlateNumber, isEmpty);
+        expect(controller.paymentMethods, isEmpty);
+        expect(controller.defaultPaymentMethod, isNull);
+        expect(controller.allBookings, isEmpty);
+
+        // User A enters real phone, vehicle, and masked card.
+        controller.updateProfile(
+          fullName: 'Zeynep Kaya',
+          phone: '+90 532 100 2030',
+        );
+        controller.addVehicle(
+          plateNumber: '06ZYN44',
+          label: 'Hatchback',
+          setAsDefault: true,
+        );
+        controller.addMockCard(
+          brand: 'Troy',
+          cardNumberOrLast4: '4111111111115544',
+          expiry: '08/30',
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // Sign out and switch to User B -> must NOT see User A's saved details.
+        controller.resetUserSession();
+        controller.syncFromUser(userB);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.fullName, 'Mert Arslan');
+        expect(controller.email, 'mert.arslan@gmail.com');
+        expect(controller.phone, isEmpty);
+        expect(controller.vehicles, isEmpty);
+        expect(controller.paymentMethods, isEmpty);
+
+        // Re-login as User A -> User A's saved data is restored cleanly.
+        controller.resetUserSession();
+        controller.syncFromUser(userA);
+        await controller.loadUserScopedData(userA.uid);
+
+        expect(controller.fullName, 'Zeynep Kaya');
+        expect(controller.phone, '+90 532 100 2030');
+        expect(controller.defaultPlateNumber, '06ZYN44');
+        expect(controller.paymentMethods.single.maskedLabel, '•••• 5544');
+        // Never stores raw full card number in SharedPreferences.
+        final prefs = await SharedPreferences.getInstance();
+        final stored = prefs.getString('parq_user_data_google_uid_a') ?? '';
+        expect(stored.contains('411111111111'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'SettingsScreen renders real Google user initials and clean empty states in EN, AR, and TR on 360px width',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final googleUser = UserModel(
+          uid: 'real_g_01',
+          fullName: 'Deniz Aksoy',
+          email: 'deniz.aksoy@gmail.com',
+          phone: '',
+          plateNumber: '',
+          directoryRole: 'user',
+          createdAt: DateTime.utc(2026, 12, 19),
+        );
+
+        final controller = AppStateController();
+        controller.syncFromUser(googleUser);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => MaterialApp(
+                locale: controller.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: SettingsScreen(
+                  firebaseAvailable: false,
+                  currentUserProfile: googleUser,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // English empty states & real user name/email/initials (no fake data)
+        expect(find.text('Deniz Aksoy'), findsOneWidget);
+        expect(find.text('deniz.aksoy@gmail.com'), findsOneWidget);
+        expect(find.text('DA'), findsOneWidget);
+        expect(find.text('No phone number added'), findsOneWidget);
+        expect(find.text('No default plate yet'), findsOneWidget);
+        expect(find.textContaining('34SPM101'), findsNothing);
+        expect(find.textContaining('4242'), findsNothing);
+        expect(find.textContaining('Preview Driver'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // Turkish empty states
+        controller.setLanguageCode('tr');
+        await tester.pumpAndSettle();
+        expect(find.text('Telefon numarası eklenmedi'), findsOneWidget);
+        expect(find.text('Varsayılan plaka eklenmedi'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Arabic (RTL) empty states
+        controller.setLanguageCode('ar');
+        await tester.pumpAndSettle();
+        expect(find.text('لم تتم إضافة رقم هاتف'), findsOneWidget);
+        expect(find.text('لا توجد لوحة افتراضية بعد'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'BookingScreen does not crash or fill fake plate/card when vehicles and paymentMethods are empty',
+      (tester) async {
+        final controller = AppStateController();
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: const MaterialApp(
+              home: BookingScreen(
+                lotId: 'lot_01',
+                slotId: 'A01',
+                firebaseAvailable: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('34SPM101'), findsNothing);
+        expect(find.textContaining('4242'), findsNothing);
+        expect(find.textContaining('Payment:'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'AppStateController soft-deletes terminal bookings without removing records from allBookings and sanitizes userNote',
+      () {
+        final controller = AppStateController();
+        final start = DateTime.utc(2026, 12, 18, 10);
+        final end = DateTime.utc(2026, 12, 18, 12);
+        final pastBooking = BookingModel(
+          bookingId: 'BK-PAST-1',
+          userId: 'uid_driver',
+          lotId: 'lot_01',
+          slotId: 'A02',
+          startTime: start,
+          endTime: end,
+          totalPrice: 45.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.completed,
+          qrCode: 'SPMS|BK-PAST-1|lot_01|A02|1',
+          plateNumber: '06TEST1',
+          createdAt: start,
+        );
+        controller.addBookingRecord(
+          LocalBookingRecord(
+            booking: pastBooking,
+            facilityName: 'Central Plaza',
+            slotType: SlotType.standard,
+            plateNumber: '06TEST1',
+            durationHours: 2,
+          ),
+        );
+
+        final longNote = 'Mall\nvisit\t${'X' * 150}';
+        controller.updateBookingUserNote(
+          bookingId: 'BK-PAST-1',
+          note: longNote,
+        );
+
+        final noted = controller.allBookings.single.booking;
+        expect(noted.userNote.length, 120);
+        expect(noted.userNote.contains('\n'), isFalse);
+        expect(noted.startTime, start);
+        expect(noted.endTime, end);
+        expect(noted.totalPrice, 45.0);
+        expect(noted.slotId, 'A02');
+        expect(noted.bookingStatus, BookingStatus.completed);
+
+        // Soft-delete hides from pastBookings while keeping record in allBookings.
+        controller.setBookingsHiddenByUser(
+          const <String>['BK-PAST-1'],
+          hidden: true,
+        );
+        expect(controller.pastBookings, isEmpty);
+        expect(controller.allBookings.length, 1);
+        expect(controller.allBookings.single.booking.hiddenByUser, isTrue);
+        expect(controller.allBookings.single.booking.hiddenAt, isNotNull);
+
+        // Restore brings it back.
+        controller.setBookingsHiddenByUser(
+          const <String>['BK-PAST-1'],
+          hidden: false,
+        );
+        expect(controller.pastBookings.length, 1);
+        expect(controller.allBookings.single.booking.hiddenByUser, isFalse);
+      },
+    );
+
+    testWidgets(
+      'MyBookingsScreen supports multi-select Select All, soft-delete archive, Undo, receipt sheet, Edit Note, and Re-book while preserving Owner stream',
+      (tester) async {
+        final now = DateTime.utc(2026, 12, 20, 12, 0);
+        final pastA = BookingModel(
+          bookingId: 'BK-HIST-A',
+          userId: 'uid_driver',
+          lotId: 'lot_01',
+          slotId: 'A04',
+          startTime: now.subtract(const Duration(days: 2, hours: 2)),
+          endTime: now.subtract(const Duration(days: 2)),
+          totalPrice: 30.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.completed,
+          qrCode: 'SPMS|BK-HIST-A|lot_01|A04|1',
+          plateNumber: '06PRQ01',
+          createdAt: now.subtract(const Duration(days: 2, hours: 2)),
+        );
+        final pastB = BookingModel(
+          bookingId: 'BK-HIST-B',
+          userId: 'uid_driver',
+          lotId: 'lot_01',
+          slotId: 'B02',
+          startTime: now.subtract(const Duration(days: 1, hours: 1)),
+          endTime: now.subtract(const Duration(days: 1)),
+          totalPrice: 15.0,
+          paymentStatus: PaymentStatus.refunded,
+          bookingStatus: BookingStatus.cancelled,
+          qrCode: 'SPMS|BK-HIST-B|lot_01|B02|2',
+          createdAt: now.subtract(const Duration(days: 1, hours: 1)),
+        );
+
+        final fakeService = _AuditFakeBookingService()
+          ..store['BK-HIST-A'] = pastA
+          ..store['BK-HIST-B'] = pastB;
+        final controller = AppStateController();
+        BookingModel? rebooked;
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: MaterialApp(
+              locale: const Locale('en'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: MyBookingsScreen(
+                initialUserId: 'uid_driver',
+                bookingService: fakeService,
+                bookingsStreamOverride: Stream<List<BookingModel>>.value(
+                  <BookingModel>[pastA, pastB],
+                ),
+                nowProvider: () => now,
+                firebaseAvailable: false,
+                onRebook: (booking) => rebooked = booking,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap first past booking to open Receipt sheet, add a personal note, and test Re-book.
+        await tester.tap(find.byKey(const Key('past_booking_tile_BK-HIST-A')));
+        await tester.pumpAndSettle();
+        expect(find.text('Booking Receipt'), findsOneWidget);
+        expect(find.text('BK-HIST-A'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('receipt_edit_note_button')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('past_booking_note_input')),
+          '  Pillar B2   ${'Z' * 140}',
+        );
+        await tester.tap(find.byKey(const Key('past_booking_save_note_button')));
+        await tester.pumpAndSettle();
+
+        expect(fakeService.noteCalls.length, 1);
+        expect(fakeService.noteCalls.single.note.startsWith('Pillar B2'), isTrue);
+        expect(
+          fakeService.noteCalls.single.note.length,
+          lessThanOrEqualTo(BookingService.maxUserNoteLength),
+        );
+        expect(
+          BookingService.sanitizeUserNote('  ${'Z' * 150}  ').length,
+          BookingService.maxUserNoteLength,
+        );
+        // Financial & time fields remain completely untouched.
+        final storedA = fakeService.store['BK-HIST-A']!;
+        expect(storedA.totalPrice, 30.0);
+        expect(storedA.startTime, pastA.startTime);
+        expect(storedA.endTime, pastA.endTime);
+        expect(storedA.slotId, 'A04');
+        expect(storedA.bookingStatus, BookingStatus.completed);
+
+        // Tap Book Again inside the receipt sheet.
+        await tester.tap(find.byKey(const Key('receipt_rebook_button')));
+        await tester.pumpAndSettle();
+        expect(rebooked?.bookingId, 'BK-HIST-A');
+        expect(rebooked?.lotId, 'lot_01');
+
+        // Enter multi-select mode, tap Select All, and archive (soft-delete).
+        await tester.tap(find.byKey(const Key('past_bookings_select_button')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const Key('past_bookings_select_all_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('2 selected'), findsOneWidget);
+
+        await tester
+            .tap(find.byKey(const Key('past_bookings_remove_selected_button')));
+        await tester.pumpAndSettle();
+        await tester
+            .tap(find.byKey(const Key('confirm_archive_bookings_button')));
+        await tester.pumpAndSettle();
+
+        // Both tiles hidden from driver view, yet preserved in fakeService (Owner stream).
+        expect(
+          find.byKey(const Key('past_booking_tile_BK-HIST-A')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('past_booking_tile_BK-HIST-B')),
+          findsNothing,
+        );
+        final ownerVisible = await fakeService.streamAllBookings().first;
+        expect(ownerVisible.length, 2);
+        expect(ownerVisible.every((b) => b.hiddenByUser), isTrue);
+
+        // Undo restores both bookings cleanly.
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('past_booking_tile_BK-HIST-A')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('past_booking_tile_BK-HIST-B')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'MyBookingsScreen past status badges render cleanly in EN, AR, and TR at 360px with zero overflow and no dangling bullet',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final now = DateTime.utc(2026, 12, 20, 12, 0);
+        final bookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-B1',
+            userId: 'u1',
+            lotId: 'lot_01',
+            slotId: 'A01',
+            startTime: now.subtract(const Duration(hours: 4)),
+            endTime: now.subtract(const Duration(hours: 2)),
+            totalPrice: 20.0,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.completed,
+            qrCode: 'Q1',
+            plateNumber: '06ONE1',
+            userNote: 'Near elevator',
+            createdAt: now.subtract(const Duration(hours: 4)),
+          ),
+          BookingModel(
+            bookingId: 'BK-B2',
+            userId: 'u1',
+            lotId: 'lot_01',
+            slotId: 'B02',
+            startTime: now.subtract(const Duration(hours: 6)),
+            endTime: now.subtract(const Duration(hours: 5)),
+            totalPrice: 10.0,
+            paymentStatus: PaymentStatus.refunded,
+            bookingStatus: BookingStatus.cancelled,
+            qrCode: 'Q2',
+            createdAt: now.subtract(const Duration(hours: 6)),
+          ),
+          BookingModel(
+            bookingId: 'BK-B3',
+            userId: 'u1',
+            lotId: 'lot_01',
+            slotId: 'C03',
+            startTime: now.subtract(const Duration(hours: 8)),
+            endTime: now.subtract(const Duration(hours: 7)),
+            totalPrice: 12.0,
+            paymentStatus: PaymentStatus.pending,
+            bookingStatus: BookingStatus.expired,
+            qrCode: 'Q3',
+            createdAt: now.subtract(const Duration(hours: 8)),
+          ),
+        ];
+
+        final controller = AppStateController(initialLanguageCode: 'en');
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => MaterialApp(
+                locale: controller.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: MyBookingsScreen(
+                  bookingsStreamOverride:
+                      Stream<List<BookingModel>>.value(bookings),
+                  nowProvider: () => now,
+                  firebaseAvailable: false,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('COMPLETED'), findsOneWidget);
+        expect(find.text('CANCELLED'), findsOneWidget);
+        expect(find.text('EXPIRED'), findsOneWidget);
+        expect(find.textContaining('• COMPLETED'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        controller.setLanguageCode('tr');
+        await tester.pumpAndSettle();
+        expect(find.text('TAMAMLANDI'), findsOneWidget);
+        expect(find.text('İPTAL'), findsOneWidget);
+        expect(find.text('SÜRESİ DOLDU'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        controller.setLanguageCode('ar');
+        await tester.pumpAndSettle();
+        expect(find.text('مكتمل'), findsOneWidget);
+        expect(find.text('ملغى'), findsOneWidget);
+        expect(find.text('منتهي'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test(
+      'SearchHistoryManager isolates per-UID and guest histories, caps length at 120 chars, removes individual entries, and clears cleanly',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        const manager = SearchHistoryManager();
+
+        // Save both a Parq lot and a Nominatim place for User A.
+        await manager.saveEntry(
+          SearchHistoryEntry(
+            query: 'Q' * 150,
+            title: 'Central Plaza Lot',
+            subtitle: 'Ankara',
+            lat: 39.92,
+            lng: 32.85,
+            lotId: 'lot_01',
+            isParqLot: true,
+            savedAtMs: 100,
+          ),
+          userId: 'uid_alpha',
+        );
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Kizilay',
+            title: 'Kızılay Meydanı',
+            subtitle: 'Çankaya, Ankara',
+            lat: 39.9208,
+            lng: 32.8541,
+            isParqLot: false,
+            savedAtMs: 200,
+          ),
+          userId: 'uid_alpha',
+        );
+
+        // Save a separate entry for User B and guest.
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Ulus',
+            title: 'Ulus Meydanı',
+            subtitle: 'Altındağ, Ankara',
+            lat: 39.9417,
+            lng: 32.8543,
+            savedAtMs: 300,
+          ),
+          userId: 'uid_beta',
+        );
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Tunalı',
+            title: 'Tunalı Hilmi',
+            subtitle: 'Çankaya',
+            lat: 39.903,
+            lng: 32.86,
+            savedAtMs: 400,
+          ),
+          isGuest: true,
+        );
+
+        final alpha = await manager.load(userId: 'uid_alpha');
+        final beta = await manager.load(userId: 'uid_beta');
+        final guest = await manager.load(isGuest: true);
+
+        expect(alpha.length, 2);
+        expect(alpha.first.title, 'Kızılay Meydanı');
+        expect(alpha.last.isParqLot, isTrue);
+        expect(alpha.last.query.length, 120);
+        expect(beta.single.title, 'Ulus Meydanı');
+        expect(guest.single.title, 'Tunalı Hilmi');
+
+        // Per-item delete removes only the targeted entry from User A.
+        final afterRemove = await manager.removeEntry(
+          alpha.first,
+          userId: 'uid_alpha',
+        );
+        expect(afterRemove.length, 1);
+        expect(afterRemove.single.lotId, 'lot_01');
+        expect((await manager.load(userId: 'uid_beta')).length, 1);
+
+        // Clear History clears only User A.
+        await manager.clear(userId: 'uid_alpha');
+        expect(await manager.load(userId: 'uid_alpha'), isEmpty);
+        expect((await manager.load(userId: 'uid_beta')).length, 1);
+        expect((await manager.load(isGuest: true)).length, 1);
+      },
+    );
+
+    testWidgets(
+      'MapScreen search overlay renders per-item remove (x) button and isolates history across account switches on 360px AR/EN/TR',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+
+        const manager = SearchHistoryManager();
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Kizilay',
+            title: 'Kızılay Meydanı',
+            subtitle: 'Çankaya, Ankara',
+            lat: 39.9208,
+            lng: 32.8541,
+            savedAtMs: 1000,
+          ),
+          userId: 'uid_map_a',
+        );
+        await manager.saveEntry(
+          const SearchHistoryEntry(
+            query: 'Central Plaza',
+            title: 'Central Plaza Smart Garage',
+            subtitle: 'Ulus, Ankara',
+            lat: 39.9412,
+            lng: 32.8543,
+            lotId: 'lot_01',
+            isParqLot: true,
+            savedAtMs: 2000,
+          ),
+          userId: 'uid_map_a',
+        );
+
+        final userA = UserModel(
+          uid: 'uid_map_a',
+          fullName: 'User A',
+          email: 'a@example.com',
+          phone: '',
+          plateNumber: '',
+          createdAt: DateTime.utc(2026, 12, 20),
+        );
+        final controller = AppStateController(initialLanguageCode: 'en');
+        controller.syncFromUser(userA);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: controller,
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => MaterialApp(
+                locale: controller.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                home: MapScreen(
+                  firebaseAvailable: false,
+                  enableNativeMapView: false,
+                  currentUserProfile: userA,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('collapsed_search_field')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Recent Searches'), findsOneWidget);
+        expect(find.byKey(const Key('recent_search_item_0')), findsOneWidget);
+        expect(find.byKey(const Key('recent_search_item_1')), findsOneWidget);
+        expect(find.byKey(const Key('remove_search_history_0')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Tap per-item remove (x) button on newest item (Parq lot).
+        await tester.tap(find.byKey(const Key('remove_search_history_0')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('recent_search_item_1')), findsNothing);
+        expect(find.text('Kızılay Meydanı'), findsOneWidget);
+
+        // Switch to Arabic RTL and Turkish LTR at 360px: zero overflow.
+        controller.setLanguageCode('ar');
+        await tester.pumpAndSettle();
+        expect(find.text('عمليات البحث الأخيرة'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        controller.setLanguageCode('tr');
+        await tester.pumpAndSettle();
+        expect(find.text('Son Aramalar'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
   });

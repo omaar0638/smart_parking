@@ -31,7 +31,7 @@ class BookingScreen extends StatefulWidget {
   /// Physical category of the selected slot.
   final SlotType? slotType;
 
-  /// Optional initial license plate override (defaults to user profile or `34SPM101`).
+  /// Optional initial license plate override (defaults to user profile plate or empty).
   final String? initialPlateNumber;
 
   /// Optional injected [BookingService] instance.
@@ -108,7 +108,7 @@ class _BookingScreenState extends State<BookingScreen> {
   void initState() {
     super.initState();
     _plateController = TextEditingController(
-      text: widget.initialPlateNumber ?? '34SPM101',
+      text: widget.initialPlateNumber ?? '',
     );
     _plateController.addListener(_onPlateChanged);
     _prefillUserPlate();
@@ -215,13 +215,13 @@ class _BookingScreenState extends State<BookingScreen> {
     final canReadAuth = widget.authService != null ||
         (widget.firebaseAvailable && Firebase.apps.isNotEmpty);
     if (!canReadAuth) {
-      return 'preview_driver_01';
+      return 'guest_local';
     }
     try {
       final auth = widget.authService ?? AuthService();
-      return auth.currentUser?.uid ?? 'preview_driver_01';
+      return auth.currentUser?.uid ?? 'guest_local';
     } catch (_) {
-      return 'preview_driver_01';
+      return 'guest_local';
     }
   }
 
@@ -383,7 +383,7 @@ class _BookingScreenState extends State<BookingScreen> {
           durationHours: _durationHours,
           notes: notes.isEmpty ? null : notes,
           paymentMethodLabel:
-              appState.defaultPaymentMethod.displayName,
+              appState.defaultPaymentMethod?.displayName ?? '',
           persistedInFirestore: persistedInFirestore,
         ),
       );
@@ -871,7 +871,9 @@ class _BookingScreenState extends State<BookingScreen> {
                                     builder: (context) {
                                       final appState =
                                           AppStateScope.maybeOf(context);
-                                      if (appState == null) {
+                                      final defaultPayment =
+                                          appState?.defaultPaymentMethod;
+                                      if (defaultPayment == null) {
                                         return const SizedBox.shrink();
                                       }
                                       return Padding(
@@ -886,7 +888,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                             const SizedBox(width: 6),
                                             Expanded(
                                               child: Text(
-                                                'Payment: ${appState.defaultPaymentMethod.displayName}',
+                                                'Payment: ${defaultPayment.displayName}',
                                                 style: const TextStyle(
                                                   color: CadColors.textMuted,
                                                   fontSize: 12,

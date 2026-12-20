@@ -1287,24 +1287,96 @@ class SearchHistoryEntry {
         'isParqLot': isParqLot,
         'savedAtMs': savedAtMs,
       };
+
+  /// Stable normalized identity key used for deduplication and removal.
+  String get identityKey {
+    if (isParqLot && lotId != null && lotId!.trim().isNotEmpty) {
+      return 'lot:${lotId!.trim().toLowerCase()}';
+    }
+    return 'place:${title.trim().toLowerCase()}';
+  }
 }
 
-/// Persists the most recent [maxEntries] (8) searches in [SharedPreferences].
+/// Persists the most recent [maxEntries] (8) searches per account UID in
+/// [SharedPreferences], keeping guest searches under a separate key.
 class SearchHistoryManager {
-  /// SharedPreferences key storing recent searches JSON array.
+  /// Legacy/default key name kept for backward reference.
   static const String storageKey = 'parq_recent_searches_v1';
 
-  /// Maximum number of saved recent searches.
+  /// Per-UID SharedPreferences prefix (`parq_search_history_<uid>`).
+  static const String userStorageKeyPrefix = 'parq_search_history_';
+
+  /// Isolated SharedPreferences key used for guest or signed-out sessions.
+  static const String guestStorageKey = 'parq_search_history_guest';
+
+  /// Maximum number of saved recent searches per user scope.
   static const int maxEntries = 8;
 
-  /// Creates a [SearchHistoryManager].
-  const SearchHistoryManager();
+  /// Maximum character length preserved for query, title, and subtitle strings.
+  static const int maxQueryLength = 120;
 
-  /// Loads persisted recent searches ordered most-recent first.
-  Future<List<SearchHistoryEntry>> load() async {
+  /// Optional authenticated user ID scoping this manager instance.
+  final String? userId;
+
+  /// Whether this manager instance targets the isolated guest session key.
+  final bool isGuest;
+
+  /// Creates a [SearchHistoryManager] scoped to [userId] (or guest when absent).
+  const SearchHistoryManager({
+    this.userId,
+    this.isGuest = false,
+  });
+
+  /// Resolves the isolated [SharedPreferences] key for [userId] / [isGuest].
+  static String storageKeyForUser({
+    String? userId,
+    bool isGuest = false,
+  }) {
+    if (isGuest) {
+      return guestStorageKey;
+    }
+    final trimmed = userId?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return guestStorageKey;
+    }
+    final safeUid = trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9_\-]'), '_');
+    return '$userStorageKeyPrefix$safeUid';
+  }
+
+  /// Normalizes, strips control characters, and caps [raw] to [maxQueryLength].
+  static String sanitizeText(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'[\x00-\x1F\x7F]+'), ' ').trim();
+    if (cleaned.length <= maxQueryLength) {
+      return cleaned;
+    }
+    return cleaned.substring(0, maxQueryLength).trimRight();
+  }
+
+  static bool _hasValidCoords(double lat, double lng) {
+    return lat.isFinite &&
+        lng.isFinite &&
+        lat >= -90.0 &&
+        lat <= 90.0 &&
+        lng >= -180.0 &&
+        lng <= 180.0;
+  }
+
+  String _resolvedKey({String? userId, bool? isGuest}) {
+    return storageKeyForUser(
+      userId: userId ?? this.userId,
+      isGuest: isGuest ?? this.isGuest,
+    );
+  }
+
+  /// Loads persisted recent searches for the active user scope ordered newest first.
+  Future<List<SearchHistoryEntry>> load({
+    String? userId,
+    bool? isGuest,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(storageKey);
+      final key = _resolvedKey(userId: userId, isGuest: isGuest);
+      final raw = prefs.getString(key);
       if (raw == null || raw.isEmpty) {
         return const <SearchHistoryEntry>[];
       }
@@ -1315,7 +1387,10 @@ class SearchHistoryManager {
       return decoded
           .whereType<Map<String, dynamic>>()
           .map(SearchHistoryEntry.fromJson)
-          .where((e) => e.title.trim().isNotEmpty)
+          .where(
+            (e) =>
+                e.title.trim().isNotEmpty && _hasValidCoords(e.lat, e.lng),
+          )
           .take(maxEntries)
           .toList(growable: false);
     } catch (_) {
@@ -1323,24 +1398,49 @@ class SearchHistoryManager {
     }
   }
 
-  /// Inserts [entry] at the top, deduplicates repeats, and caps at [maxEntries].
-  Future<List<SearchHistoryEntry>> saveEntry(SearchHistoryEntry entry) async {
-    final existing = await load();
+  /// Inserts sanitized [entry] at the top, deduplicates repeats, and caps at [maxEntries].
+  Future<List<SearchHistoryEntry>> saveEntry(
+    SearchHistoryEntry entry, {
+    String? userId,
+    bool? isGuest,
+  }) async {
+    final sanitizedTitle = sanitizeText(entry.title);
+    final sanitizedQuery = sanitizeText(
+      entry.query.trim().isEmpty ? sanitizedTitle : entry.query,
+    );
+    final sanitizedSubtitle = sanitizeText(entry.subtitle);
+    final sanitizedLotId =
+        entry.lotId == null ? null : sanitizeText(entry.lotId!);
+
+    final existing = await load(userId: userId, isGuest: isGuest);
+    if (sanitizedTitle.isEmpty || !_hasValidCoords(entry.lat, entry.lng)) {
+      return existing;
+    }
+
+    final normalizedEntry = SearchHistoryEntry(
+      query: sanitizedQuery,
+      title: sanitizedTitle,
+      subtitle: sanitizedSubtitle,
+      lat: entry.lat,
+      lng: entry.lng,
+      lotId: (sanitizedLotId != null && sanitizedLotId.isNotEmpty)
+          ? sanitizedLotId
+          : null,
+      isParqLot: entry.isParqLot,
+      savedAtMs: entry.savedAtMs,
+    );
+
+    final entryKey = normalizedEntry.identityKey;
     final updated = <SearchHistoryEntry>[
-      entry,
-      ...existing.where((item) {
-        if (entry.lotId != null && item.lotId != null) {
-          return item.lotId != entry.lotId;
-        }
-        return item.title.trim().toLowerCase() !=
-            entry.title.trim().toLowerCase();
-      }),
+      normalizedEntry,
+      ...existing.where((item) => item.identityKey != entryKey),
     ].take(maxEntries).toList(growable: false);
 
     try {
       final prefs = await SharedPreferences.getInstance();
+      final key = _resolvedKey(userId: userId, isGuest: isGuest);
       await prefs.setString(
-        storageKey,
+        key,
         jsonEncode(updated.map((e) => e.toJson()).toList(growable: false)),
       );
     } catch (_) {}
@@ -1348,11 +1448,43 @@ class SearchHistoryManager {
     return updated;
   }
 
-  /// Clears all saved search history entries.
-  Future<void> clear() async {
+  /// Removes a single [entry] from the active user scope's persisted history.
+  Future<List<SearchHistoryEntry>> removeEntry(
+    SearchHistoryEntry entry, {
+    String? userId,
+    bool? isGuest,
+  }) async {
+    final existing = await load(userId: userId, isGuest: isGuest);
+    final targetKey = entry.identityKey;
+    final updated = existing
+        .where((item) => item.identityKey != targetKey)
+        .toList(growable: false);
+
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(storageKey);
+      final key = _resolvedKey(userId: userId, isGuest: isGuest);
+      if (updated.isEmpty) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setString(
+          key,
+          jsonEncode(updated.map((e) => e.toJson()).toList(growable: false)),
+        );
+      }
+    } catch (_) {}
+
+    return updated;
+  }
+
+  /// Clears all saved search history entries for the active user scope.
+  Future<void> clear({
+    String? userId,
+    bool? isGuest,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = _resolvedKey(userId: userId, isGuest: isGuest);
+      await prefs.remove(key);
     } catch (_) {}
   }
 }

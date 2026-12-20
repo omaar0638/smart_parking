@@ -506,9 +506,12 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
           : widget.currentUserProfile!.fullName;
     }
     if (appState != null &&
+        appState.fullName.trim().isNotEmpty &&
         (booking.userId == 'preview_driver_01' ||
             booking.userId == 'demo_driver_01')) {
-      return '${appState.fullName} (${appState.email})';
+      return appState.email.trim().isNotEmpty
+          ? '${appState.fullName.trim()} (${appState.email.trim()})'
+          : appState.fullName.trim();
     }
     return booking.userId.isNotEmpty ? booking.userId : 'Driver';
   }

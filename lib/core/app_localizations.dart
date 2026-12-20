@@ -291,7 +291,47 @@ class AppLocalizations {
     return 'Expires $expiry';
   }
 
-  /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`).
+  /// Formats `Ended {time}` label for past bookings without a dangling bullet.
+  String endedAtLabel(String formattedTime) {
+    if (isArabic) return 'انتهى $formattedTime';
+    if (isTurkish) return 'Bitiş: $formattedTime';
+    return 'Ended $formattedTime';
+  }
+
+  /// Formats `{count} selected` in past bookings selection mode.
+  String selectedCountLabel(int count) {
+    if (isArabic) return '$count محدد';
+    if (isTurkish) return '$count seçili';
+    return '$count selected';
+  }
+
+  /// Formats confirmation message after archiving [count] past bookings.
+  String archivedCountMessage(int count) {
+    if (count == 1) return t('archivedSuccessSingular');
+    if (isArabic) return 'تمت إزالة $count من الحجوزات من السجل.';
+    if (isTurkish) return '$count rezervasyon geçmişten kaldırıldı.';
+    return 'Removed $count bookings from history.';
+  }
+
+  /// Formats localized payment status labels.
+  String paymentStatusText(String statusValue) {
+    switch (statusValue.toLowerCase()) {
+      case 'paid':
+        return isArabic
+            ? 'مدفوع'
+            : (isTurkish ? 'Ödendi' : 'Paid');
+      case 'refunded':
+        return isArabic
+            ? 'مسترد'
+            : (isTurkish ? 'İade Edildi' : 'Refunded');
+      default:
+        return isArabic
+            ? 'قيد الانتظار'
+            : (isTurkish ? 'Beklemede' : 'Pending');
+    }
+  }
+
+  /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`, `EXPIRED`).
   String bookingStatusLabel(String statusValue) {
     switch (statusValue.toLowerCase()) {
       case 'active':
@@ -300,6 +340,8 @@ class AppLocalizations {
         return t('statusCompletedBadge');
       case 'cancelled':
         return t('statusCancelledBadge');
+      case 'expired':
+        return t('statusExpiredBadge');
       default:
         return statusValue.toUpperCase();
     }
@@ -385,6 +427,43 @@ class AppLocalizations {
       'statusActiveBadge': 'ACTIVE',
       'statusCompletedBadge': 'COMPLETED',
       'statusCancelledBadge': 'CANCELLED',
+      'statusExpiredBadge': 'EXPIRED',
+      'select': 'Select',
+      'done': 'Done',
+      'selectAll': 'Select All',
+      'deselectAll': 'Deselect All',
+      'removeSelected': 'Remove Selected',
+      'archiveConfirmTitle': 'Remove from History?',
+      'archiveConfirmBody':
+          'Selected bookings will be hidden from your My Bookings list. Official receipts and facility records remain intact.',
+      'clearHistoryConfirmTitle': 'Clear Past History?',
+      'clearHistoryConfirmBody':
+          'All visible past bookings will be hidden from your history list. Facility audit records remain intact.',
+      'remove': 'Remove',
+      'undo': 'Undo',
+      'archivedSuccessSingular': 'Removed 1 booking from history.',
+      'receiptTitle': 'Booking Receipt',
+      'bookAgain': 'Book Again',
+      'rebookLotUnavailable':
+          'This parking lot is no longer available for re-booking.',
+      'lotLabel': 'Parking Lot',
+      'startTimeLabel': 'Start Time',
+      'endTimeLabel': 'End Time',
+      'durationLabel': 'Duration',
+      'totalPriceLabel': 'Total Price',
+      'statusLabel': 'Status',
+      'paymentStatusLabel': 'Payment',
+      'personalNoteLabel': 'Personal Note',
+      'personalNoteHint': 'Add a personal reminder (e.g. Pillar B2, mall visit)',
+      'editNote': 'Edit Note',
+      'addNote': 'Add Note',
+      'saveNote': 'Save Note',
+      'clearNote': 'Clear Note',
+      'noteSaved': 'Personal note saved.',
+      'noteCleared': 'Personal note cleared.',
+      'noteSaveError': 'Could not save personal note. Please try again.',
+      'archiveError': 'Could not update booking history. Please try again.',
+      'hoursShortUnit': 'h',
       'vacantAwaitingVehicle': 'Vacant • Awaiting Vehicle',
       'timeExpired': 'Time Expired',
       'spotIdLabel': 'Spot ID',
@@ -642,6 +721,9 @@ class AppLocalizations {
       // Expandable Search & History
       'recentSearches': 'Recent Searches',
       'clearHistory': 'Clear History',
+      'removeFromHistory': 'Remove from history',
+      'historyItemRemoved': 'Removed from recent searches.',
+      'historyCleared': 'Search history cleared.',
       'searchFilterParqLots': 'Parq Lots',
       'searchFilterAvailableNow': 'Available Now',
       'searchFilterNearbyParking': 'Nearby Parking',
@@ -668,6 +750,12 @@ class AppLocalizations {
       'bookingsLoadError': 'Unable to load live bookings.',
       'couldNotOpenNavigation': 'Could not open navigation.',
       'navigationUnavailable': 'Navigation is unavailable on this device.',
+      'noPhoneAdded': 'No phone number added',
+      'noDefaultPlate': 'No default plate yet',
+      'noPaymentMethods':
+          'No saved payment methods yet. Add a card for faster checkout.',
+      'accountEmailReadOnly': 'Account Email',
+      'noSavedPaymentYet': 'No saved card',
     },
     'ar': <String, String>{
       // Brand
@@ -746,6 +834,43 @@ class AppLocalizations {
       'statusActiveBadge': 'نشط',
       'statusCompletedBadge': 'مكتمل',
       'statusCancelledBadge': 'ملغى',
+      'statusExpiredBadge': 'منتهي',
+      'select': 'تحديد',
+      'done': 'تم',
+      'selectAll': 'تحديد الكل',
+      'deselectAll': 'إلغاء التحديد',
+      'removeSelected': 'إزالة المحدد',
+      'archiveConfirmTitle': 'إزالة من السجل؟',
+      'archiveConfirmBody':
+          'سيتم إخفاء الحجوزات المحددة من قائمة حجوزاتك. تبقى الإيصالات الرسمية وسجلات المواقف محفوظة.',
+      'clearHistoryConfirmTitle': 'مسح السجل السابق؟',
+      'clearHistoryConfirmBody':
+          'سيتم إخفاء جميع الحجوزات السابقة الظاهرة من قائمتك. تبقى سجلات التدقيق محفوظة.',
+      'remove': 'إزالة',
+      'undo': 'تراجع',
+      'archivedSuccessSingular': 'تمت إزالة حجز واحد من السجل.',
+      'receiptTitle': 'إيصال الحجز',
+      'bookAgain': 'احجز مجدداً',
+      'rebookLotUnavailable':
+          'هذا الموقف لم يعد متاحاً لإعادة الحجز.',
+      'lotLabel': 'الموقف',
+      'startTimeLabel': 'وقت البدء',
+      'endTimeLabel': 'وقت الانتهاء',
+      'durationLabel': 'المدة',
+      'totalPriceLabel': 'السعر الإجمالي',
+      'statusLabel': 'الحالة',
+      'paymentStatusLabel': 'الدفع',
+      'personalNoteLabel': 'ملاحظة شخصية',
+      'personalNoteHint': 'أضف تذكيراً شخصياً (مثال: عمود B2، زيارة المول)',
+      'editNote': 'تعديل الملاحظة',
+      'addNote': 'إضافة ملاحظة',
+      'saveNote': 'حفظ الملاحظة',
+      'clearNote': 'مسح الملاحظة',
+      'noteSaved': 'تم حفظ الملاحظة الشخصية.',
+      'noteCleared': 'تم مسح الملاحظة الشخصية.',
+      'noteSaveError': 'تعذر حفظ الملاحظة. يرجى المحاولة مجدداً.',
+      'archiveError': 'تعذر تحديث سجل الحجوزات. يرجى المحاولة مجدداً.',
+      'hoursShortUnit': 'س',
       'vacantAwaitingVehicle': 'شاغر • بانتظار المركبة',
       'timeExpired': 'انتهى الوقت',
       'spotIdLabel': 'رقم الموقف',
@@ -1003,6 +1128,9 @@ class AppLocalizations {
       // Expandable Search & History
       'recentSearches': 'عمليات البحث الأخيرة',
       'clearHistory': 'مسح السجل',
+      'removeFromHistory': 'إزالة من السجل',
+      'historyItemRemoved': 'تمت الإزالة من عمليات البحث الأخيرة.',
+      'historyCleared': 'تم مسح سجل البحث.',
       'searchFilterParqLots': 'مواقف Parq',
       'searchFilterAvailableNow': 'متاح الآن',
       'searchFilterNearbyParking': 'مواقف قريبة',
@@ -1028,6 +1156,12 @@ class AppLocalizations {
       'bookingsLoadError': 'تعذر تحميل الحجوزات المباشرة.',
       'couldNotOpenNavigation': 'تعذر فتح تطبيق الملاحة.',
       'navigationUnavailable': 'الملاحة غير متاحة على هذا الجهاز.',
+      'noPhoneAdded': 'لم تتم إضافة رقم هاتف',
+      'noDefaultPlate': 'لا توجد لوحة افتراضية بعد',
+      'noPaymentMethods':
+          'لا توجد طرق دفع محفوظة بعد. أضف بطاقة لدفع أسرع.',
+      'accountEmailReadOnly': 'البريد الإلكتروني للحساب',
+      'noSavedPaymentYet': 'لا توجد بطاقة محفوظة',
     },
     'tr': <String, String>{
       // Brand
@@ -1107,6 +1241,43 @@ class AppLocalizations {
       'statusActiveBadge': 'AKTİF',
       'statusCompletedBadge': 'TAMAMLANDI',
       'statusCancelledBadge': 'İPTAL',
+      'statusExpiredBadge': 'SÜRESİ DOLDU',
+      'select': 'Seç',
+      'done': 'Tamam',
+      'selectAll': 'Tümünü Seç',
+      'deselectAll': 'Seçimi Kaldır',
+      'removeSelected': 'Seçilenleri Kaldır',
+      'archiveConfirmTitle': 'Geçmişten Kaldırılsın mı?',
+      'archiveConfirmBody':
+          'Seçilen rezervasyonlar Rezervasyonlarım listenizden gizlenecek. Resmi makbuzlar ve otopark kayıtları korunur.',
+      'clearHistoryConfirmTitle': 'Geçmiş Temizlensin mi?',
+      'clearHistoryConfirmBody':
+          'Görünür tüm geçmiş rezervasyonlar listenizden gizlenecek. Denetim kayıtları korunur.',
+      'remove': 'Kaldır',
+      'undo': 'Geri Al',
+      'archivedSuccessSingular': '1 rezervasyon geçmişten kaldırıldı.',
+      'receiptTitle': 'Rezervasyon Makbuzu',
+      'bookAgain': 'Tekrar Rezerve Et',
+      'rebookLotUnavailable':
+          'Bu otopark artık tekrar rezervasyon için uygun değil.',
+      'lotLabel': 'Otopark',
+      'startTimeLabel': 'Başlangıç',
+      'endTimeLabel': 'Bitiş',
+      'durationLabel': 'Süre',
+      'totalPriceLabel': 'Toplam Tutar',
+      'statusLabel': 'Durum',
+      'paymentStatusLabel': 'Ödeme',
+      'personalNoteLabel': 'Kişisel Not',
+      'personalNoteHint': 'Kısa bir not ekleyin (örn. Sütun B2, AVM ziyareti)',
+      'editNote': 'Notu Düzenle',
+      'addNote': 'Not Ekle',
+      'saveNote': 'Notu Kaydet',
+      'clearNote': 'Notu Temizle',
+      'noteSaved': 'Kişisel not kaydedildi.',
+      'noteCleared': 'Kişisel not temizlendi.',
+      'noteSaveError': 'Kişisel not kaydedilemedi. Lütfen tekrar deneyin.',
+      'archiveError': 'Rezervasyon geçmişi güncellenemedi. Lütfen tekrar deneyin.',
+      'hoursShortUnit': 'sa',
       'vacantAwaitingVehicle': 'Müsait • Araç Bekleniyor',
       'timeExpired': 'Süre Doldu',
       'spotIdLabel': 'Alan No',
@@ -1365,6 +1536,9 @@ class AppLocalizations {
       // Expandable Search & History
       'recentSearches': 'Son Aramalar',
       'clearHistory': 'Geçmişi Temizle',
+      'removeFromHistory': 'Geçmişten kaldır',
+      'historyItemRemoved': 'Son aramalardan kaldırıldı.',
+      'historyCleared': 'Arama geçmişi temizlendi.',
       'searchFilterParqLots': 'Parq Alanları',
       'searchFilterAvailableNow': 'Şimdi Müsait',
       'searchFilterNearbyParking': 'Yakın Otopark',
@@ -1392,6 +1566,12 @@ class AppLocalizations {
       'bookingsLoadError': 'Canlı rezervasyonlar yüklenemedi.',
       'couldNotOpenNavigation': 'Navigasyon açılamadı.',
       'navigationUnavailable': 'Bu cihazda navigasyon kullanılamıyor.',
+      'noPhoneAdded': 'Telefon numarası eklenmedi',
+      'noDefaultPlate': 'Varsayılan plaka eklenmedi',
+      'noPaymentMethods':
+          'Henüz kayıtlı ödeme yöntemi yok. Hızlı ödeme için kart ekleyin.',
+      'accountEmailReadOnly': 'Hesap E-postası',
+      'noSavedPaymentYet': 'Kayıtlı kart yok',
     },
   };
 }

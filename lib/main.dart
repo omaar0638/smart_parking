@@ -281,6 +281,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
       authService: _hasAuthBackend ? _authService : null,
       firebaseAvailable: firebaseAvailable,
       currentUserProfile: userProfile,
+      currentFirebaseUser: firebaseUser,
       enableNativeMapView: widget.enableNativeMapView,
       onSignedOut: onSignedOut,
     );
@@ -345,6 +346,18 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
         return FutureBuilder<UserModel?>(
           future: _profileFuture,
           builder: (context, profileSnapshot) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) {
+                return;
+              }
+              if (_authService.currentUser?.uid != firebaseUser.uid) {
+                return;
+              }
+              AppStateScope.maybeOf(context)?.syncFromUser(
+                profileSnapshot.data,
+                firebaseUser: firebaseUser,
+              );
+            });
             return _buildRoleDestination(
               firebaseAvailable: widget.firebaseAvailable,
               firebaseUser: firebaseUser,

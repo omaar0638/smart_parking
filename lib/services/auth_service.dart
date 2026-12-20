@@ -302,6 +302,47 @@ class AuthService {
     );
   }
 
+  /// Updates editable profile fields (`fullName`, `displayName`, `phone`,
+  /// `plateNumber`) on `users/{uid}` in Firestore using `SetOptions(merge: true)`
+  /// while honoring existing `createdAt` and role restrictions.
+  Future<void> updateUserProfileFields({
+    required String uid,
+    String? fullName,
+    String? phone,
+    String? plateNumber,
+  }) async {
+    final targetUid = uid.trim();
+    if (targetUid.isEmpty) {
+      return;
+    }
+    final payload = <String, dynamic>{
+      'lastActiveAt': FieldValue.serverTimestamp(),
+    };
+    if (fullName != null) {
+      final cleanName = fullName.trim();
+      if (cleanName.isNotEmpty) {
+        final capped =
+            cleanName.length > 120 ? cleanName.substring(0, 120) : cleanName;
+        payload['fullName'] = capped;
+        payload['displayName'] = capped;
+      }
+    }
+    if (phone != null) {
+      final cleanPhone = phone.trim();
+      payload['phone'] =
+          cleanPhone.length > 40 ? cleanPhone.substring(0, 40) : cleanPhone;
+    }
+    if (plateNumber != null) {
+      final cleanPlate = plateNumber.trim().toUpperCase();
+      payload['plateNumber'] =
+          cleanPlate.length > 24 ? cleanPlate.substring(0, 24) : cleanPlate;
+    }
+    await _firestore
+        .collection(usersCollection)
+        .doc(targetUid)
+        .set(payload, SetOptions(merge: true));
+  }
+
   /// Updates the signed-in user's online presence and `lastActiveAt` heartbeat
   /// in Firestore, throttled to prevent write spam during lifecycle events.
   Future<void> updatePresence({
