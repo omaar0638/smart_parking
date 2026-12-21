@@ -46,7 +46,7 @@ class _CapturingBookingService extends BookingService {
       throw errorToThrow!;
     }
     final booking = BookingModel(
-      bookingId: 'BK-DEMO-1',
+      bookingId: 'BK-PAY-1',
       userId: userId,
       lotId: lotId,
       slotId: slotId,
@@ -55,7 +55,7 @@ class _CapturingBookingService extends BookingService {
       totalPrice: totalPrice ?? 0.0,
       paymentStatus: paymentStatus,
       bookingStatus: BookingStatus.active,
-      qrCode: 'SPMS|BK-DEMO-1|$lotId|$slotId|1',
+      qrCode: 'SPMS|BK-PAY-1|$lotId|$slotId|1',
       plateNumber: plateNumber,
       paymentMethod: paymentMethod,
       currency: currency,
@@ -125,108 +125,277 @@ void _expectNoDollarText(WidgetTester tester) {
   }
 }
 
+void _expectNoDemoWording(WidgetTester tester) {
+  const forbidden = <String>[
+    'demo',
+    'mock',
+    'simulated',
+    'test numbers',
+    'no real charge',
+    'تجريبي',
+    'وهمي',
+    'محاكاة',
+    'simüle',
+    'gerçek ücret',
+  ];
+  final allTexts = tester.widgetList<Text>(find.byType(Text));
+  for (final widget in allTexts) {
+    final lower = (widget.data ?? '').toLowerCase();
+    for (final term in forbidden) {
+      expect(
+        lower.contains(term.toLowerCase()),
+        isFalse,
+        reason: 'Unexpected "$term" found in visible UI text: "${widget.data}"',
+      );
+    }
+  }
+}
+
+Future<void> _pumpBookingScreen(
+  WidgetTester tester, {
+  required _CapturingBookingService bs,
+  required _CapturingParkingService ps,
+  double pricePerHour = 100.0,
+  String initialPlate = '06ANK100',
+  String languageCode = 'en',
+}) async {
+  await tester.pumpWidget(
+    AppStateScope(
+      controller: AppStateController(initialLanguageCode: languageCode),
+      child: MaterialApp(
+        locale: Locale(languageCode),
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: BookingScreen(
+          lotId: 'lot_01',
+          slotId: 'A01',
+          pricePerHour: pricePerHour,
+          initialPlateNumber: initialPlate,
+          bookingService: bs,
+          parkingService: ps,
+          firebaseAvailable: false,
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  group('Demo Payment Card & TRY Currency', () {
+  group('Payment Card Validation & TRY Currency', () {
     testWidgets(
-      'Tapping Confirm Booking with empty card fields blocks creation and shows inline validation feedback',
+      'Empty card fields block creation, show inline errors for all 4 fields, and contain no demo/mock text',
       (tester) async {
         final bs = _CapturingBookingService();
         final ps = _CapturingParkingService();
 
-        await tester.pumpWidget(
-          AppStateScope(
-            controller: AppStateController(),
-            child: MaterialApp(
-              theme: AppTheme.lightTheme,
-              darkTheme: AppTheme.darkTheme,
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              home: BookingScreen(
-                lotId: 'lot_01',
-                slotId: 'A01',
-                pricePerHour: 100.0,
-                initialPlateNumber: '06ANK100',
-                bookingService: bs,
-                parkingService: ps,
-                firebaseAvailable: false,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
+        await _pumpBookingScreen(tester, bs: bs, ps: ps);
 
         await tester.tap(find.byKey(const Key('confirm_booking_button')));
         await tester.pumpAndSettle();
 
         expect(bs.createCalls, 0);
         expect(ps.updateCalls, 0);
-        expect(
-          find.text('Enter a card number (any digits accepted).'),
-          findsOneWidget,
-        );
-        expect(find.text('Enter expiry digits (MM/YY).'), findsOneWidget);
-        expect(find.text('Enter CVV digits.'), findsOneWidget);
+        expect(find.text('Enter the cardholder name.'), findsOneWidget);
+        expect(find.text('Enter the full 16-digit card number.'), findsOneWidget);
+        expect(find.text('Enter the full expiry date (MM/YY).'), findsOneWidget);
+        expect(find.text('Enter the full 3-digit CVV.'), findsOneWidget);
         expect(
           find.byKey(const Key('payment_validation_banner')),
           findsOneWidget,
         );
         expect(find.text('Booking Confirmed'), findsNothing);
+        _expectNoDemoWording(tester);
       },
     );
 
     testWidgets(
-      'Primary Firestore path saves only safe demo metadata with arbitrary non-Luhn digits',
+      'Whitespace-only cardholder name blocks booking creation',
       (tester) async {
         final bs = _CapturingBookingService();
         final ps = _CapturingParkingService();
 
-        await tester.pumpWidget(
-          AppStateScope(
-            controller: AppStateController(),
-            child: MaterialApp(
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              home: BookingScreen(
-                lotId: 'lot_01',
-                slotId: 'A01',
-                pricePerHour: 100.0,
-                initialPlateNumber: '06TRY26',
-                bookingService: bs,
-                parkingService: ps,
-                firebaseAvailable: false,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
+        await _pumpBookingScreen(tester, bs: bs, ps: ps);
         await tester.enterText(
           find.byKey(const Key('cardholder_name_field')),
-          '  Deniz Kaya  ',
+          '   ',
         );
         await tester.enterText(
           find.byKey(const Key('card_number_field')),
-          '1234123412349876',
+          '1111111111111111',
         );
         await tester.enterText(
           find.byKey(const Key('card_expiry_field')),
-          '0120',
+          '1228',
         );
         await tester.enterText(
           find.byKey(const Key('card_cvv_field')),
-          '999',
+          '123',
+        );
+        await tester.tap(find.byKey(const Key('confirm_booking_button')));
+        await tester.pumpAndSettle();
+
+        expect(bs.createCalls, 0);
+        expect(ps.updateCalls, 0);
+        expect(find.text('Enter the cardholder name.'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Incomplete card number (4 and 15 digits) blocks booking creation',
+      (tester) async {
+        final bs = _CapturingBookingService();
+        final ps = _CapturingParkingService();
+
+        await _pumpBookingScreen(tester, bs: bs, ps: ps);
+        await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          'Ali Yilmaz',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_expiry_field')),
+          '1228',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '123',
+        );
+
+        for (final partial in <String>['1234', '123456789012345']) {
+          await tester.enterText(
+            find.byKey(const Key('card_number_field')),
+            partial,
+          );
+          await tester.tap(find.byKey(const Key('confirm_booking_button')));
+          await tester.pumpAndSettle();
+
+          expect(bs.createCalls, 0);
+          expect(ps.updateCalls, 0);
+          expect(
+            find.text('Enter the full 16-digit card number.'),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'Incomplete expiry (12 and 122) blocks booking creation',
+      (tester) async {
+        final bs = _CapturingBookingService();
+        final ps = _CapturingParkingService();
+
+        await _pumpBookingScreen(tester, bs: bs, ps: ps);
+        await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          'Ali Yilmaz',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_number_field')),
+          '1111111111111111',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '123',
+        );
+
+        for (final partial in <String>['12', '122']) {
+          await tester.enterText(
+            find.byKey(const Key('card_expiry_field')),
+            partial,
+          );
+          await tester.tap(find.byKey(const Key('confirm_booking_button')));
+          await tester.pumpAndSettle();
+
+          expect(bs.createCalls, 0);
+          expect(ps.updateCalls, 0);
+          expect(
+            find.text('Enter the full expiry date (MM/YY).'),
+            findsOneWidget,
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'Incomplete CVV (12) blocks booking creation and CVV max length is 3 digits',
+      (tester) async {
+        final bs = _CapturingBookingService();
+        final ps = _CapturingParkingService();
+
+        await _pumpBookingScreen(tester, bs: bs, ps: ps);
+        await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          'Ali Yilmaz',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_number_field')),
+          '1111111111111111',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_expiry_field')),
+          '1228',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '12',
+        );
+        await tester.tap(find.byKey(const Key('confirm_booking_button')));
+        await tester.pumpAndSettle();
+
+        expect(bs.createCalls, 0);
+        expect(ps.updateCalls, 0);
+        expect(find.text('Enter the full 3-digit CVV.'), findsOneWidget);
+
+        // Verify typing 4 digits gets clamped to 3.
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '9876',
+        );
+        await tester.pumpAndSettle();
+        final cvvField = tester.widget<TextFormField>(
+          find.byKey(const Key('card_cvv_field')),
+        );
+        expect(cvvField.controller?.text, '987');
+      },
+    );
+
+    testWidgets(
+      'Primary Firestore path accepts complete non-Luhn/invalid-expiry/000-CVV card and stores only safe metadata',
+      (tester) async {
+        final bs = _CapturingBookingService();
+        final ps = _CapturingParkingService();
+
+        await _pumpBookingScreen(tester, bs: bs, ps: ps, initialPlate: '06TRY26');
+
+        await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          '  Ali Yilmaz  ',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_number_field')),
+          '1111111111111111',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_expiry_field')),
+          '9999',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '000',
         );
         await tester.pumpAndSettle();
 
-        // Verify live formatting (space every 4 digits, slash after 2 digits).
         final numberField = tester.widget<TextFormField>(
           find.byKey(const Key('card_number_field')),
         );
         final expiryField = tester.widget<TextFormField>(
           find.byKey(const Key('card_expiry_field')),
         );
-        expect(numberField.controller?.text, '1234 1234 1234 9876');
-        expect(expiryField.controller?.text, '01/20');
+        expect(numberField.controller?.text, '1111 1111 1111 1111');
+        expect(expiryField.controller?.text, '99/99');
 
         await tester.tap(find.byKey(const Key('confirm_booking_button')));
         await tester.pumpAndSettle();
@@ -237,32 +406,44 @@ void main() {
         expect(map['payment_method'], 'mock_card');
         expect(map['payment_status'], 'paid_demo');
         expect(map['paymentStatus'], 'paid');
-        expect(map['card_last4'], '9876');
-        expect(map['cardholder_name'], 'Deniz Kaya');
+        expect(map['card_last4'], '1111');
+        expect(map['cardholder_name'], 'Ali Yilmaz');
 
-        // Ensure sensitive fields are NEVER persisted in Firestore payload.
-        final flatValues = map.values.map((v) => v.toString()).join(' ');
+        final nonTimestampValues = map.entries
+            .where(
+              (entry) =>
+                  entry.key != 'startTime' &&
+                  entry.key != 'endTime' &&
+                  entry.key != 'createdAt' &&
+                  entry.key != 'hiddenAt',
+            )
+            .map((entry) => entry.value.toString())
+            .toList();
+        final joinedNonTimestamp = nonTimestampValues.join(' ');
         final flatKeys = map.keys.map((k) => k.toLowerCase()).toSet();
-        expect(flatValues.contains('1234123412349876'), isFalse);
-        expect(flatValues.contains('1234 1234 1234 9876'), isFalse);
-        expect(flatValues.contains('01/20'), isFalse);
-        expect(flatValues.contains('0120'), isFalse);
-        expect(flatValues.contains('999'), isFalse);
+        expect(joinedNonTimestamp.contains('1111111111111111'), isFalse);
+        expect(joinedNonTimestamp.contains('1111 1111 1111 1111'), isFalse);
+        expect(joinedNonTimestamp.contains('99/99'), isFalse);
+        expect(joinedNonTimestamp.contains('9999'), isFalse);
+        expect(joinedNonTimestamp.contains('000'), isFalse);
+        expect(nonTimestampValues, isNot(contains('000')));
         expect(flatKeys.contains('cardnumber'), isFalse);
         expect(flatKeys.contains('card_number'), isFalse);
         expect(flatKeys.contains('expiry'), isFalse);
+        expect(flatKeys.contains('card_expiry'), isFalse);
         expect(flatKeys.contains('cvv'), isFalse);
+        expect(flatKeys.contains('card_cvv'), isFalse);
 
-        // Confirmation screen shows masked payment label + TRY total.
         expect(find.text('Booking Confirmed'), findsOneWidget);
-        expect(find.text('Card •••• 9876 • Demo Paid'), findsWidgets);
+        expect(find.text('Card •••• 1111 • Paid'), findsWidgets);
         expect(find.text('₺100.00'), findsOneWidget);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
       },
     );
 
     testWidgets(
-      'RTDB fallback path on permission-denied stores only safe demo metadata and excludes card secrets',
+      'RTDB fallback path on permission-denied stores only safe metadata and excludes card secrets',
       (tester) async {
         final bs = _CapturingBookingService()
           ..errorToThrow = FirebaseException(
@@ -272,37 +453,23 @@ void main() {
           );
         final ps = _CapturingParkingService();
 
-        await tester.pumpWidget(
-          AppStateScope(
-            controller: AppStateController(),
-            child: MaterialApp(
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              home: BookingScreen(
-                lotId: 'lot_01',
-                slotId: 'A01',
-                pricePerHour: 100.0,
-                initialPlateNumber: '34FALL99',
-                bookingService: bs,
-                parkingService: ps,
-                firebaseAvailable: false,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
+        await _pumpBookingScreen(tester, bs: bs, ps: ps, initialPlate: '34FALL99');
 
         await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          'أحمد علي',
+        );
+        await tester.enterText(
           find.byKey(const Key('card_number_field')),
-          '77',
+          '1234567812349876',
         );
         await tester.enterText(
           find.byKey(const Key('card_expiry_field')),
-          '0222',
+          '0120',
         );
         await tester.enterText(
           find.byKey(const Key('card_cvv_field')),
-          '4321',
+          '739',
         );
         await tester.pumpAndSettle();
 
@@ -315,19 +482,29 @@ void main() {
         expect(rtdb['currency'], 'TRY');
         expect(rtdb['payment_method'], 'mock_card');
         expect(rtdb['payment_status'], 'paid_demo');
-        // Fewer than 4 digits entered -> stores all entered digits.
-        expect(rtdb['card_last4'], '77');
-        expect(rtdb.containsKey('cardholder_name'), isFalse);
+        expect(rtdb['card_last4'], '9876');
+        expect(rtdb['cardholder_name'], 'أحمد علي');
 
-        final flatValues = rtdb.values.map((v) => v.toString()).join(' ');
-        expect(flatValues.contains('02/22'), isFalse);
-        expect(flatValues.contains('0222'), isFalse);
-        expect(flatValues.contains('4321'), isFalse);
+        final nonTimestampRtdb = rtdb.entries
+            .where((entry) => entry.key != 'last_updated')
+            .map((entry) => entry.value.toString())
+            .join(' ');
+        final rtdbKeys = rtdb.keys.map((k) => k.toLowerCase()).toSet();
+        expect(nonTimestampRtdb.contains('1234567812349876'), isFalse);
+        expect(nonTimestampRtdb.contains('01/20'), isFalse);
+        expect(nonTimestampRtdb.contains('0120'), isFalse);
+        expect(nonTimestampRtdb.contains('739'), isFalse);
+        expect(rtdbKeys.contains('cardnumber'), isFalse);
+        expect(rtdbKeys.contains('card_number'), isFalse);
+        expect(rtdbKeys.contains('expiry'), isFalse);
+        expect(rtdbKeys.contains('card_expiry'), isFalse);
+        expect(rtdbKeys.contains('cvv'), isFalse);
+        expect(rtdbKeys.contains('card_cvv'), isFalse);
       },
     );
 
     testWidgets(
-      'BookingScreen shows ₺100.00/hr and computes ₺800.00 for 8 hours, with zero \$ across views',
+      'BookingScreen shows ₺100.00/hr and computes ₺800.00 for 8 hours, with zero \$ or demo wording across views',
       (tester) async {
         expect(CurrencyFormatter.code, 'TRY');
         expect(CurrencyFormatter.standardHourlyRate, 100.0);
@@ -355,8 +532,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('₺800.00'), findsOneWidget);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
 
-        // Verify BookingBottomSheet uses TRY and has no '$'.
         const lot = ParkingLotModel(
           id: 'lot_01',
           name: 'Central Plaza Smart Garage',
@@ -384,8 +561,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('₺100.00'), findsWidgets);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
 
-        // Verify secondary local MyBookingsScreen uses TRY and has no '$'.
         final now = DateTime.utc(2026, 12, 21, 10);
         final appState = AppStateController()
           ..addBookingRecord(
@@ -424,13 +601,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('₺800.00'), findsOneWidget);
-        expect(find.text('Card •••• 4321 • Demo Paid'), findsOneWidget);
+        expect(find.text('Card •••• 4321 • Paid'), findsOneWidget);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
       },
     );
 
     testWidgets(
-      'High TRY total (24h at ₺175.00/hr = ₺4200.00) renders cleanly on narrow screen without overflow',
+      'High TRY total (24h at ₺175.00/hr = ₺4200.00) renders cleanly on narrow screen without overflow including validation errors',
       (tester) async {
         tester.view.physicalSize = const Size(320, 640);
         tester.view.devicePixelRatio = 1.0;
@@ -464,6 +642,11 @@ void main() {
         expect(find.text('24 hrs'), findsOneWidget);
         expect(find.text('₺175.00/hr'), findsOneWidget);
         expect(find.text('₺4200.00'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Also trigger all inline validation errors at 320px width.
+        await tester.tap(find.byKey(const Key('confirm_booking_button')));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );
@@ -509,6 +692,7 @@ void main() {
         expect(find.text('₺200.00'), findsOneWidget);
         expect(tester.takeException(), isNull);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
 
         await tester.pumpWidget(
           AppStateScope(
@@ -530,18 +714,18 @@ void main() {
         expect(find.text('Paid'), findsOneWidget);
         expect(tester.takeException(), isNull);
         _expectNoDollarText(tester);
+        _expectNoDemoWording(tester);
       },
     );
 
     testWidgets(
-      'RTL Arabic locale keeps card number, expiry, and CVV strictly LTR and translates all new keys',
+      'RTL Arabic locale keeps card number, expiry, and CVV strictly LTR and en/ar/tr payment keys contain no demo wording',
       (tester) async {
         const expectedKeys = <String>[
           'paymentDetailsSection',
-          'demoPaymentBadge',
-          'demoPaymentNotice',
           'cardholderNameLabel',
           'cardholderNameHint',
+          'cardholderNameRequired',
           'cardNumberLabel',
           'cardNumberPlaceholder',
           'cardExpiryLabel',
@@ -554,14 +738,65 @@ void main() {
           'cardExpiryRequired',
           'cardCvvRequired',
           'paymentMissingSummary',
-          'demoPaidLabel',
+          'paidLabel',
           'cardMaskedFallback',
           'cardLabel',
         ];
+        const removedKeys = <String>[
+          'demoPaymentBadge',
+          'demoPaymentNotice',
+          'demoPaidLabel',
+        ];
+        const forbiddenTerms = <String>[
+          'demo',
+          'mock',
+          'simulated',
+          'test numbers',
+          'no real charge',
+          'تجريبي',
+          'تجريبية',
+          'وهمي',
+          'وهمية',
+          'محاكاة',
+          'أرقام اختبار',
+          'simüle',
+          'sanal ödeme',
+          'gerçek ücret',
+        ];
+
         for (final code in <String>['en', 'ar', 'tr']) {
-          final keys = AppLocalizations.keysForLanguage(code);
+          final strings = AppLocalizations.stringsForLanguage(code);
           for (final key in expectedKeys) {
-            expect(keys.contains(key), isTrue, reason: 'Missing $key in $code');
+            expect(strings.containsKey(key), isTrue, reason: 'Missing $key in $code');
+            final val = strings[key]!.toLowerCase();
+            for (final term in forbiddenTerms) {
+              expect(
+                val.contains(term.toLowerCase()),
+                isFalse,
+                reason: 'Key $key in $code contains "$term": "${strings[key]}"',
+              );
+            }
+          }
+          for (final removed in removedKeys) {
+            expect(
+              strings.containsKey(removed),
+              isFalse,
+              reason: 'Removed key $removed still present in $code',
+            );
+          }
+
+          final l10n = AppLocalizations(code);
+          expect(l10n.paymentStatusText('paid_demo'), l10n.t('paidLabel'));
+          final masked = l10n.maskedCardPaymentStatus(
+            cardLast4: '1234',
+            isDemoPaid: true,
+          );
+          if (code == 'en') {
+            expect(masked, 'Card •••• 1234 • Paid');
+          } else if (code == 'ar') {
+            expect(masked, 'بطاقة •••• 1234 • مدفوع');
+          } else {
+            expect(masked, 'Kart •••• 1234 • Ödendi');
           }
         }
 
@@ -588,6 +823,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('بيانات الدفع'), findsOneWidget);
+        _expectNoDemoWording(tester);
         for (final key in <String>[
           'card_number_field',
           'card_expiry_field',

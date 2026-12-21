@@ -85,6 +85,7 @@ class _BookingScreenState extends State<BookingScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final GlobalKey _plateFieldKey = GlobalKey();
   final GlobalKey _paymentSectionKey = GlobalKey();
+  final GlobalKey _cardholderNameFieldKey = GlobalKey();
   final GlobalKey _cardNumberFieldKey = GlobalKey();
   final GlobalKey _cardExpiryFieldKey = GlobalKey();
   final GlobalKey _cardCvvFieldKey = GlobalKey();
@@ -196,17 +197,22 @@ class _BookingScreenState extends State<BookingScreen> {
     return trimmed.isNotEmpty && trimmed.length >= 3;
   }
 
-  bool _isCardNumberValid() => _digitsOnly(_cardNumberController.text).isNotEmpty;
+  bool _isCardholderNameValid() => _extractTrimmedCardholderName().isNotEmpty;
 
-  bool _isCardExpiryValid() => _digitsOnly(_cardExpiryController.text).isNotEmpty;
+  bool _isCardNumberValid() => _digitsOnly(_cardNumberController.text).length == 16;
 
-  bool _isCardCvvValid() => _digitsOnly(_cardCvvController.text).isNotEmpty;
+  bool _isCardExpiryValid() => _digitsOnly(_cardExpiryController.text).length == 4;
+
+  bool _isCardCvvValid() => _digitsOnly(_cardCvvController.text).length == 3;
 
   void _clearPaymentErrorIfResolved() {
     if (!_showPaymentValidationError) {
       return;
     }
-    if (_isCardNumberValid() && _isCardExpiryValid() && _isCardCvvValid()) {
+    if (_isCardholderNameValid() &&
+        _isCardNumberValid() &&
+        _isCardExpiryValid() &&
+        _isCardCvvValid()) {
       setState(() {
         _showPaymentValidationError = false;
       });
@@ -219,6 +225,9 @@ class _BookingScreenState extends State<BookingScreen> {
     if (!_isPlateValid()) {
       targetKey = _plateFieldKey;
       targetFocus = _plateFocusNode;
+    } else if (!_isCardholderNameValid()) {
+      targetKey = _cardholderNameFieldKey;
+      targetFocus = _cardholderNameFocusNode;
     } else if (!_isCardNumberValid()) {
       targetKey = _cardNumberFieldKey;
       targetFocus = _cardNumberFocusNode;
@@ -452,7 +461,8 @@ class _BookingScreenState extends State<BookingScreen> {
     }
     final formState = _formKey.currentState;
     final isFormValid = formState?.validate() ?? false;
-    final hasInvalidPayment = !_isCardNumberValid() ||
+    final hasInvalidPayment = !_isCardholderNameValid() ||
+        !_isCardNumberValid() ||
         !_isCardExpiryValid() ||
         !_isCardCvvValid();
     if (!isFormValid || hasInvalidPayment) {
@@ -1213,8 +1223,8 @@ class _BookingScreenState extends State<BookingScreen> {
                             ),
                             const SizedBox(height: 16),
 
-                            // Mandatory Simulated Demo Payment Card Section
-                            _buildDemoPaymentCardSection(context),
+                            // Mandatory Payment Card Section
+                            _buildPaymentCardSection(context),
 
                             if (_errorMessage != null) ...[
                               const SizedBox(height: 14),
@@ -1388,7 +1398,7 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  Widget _buildDemoPaymentCardSection(BuildContext context) {
+  Widget _buildPaymentCardSection(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final brightness = theme.brightness;
@@ -1487,77 +1497,39 @@ class _BookingScreenState extends State<BookingScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.reservedBackground,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: AppTheme.reservedBorder),
-                ),
-                child: Text(
-                  l10n.t('demoPaymentBadge'),
-                  style: const TextStyle(
-                    color: AppTheme.reservedColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.7,
-                  ),
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-            decoration: BoxDecoration(
-              color: fieldBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.hairlineColor(brightness)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  Icons.info_outline_rounded,
-                  size: 16,
-                  color: AppTheme.reservedColor,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n.t('demoPaymentNotice'),
-                    style: TextStyle(
-                      color: secondaryText,
-                      fontSize: 12,
-                      height: 1.35,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           const SizedBox(height: 14),
-          // 1. Cardholder Name (Optional)
-          TextFormField(
-            key: const Key('cardholder_name_field'),
-            controller: _cardholderNameController,
-            focusNode: _cardholderNameFocusNode,
-            enabled: !_isSubmitting,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            style: TextStyle(
-              color: primaryText,
-              fontWeight: FontWeight.w600,
-            ),
-            decoration: fieldDecoration(
-              label: l10n.t('cardholderNameLabel'),
-              hint: l10n.t('cardholderNameHint'),
-              prefixIcon: Icon(
-                Icons.person_outline_rounded,
-                color: secondaryText,
-                size: 20,
+          // 1. Cardholder Name (Required)
+          Container(
+            key: _cardholderNameFieldKey,
+            child: TextFormField(
+              key: const Key('cardholder_name_field'),
+              controller: _cardholderNameController,
+              focusNode: _cardholderNameFocusNode,
+              enabled: !_isSubmitting,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) => _clearPaymentErrorIfResolved(),
+              style: TextStyle(
+                color: primaryText,
+                fontWeight: FontWeight.w600,
               ),
+              decoration: fieldDecoration(
+                label: l10n.t('cardholderNameLabel'),
+                hint: l10n.t('cardholderNameHint'),
+                prefixIcon: Icon(
+                  Icons.person_outline_rounded,
+                  color: secondaryText,
+                  size: 20,
+                ),
+              ),
+              validator: (value) {
+                if ((value ?? '').trim().isEmpty) {
+                  return l10n.t('cardholderNameRequired');
+                }
+                return null;
+              },
             ),
           ),
           const SizedBox(height: 12),
@@ -1594,7 +1566,7 @@ class _BookingScreenState extends State<BookingScreen> {
                   ),
                 ),
                 validator: (value) {
-                  if (_digitsOnly(value ?? '').isEmpty) {
+                  if (_digitsOnly(value ?? '').length != 16) {
                     return l10n.t('cardNumberRequired');
                   }
                   return null;
@@ -1635,7 +1607,7 @@ class _BookingScreenState extends State<BookingScreen> {
                         hint: l10n.t('cardExpiryPlaceholder'),
                       ),
                       validator: (value) {
-                        if (_digitsOnly(value ?? '').isEmpty) {
+                        if (_digitsOnly(value ?? '').length != 4) {
                           return l10n.t('cardExpiryRequired');
                         }
                         return null;
@@ -1662,7 +1634,7 @@ class _BookingScreenState extends State<BookingScreen> {
                       obscureText: _obscureCvv,
                       inputFormatters: <TextInputFormatter>[
                         FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(4),
+                        LengthLimitingTextInputFormatter(3),
                       ],
                       onChanged: (_) => _clearPaymentErrorIfResolved(),
                       style: AppTheme.monoStyle(
@@ -1695,7 +1667,7 @@ class _BookingScreenState extends State<BookingScreen> {
                         ),
                       ),
                       validator: (value) {
-                        if (_digitsOnly(value ?? '').isEmpty) {
+                        if (_digitsOnly(value ?? '').length != 3) {
                           return l10n.t('cardCvvRequired');
                         }
                         return null;

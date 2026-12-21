@@ -394,6 +394,10 @@ void main() {
         '06PARQ01',
       );
       await tester.enterText(
+        find.byKey(const Key('cardholder_name_field')),
+        'Ali Yilmaz',
+      );
+      await tester.enterText(
         find.byKey(const Key('card_number_field')),
         '1111222233334444',
       );
@@ -1024,6 +1028,10 @@ void main() {
         '06 ANK 2026',
       );
       await tester.enterText(
+        find.byKey(const Key('cardholder_name_field')),
+        'Deniz Kaya',
+      );
+      await tester.enterText(
         find.byKey(const Key('card_number_field')),
         '9999000011112222',
       );
@@ -1106,10 +1114,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Please enter your vehicle plate number.'), findsOneWidget);
 
-      // Valid plate + demo card triggers BookingService and surfaces conflict StateError.
+      // Valid plate + payment card triggers BookingService and surfaces conflict StateError.
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '34TEST99',
+      );
+      await tester.enterText(
+        find.byKey(const Key('cardholder_name_field')),
+        'Ece Demir',
       );
       await tester.enterText(
         find.byKey(const Key('card_number_field')),
@@ -1175,6 +1187,10 @@ void main() {
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '06PARQ02',
+      );
+      await tester.enterText(
+        find.byKey(const Key('cardholder_name_field')),
+        'Mert Aydin',
       );
       await tester.enterText(
         find.byKey(const Key('card_number_field')),

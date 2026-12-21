@@ -317,11 +317,8 @@ class AppLocalizations {
   String paymentStatusText(String statusValue) {
     switch (statusValue.toLowerCase()) {
       case 'paid_demo':
-        return t('demoPaidLabel');
       case 'paid':
-        return isArabic
-            ? 'مدفوع'
-            : (isTurkish ? 'Ödendi' : 'Paid');
+        return t('paidLabel');
       case 'refunded':
         return isArabic
             ? 'مسترد'
@@ -333,7 +330,7 @@ class AppLocalizations {
     }
   }
 
-  /// Formats a masked demo card payment summary (e.g., `Card •••• 1234 • Demo Paid`).
+  /// Formats a masked card payment summary (e.g., `Card •••• 1234 • Paid`).
   String maskedCardPaymentStatus({
     required String cardLast4,
     bool isDemoPaid = true,
@@ -341,7 +338,7 @@ class AppLocalizations {
   }) {
     final digits = cardLast4.replaceAll(RegExp(r'[^0-9]'), '');
     final statusText = isDemoPaid
-        ? t('demoPaidLabel')
+        ? t('paidLabel')
         : paymentStatusText(fallbackStatusValue ?? 'paid');
     if (digits.isEmpty) {
       return isDemoPaid ? t('cardMaskedFallback') : statusText;
@@ -840,11 +837,9 @@ class AppLocalizations {
       'guestProfileHint':
           'Sign in to edit your profile, save vehicles, and book parking spots.',
       'paymentDetailsSection': 'PAYMENT DETAILS',
-      'demoPaymentBadge': 'DEMO',
-      'demoPaymentNotice':
-          'Simulated demo payment — any test numbers are accepted and no real charge occurs.',
-      'cardholderNameLabel': 'Cardholder Name (Optional)',
+      'cardholderNameLabel': 'Cardholder Name',
       'cardholderNameHint': 'e.g. Alex Morgan',
+      'cardholderNameRequired': 'Enter the cardholder name.',
       'cardNumberLabel': 'Card Number',
       'cardNumberPlaceholder': '0000 0000 0000 0000',
       'cardExpiryLabel': 'Expiry (MM/YY)',
@@ -853,13 +848,13 @@ class AppLocalizations {
       'cardCvvPlaceholder': '123',
       'showCvv': 'Show CVV',
       'hideCvv': 'Hide CVV',
-      'cardNumberRequired': 'Enter a card number (any digits accepted).',
-      'cardExpiryRequired': 'Enter expiry digits (MM/YY).',
-      'cardCvvRequired': 'Enter CVV digits.',
+      'cardNumberRequired': 'Enter the full 16-digit card number.',
+      'cardExpiryRequired': 'Enter the full expiry date (MM/YY).',
+      'cardCvvRequired': 'Enter the full 3-digit CVV.',
       'paymentMissingSummary':
-          'Please complete the required demo payment card fields to confirm your booking.',
-      'demoPaidLabel': 'Demo Paid',
-      'cardMaskedFallback': 'Card • Demo Paid',
+          'Please complete all required payment card fields to confirm your booking.',
+      'paidLabel': 'Paid',
+      'cardMaskedFallback': 'Card • Paid',
       'cardLabel': 'Card',
     },
     'ar': <String, String>{
@@ -1331,11 +1326,9 @@ class AppLocalizations {
       'guestProfileHint':
           'سجّل الدخول لتعديل ملفك الشخصي وحفظ مركباتك وحجز المواقف.',
       'paymentDetailsSection': 'بيانات الدفع',
-      'demoPaymentBadge': 'تجريبي',
-      'demoPaymentNotice':
-          'دفع تجريبي محاكى — يُقبل أي رقم تجريبي ولن يتم خصم أي مبلغ حقيقي.',
-      'cardholderNameLabel': 'اسم حامل البطاقة (اختياري)',
+      'cardholderNameLabel': 'اسم حامل البطاقة',
       'cardholderNameHint': 'مثال: أحمد علي',
+      'cardholderNameRequired': 'أدخل اسم حامل البطاقة.',
       'cardNumberLabel': 'رقم البطاقة',
       'cardNumberPlaceholder': '0000 0000 0000 0000',
       'cardExpiryLabel': 'الانتهاء (MM/YY)',
@@ -1344,13 +1337,13 @@ class AppLocalizations {
       'cardCvvPlaceholder': '123',
       'showCvv': 'إظهار رمز الأمان',
       'hideCvv': 'إخفاء رمز الأمان',
-      'cardNumberRequired': 'أدخل رقم البطاقة (يُقبل أي أرقام).',
-      'cardExpiryRequired': 'أدخل تاريخ الانتهاء (MM/YY).',
-      'cardCvvRequired': 'أدخل أرقام CVV.',
+      'cardNumberRequired': 'أدخل رقم البطاقة الكامل المكون من 16 رقماً.',
+      'cardExpiryRequired': 'أدخل تاريخ الانتهاء كاملاً (MM/YY).',
+      'cardCvvRequired': 'أدخل رمز CVV المكون من 3 أرقام.',
       'paymentMissingSummary':
-          'يرجى إكمال حقول بطاقة الدفع التجريبية المطلوبة لتأكيد الحجز.',
-      'demoPaidLabel': 'مدفوع تجريبياً',
-      'cardMaskedFallback': 'بطاقة • مدفوع تجريبياً',
+          'يرجى إكمال جميع حقول بطاقة الدفع المطلوبة لتأكيد الحجز.',
+      'paidLabel': 'مدفوع',
+      'cardMaskedFallback': 'بطاقة • مدفوع',
       'cardLabel': 'بطاقة',
     },
     'tr': <String, String>{
@@ -1825,11 +1818,9 @@ class AppLocalizations {
       'guestProfileHint':
           'Profilinizi düzenlemek, araçlarınızı kaydetmek ve park yeri rezerve etmek için giriş yapın.',
       'paymentDetailsSection': 'ÖDEME BİLGİLERİ',
-      'demoPaymentBadge': 'DEMO',
-      'demoPaymentNotice':
-          'Simüle edilmiş demo ödeme — herhangi bir test numarası kabul edilir ve gerçek ücret alınmaz.',
-      'cardholderNameLabel': 'Kart Sahibi Adı (İsteğe bağlı)',
+      'cardholderNameLabel': 'Kart Sahibi Adı',
       'cardholderNameHint': 'Örn. Ahmet Yılmaz',
+      'cardholderNameRequired': 'Kart sahibi adını girin.',
       'cardNumberLabel': 'Kart Numarası',
       'cardNumberPlaceholder': '0000 0000 0000 0000',
       'cardExpiryLabel': 'SKT (AA/YY)',
@@ -1838,13 +1829,13 @@ class AppLocalizations {
       'cardCvvPlaceholder': '123',
       'showCvv': 'CVV göster',
       'hideCvv': 'CVV gizle',
-      'cardNumberRequired': 'Kart numarası girin (herhangi bir rakam kabul edilir).',
-      'cardExpiryRequired': 'Son kullanma tarihini girin (AA/YY).',
-      'cardCvvRequired': 'CVV rakamlarını girin.',
+      'cardNumberRequired': '16 haneli kart numarasının tamamını girin.',
+      'cardExpiryRequired': 'Son kullanma tarihini eksiksiz girin (AA/YY).',
+      'cardCvvRequired': '3 haneli CVV kodunu girin.',
       'paymentMissingSummary':
-          'Rezervasyonunuzu onaylamak için zorunlu demo ödeme kartı alanlarını doldurun.',
-      'demoPaidLabel': 'Demo Ödendi',
-      'cardMaskedFallback': 'Kart • Demo Ödendi',
+          'Rezervasyonunuzu onaylamak için zorunlu ödeme kartı alanlarının tamamını doldurun.',
+      'paidLabel': 'Ödendi',
+      'cardMaskedFallback': 'Kart • Ödendi',
       'cardLabel': 'Kart',
     },
   };
