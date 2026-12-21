@@ -18,15 +18,14 @@ import 'register_screen.dart';
 enum _AuthAction {
   none,
   google,
-  apple,
   guest,
   email,
 }
 
 /// Reference-faithful Parq Sign In screen featuring the centered `Q` logo,
-/// `Parq.` wordmark, `Welcome Back` heading, dark blue-gray `Email Address`
+/// `Parq` wordmark, `Welcome Back` heading, dark blue-gray `Email Address`
 /// and `Password` inputs, neon-green `Sign In` button, `or` divider,
-/// `Continue with Google` and `Continue with Apple` outlined buttons, and
+/// `Continue with Google` and `Continue as Guest` outlined buttons, and
 /// `Don't have an account? Sign Up` footer.
 class LoginScreen extends StatefulWidget {
   /// Optional injected [AuthService] instance.
@@ -135,71 +134,6 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _errorMessage = l10n.t('googleSignInFailed');
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _activeAction = _AuthAction.none;
-        });
-      }
-    }
-  }
-
-  Future<void> _handleAppleSignIn() async {
-    if (_isSubmitting) return;
-    FocusScope.of(context).unfocus();
-    final l10n = AppLocalizations.of(context);
-
-    if (!_useAuthService) {
-      final localAppleUser = UserModel(
-        uid: 'apple_local_01',
-        fullName: 'Apple User',
-        email: 'apple.driver@parq.app',
-        phone: '',
-        plateNumber: '',
-        role: UserRole.driver,
-        directoryRole: 'user',
-        isOnline: true,
-        lastActiveAt: DateTime.now().toUtc(),
-        createdAt: DateTime.now().toUtc(),
-      );
-      widget.onSignedIn?.call(localAppleUser);
-      return;
-    }
-
-    setState(() {
-      _activeAction = _AuthAction.apple;
-      _errorMessage = null;
-    });
-
-    try {
-      final credential = await FirebaseAuth.instance.signInWithProvider(
-        AppleAuthProvider(),
-      );
-      final user = credential.user;
-      if (!mounted) return;
-      if (user != null) {
-        final profile = await _authService.upsertUserDirectoryProfile(user);
-        if (!mounted) return;
-        widget.onSignedIn?.call(profile);
-      }
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        if (error.code == 'operation-not-allowed' ||
-            error.code == 'unimplemented') {
-          _errorMessage = l10n.t('appleSignInUnavailable');
-        } else {
-          _errorMessage = AuthService.getReadableErrorMessage(
-            error,
-            languageCode: l10n.languageCode,
-          );
-        }
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _errorMessage = l10n.t('appleSignInUnavailable');
       });
     } finally {
       if (mounted) {
@@ -458,31 +392,15 @@ class _LoginScreenState extends State<LoginScreen> {
                               borderRadius: 0,
                               seamlessDarkFade: true,
                             ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: const [
-                                Text(
-                                  'Parq',
-                                  style: TextStyle(
-                                    color: textPrimary,
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.6,
-                                    height: 1.05,
-                                  ),
-                                ),
-                                Text(
-                                  '.',
-                                  style: TextStyle(
-                                    color: AppTheme.neonAccent,
-                                    fontSize: 31,
-                                    fontWeight: FontWeight.w900,
-                                    height: 1.05,
-                                  ),
-                                ),
-                              ],
+                            const Text(
+                              'Parq',
+                              style: TextStyle(
+                                color: textPrimary,
+                                fontSize: 30,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.6,
+                                height: 1.05,
+                              ),
                             ),
                           ],
                         ),
@@ -717,40 +635,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             Flexible(
                               child: Text(
                                 l10n.t('continueWithGoogle'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        key: const Key('continue_with_apple_button'),
-                        style: socialButtonStyle,
-                        onPressed: _isSubmitting ? null : _handleAppleSignIn,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            if (_activeAction == _AuthAction.apple)
-                              const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: textPrimary,
-                                ),
-                              )
-                            else
-                              const Icon(
-                                Icons.apple,
-                                color: Colors.white,
-                                size: 22,
-                              ),
-                            const SizedBox(width: 9),
-                            Flexible(
-                              child: Text(
-                                l10n.t('continueWithApple'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),

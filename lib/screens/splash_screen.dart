@@ -57,15 +57,16 @@ class ParqEmblem extends StatelessWidget {
   }
 }
 
-/// 3.0-second cinematic splash screen matching `Parq 3s Cinematic Splash Preview_2.html`.
+/// 3.0-second minimal smart-navigation splash screen for **Parq**.
 ///
 /// Features:
-/// - Carbon Black (`#0B0C12`) canvas with subtle Deep Slate (`#141620`) depth
-/// - Scrolling perspective parking grid (`46%` height) with vertical fade mask,
-///   central guide-lane glow, and curved emerald/mint light arcs
-/// - Pulsating radial emerald/mint ambient glow behind the logo (`2.4s` cycle)
+/// - Solid Carbon Black (`#0B0C12`) base with subtle edge vignette
+/// - Ultra-minimal vector city street/map contour lines (`0.75–1px` muted white
+///   at ~`4.5%–6.2%` opacity), gently faded during `0.0s–1.2s`
+/// - Barely-there emerald/mint ambient glow centered directly behind `Q.`
 /// - Exact geometric white `Q` monogram with emerald `#00C676` dot (`qEnter` + `dotPop`)
 /// - `Parq.` wordmark with emerald period & `Find • Reserve • Park` tagline (`slideUpFade`)
+/// - Strictly centered vertically & horizontally across mobile and desktop/web
 /// - Auto-navigates via `Navigator.pushReplacement` + `450ms` [FadeTransition] at `3.0s`.
 class ParqSplashScreen extends StatefulWidget {
   /// Destination widget displayed once the 3-second splash completes.
@@ -84,11 +85,14 @@ class ParqSplashScreen extends StatefulWidget {
 class _ParqSplashScreenState extends State<ParqSplashScreen>
     with SingleTickerProviderStateMixin {
   static const Color _carbonBlack = Color(0xFF0B0C12);
-  static const Color _deepSlate = Color(0xFF141620);
   static const Color _electricEmerald = Color(0xFF00C676);
   static const Color _neonMint = Color(0xFF46FF88);
 
+  static const int _totalIntroMs = 2900;
+
   late final AnimationController _controller;
+  late final Animation<double> _mapFade;
+  late final Animation<double> _glowEnter;
   late final Animation<double> _qEnter;
   late final Animation<double> _dotPopScale;
   late final Animation<double> _dotPopOpacity;
@@ -101,46 +105,67 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 3),
+      duration: const Duration(milliseconds: _totalIntroMs),
     );
 
-    // qEnter: 0.0s – 0.90s, cubic-bezier(0.16, 1, 0.3, 1)
+    // Subtle street contour fade-in: 0.0s – 1.8s, settles cleanly before hold.
+    _mapFade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 1800 / _totalIntroMs, curve: Curves.easeOut),
+    );
+
+    // Emerald ambient glow breathes in synchronously: 0.0s – 1.9s, then holds still.
+    _glowEnter = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0.0, 1900 / _totalIntroMs, curve: Curves.easeOutCubic),
+    );
+
+    // Q monogram: 0.0s – 0.95s, smooth scale 0.86 → 1.0 + fade with easeOutCubic.
     _qEnter = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 0.90 / 3.0, curve: Cubic(0.16, 1.0, 0.3, 1.0)),
+      curve: const Interval(
+        0.0,
+        950 / _totalIntroMs,
+        curve: Curves.easeOutCubic,
+      ),
     );
 
-    // dotPop: 0.45s – 1.10s, spring overshoot scale cubic-bezier(0.34, 1.56, 0.64, 1)
+    // Monogram emerald dot: 0.50s – 1.25s, subtle crisp pop (0.0 → ~1.18 → 1.0).
     _dotPopScale = CurvedAnimation(
       parent: _controller,
       curve: const Interval(
-        0.45 / 3.0,
-        1.10 / 3.0,
-        curve: Cubic(0.34, 1.56, 0.64, 1.0),
+        500 / _totalIntroMs,
+        1250 / _totalIntroMs,
+        curve: Curves.easeOutBack,
       ),
     );
     _dotPopOpacity = CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.45 / 3.0, 0.72 / 3.0, curve: Curves.easeOut),
-    );
-
-    // slideUpFade wordmark: 0.55s – 1.30s, cubic-bezier(0.16, 1, 0.3, 1)
-    _wordmarkSlideFade = CurvedAnimation(
-      parent: _controller,
       curve: const Interval(
-        0.55 / 3.0,
-        1.30 / 3.0,
-        curve: Cubic(0.16, 1.0, 0.3, 1.0),
+        500 / _totalIntroMs,
+        800 / _totalIntroMs,
+        curve: Curves.easeOut,
       ),
     );
 
-    // slideUpFade tagline: 0.85s – 1.60s, cubic-bezier(0.16, 1, 0.3, 1)
+    // "Parq" wordmark: 0.95s – 1.75s, slide up +10px → 0px + fade.
+    _wordmarkSlideFade = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(
+        950 / _totalIntroMs,
+        1750 / _totalIntroMs,
+        curve: Curves.easeOutCubic,
+      ),
+    );
+
+    // "Find • Reserve • Park" tagline: 1.30s – 2.20s, slide up +10px → 0px + fade.
+    // All elements hold completely still from 2.2s – 2.9s.
     _taglineSlideFade = CurvedAnimation(
       parent: _controller,
       curve: const Interval(
-        0.85 / 3.0,
-        1.60 / 3.0,
-        curve: Cubic(0.16, 1.0, 0.3, 1.0),
+        1300 / _totalIntroMs,
+        2200 / _totalIntroMs,
+        curve: Curves.easeOutCubic,
       ),
     );
 
@@ -165,7 +190,7 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
     Navigator.pushReplacement(
       context,
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 450),
+        transitionDuration: const Duration(milliseconds: 300),
         pageBuilder: (_, _, _) => widget.nextScreen,
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: CurvedAnimation(
@@ -209,126 +234,137 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final screenHeight = MediaQuery.sizeOf(context).height;
 
     return Scaffold(
       backgroundColor: _carbonBlack,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Subtle Carbon Black + Deep Slate depth + faint top emerald glow.
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0.0, 1.0),
-                radius: 1.05,
-                colors: <Color>[
-                  _deepSlate.withValues(alpha: 0.90),
-                  _carbonBlack,
-                ],
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0.0, -0.50),
-                radius: 0.90,
-                colors: <Color>[
-                  _electricEmerald.withValues(alpha: 0.08),
-                  Colors.transparent,
-                ],
-              ),
-            ),
-          ),
-
-          // Bottom 46% perspective parking grid, fade mask, lane glow & arcs.
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: screenHeight * 0.46,
+          // 1. Minimal vector city street / map contour lines (no external assets/blurs).
+          Positioned.fill(
             child: IgnorePointer(
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  stops: const <double>[0.0, 0.25, 0.75, 1.0],
-                  colors: <Color>[
-                    Colors.white,
-                    Colors.white,
-                    Colors.white.withValues(alpha: 0.45),
-                    Colors.transparent,
-                  ],
-                ).createShader(bounds),
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    key: const Key('parq_splash_perspective_grid'),
-                    painter: _PerspectiveGaragePainter(
-                      repaint: _controller,
-                      progress: _controller,
-                    ),
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  key: const Key('parq_splash_map_contour'),
+                  painter: _SubtleMapContourPainter(
+                    repaint: _mapFade,
+                    opacityAnimation: _mapFade,
                   ),
                 ),
               ),
             ),
           ),
 
-          // Center logo stage, wordmark, and tagline.
-          Center(
-            child: SafeArea(
+          // 2. Smooth edge fade + understated vignette toward screen edges.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.center,
+                    radius: 0.98,
+                    stops: const <double>[0.34, 0.74, 1.0],
+                    colors: <Color>[
+                      Colors.transparent,
+                      _carbonBlack.withValues(alpha: 0.58),
+                      const Color(0xFF06070B).withValues(alpha: 0.96),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 3. Gentle center readability cushion so street lines recess behind logo stack.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.center,
+                    radius: 0.46,
+                    stops: const <double>[0.0, 0.58, 1.0],
+                    colors: <Color>[
+                      _carbonBlack.withValues(alpha: 0.64),
+                      _carbonBlack.withValues(alpha: 0.28),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 4. Subtle emerald ambient RadialGradient centered directly behind Q.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.center,
+                    radius: 0.68,
+                    stops: const <double>[0.0, 0.48, 1.0],
+                    colors: <Color>[
+                      _electricEmerald.withValues(alpha: 0.14),
+                      _electricEmerald.withValues(alpha: 0.045),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // 5. Strictly centered logo stage, wordmark, and tagline across all viewports.
+          SafeArea(
+            child: Center(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
-                      width: 210,
-                      height: 150,
+                      width: 240,
+                      height: 168,
                       child: Stack(
                         clipBehavior: Clip.none,
                         alignment: Alignment.center,
                         children: [
-                          // Pulsating radial emerald/mint ambient glow (2.4s cycle).
+                          // Emerald ambient glow breathes in synchronously (0.0–1.9s),
+                          // then holds completely still during 2.2s–2.9s settle phase.
                           AnimatedBuilder(
-                            animation: _controller,
-                            builder: (context, _) {
-                              final elapsedSeconds = _controller.value * 3.0;
-                              final wave = 0.5 -
-                                  0.5 *
-                                      math.cos(
-                                        2 * math.pi * (elapsedSeconds / 2.4),
-                                      );
-                              final glowScale = 0.88 + (1.16 - 0.88) * wave;
-                              final glowOpacity =
-                                  (0.65 + (1.0 - 0.65) * wave).clamp(0.0, 1.0);
+                            animation: _glowEnter,
+                            builder: (context, child) {
+                              final t = _glowEnter.value;
+                              final breathe = math.sin(t * math.pi) * 0.08;
+                              final glowScale = 0.88 + 0.12 * t + breathe;
+                              final glowOpacity = (t * 0.94 + breathe * 0.7)
+                                  .clamp(0.0, 1.0);
 
                               return Transform.scale(
                                 scale: glowScale,
                                 child: Opacity(
                                   key: const Key('parq_splash_ambient_glow'),
                                   opacity: glowOpacity,
-                                  child: Container(
-                                    width: 210,
-                                    height: 210,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: RadialGradient(
-                                        colors: <Color>[
-                                          _neonMint.withValues(alpha: 0.28),
-                                          _electricEmerald.withValues(
-                                            alpha: 0.12,
-                                          ),
-                                          Colors.transparent,
-                                        ],
-                                        stops: const <double>[0.0, 0.45, 0.72],
-                                      ),
-                                    ),
-                                  ),
+                                  child: child,
                                 ),
                               );
                             },
+                            child: Container(
+                              width: 240,
+                              height: 240,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: RadialGradient(
+                                  colors: <Color>[
+                                    _neonMint.withValues(alpha: 0.15),
+                                    _electricEmerald.withValues(alpha: 0.06),
+                                    Colors.transparent,
+                                  ],
+                                  stops: const <double>[0.0, 0.48, 1.0],
+                                ),
+                              ),
+                            ),
                           ),
 
                           // Geometric white Q monogram + emerald dot (qEnter + dotPop).
@@ -337,8 +373,8 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
                             builder: (context, _) {
                               final qT = _qEnter.value;
                               final qOpacity = qT.clamp(0.0, 1.0);
-                              final qScale = 0.72 + 0.28 * qT;
-                              final qTranslateY = 12.0 * (1.0 - qT);
+                              final qScale = 0.86 + 0.14 * qT;
+                              final qTranslateY = 8.0 * (1.0 - qT);
 
                               return Opacity(
                                 key: const Key('parq_splash_q_opacity'),
@@ -352,7 +388,7 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
                                         key: const Key(
                                           'parq_splash_q_monogram',
                                         ),
-                                        size: const Size.square(116),
+                                        size: const Size.square(128),
                                         painter: _ParqQMonogramPainter(
                                           repaint: _controller,
                                           dotScale: _dotPopScale,
@@ -370,59 +406,44 @@ class _ParqSplashScreenState extends State<ParqSplashScreen>
                     ),
                     const SizedBox(height: 10),
 
-                    // "Parq." wordmark with emerald period (slideUpFade).
+                    // Clean "Parq" wordmark (no trailing green dot).
                     AnimatedBuilder(
-                      animation: _controller,
+                      animation: _wordmarkSlideFade,
                       builder: (context, child) {
                         final t = _wordmarkSlideFade.value;
                         return Opacity(
                           key: const Key('parq_splash_wordmark_opacity'),
                           opacity: t.clamp(0.0, 1.0),
                           child: Transform.translate(
-                            offset: Offset(0, 14.0 * (1.0 - t)),
+                            offset: Offset(0, 10.0 * (1.0 - t)),
                             child: child,
                           ),
                         );
                       },
-                      child: const Text.rich(
-                        TextSpan(
-                          children: <InlineSpan>[
-                            TextSpan(
-                              text: 'Parq',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 40,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.9,
-                                height: 1.0,
-                              ),
-                            ),
-                            TextSpan(
-                              text: '.',
-                              style: TextStyle(
-                                color: _electricEmerald,
-                                fontSize: 40,
-                                fontWeight: FontWeight.w800,
-                                height: 1.0,
-                              ),
-                            ),
-                          ],
-                        ),
+                      child: const Text(
+                        'Parq',
                         textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 40,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.9,
+                          height: 1.0,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
 
                     // "Find • Reserve • Park" tagline (slideUpFade).
                     AnimatedBuilder(
-                      animation: _controller,
+                      animation: _taglineSlideFade,
                       builder: (context, child) {
                         final t = _taglineSlideFade.value;
                         return Opacity(
                           key: const Key('parq_splash_tagline_opacity'),
                           opacity: t.clamp(0.0, 1.0),
                           child: Transform.translate(
-                            offset: Offset(0, 14.0 * (1.0 - t)),
+                            offset: Offset(0, 10.0 * (1.0 - t)),
                             child: child,
                           ),
                         );
@@ -528,170 +549,162 @@ class _ParqQMonogramPainter extends CustomPainter {
   bool shouldRepaint(covariant _ParqQMonogramPainter oldDelegate) => false;
 }
 
-/// Renders the animated bottom perspective parking grid, central guide-lane glow,
-/// and curved emerald/mint light arcs matching the HTML splash reference.
-class _PerspectiveGaragePainter extends CustomPainter {
-  static const Color _electricEmerald = Color(0xFF00C676);
-  static const Color _neonMint = Color(0xFF46FF88);
+/// Renders ultra-minimal vector city street blocks, arterial curves, and quiet
+/// roundabout contours for the dark smart-navigation splash background.
+///
+/// Uses only lightweight `Canvas` paths (`1.0–1.2px`) with zero blurs, external
+/// map tiles, or image assets so rendering stays crisp and smooth on low-end
+/// Android devices and wide desktop/web viewports alike.
+class _SubtleMapContourPainter extends CustomPainter {
+  final Animation<double> opacityAnimation;
 
-  final Animation<double> progress;
-
-  const _PerspectiveGaragePainter({
+  const _SubtleMapContourPainter({
     required Listenable repaint,
-    required this.progress,
+    required this.opacityAnimation,
   }) : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = opacityAnimation.value.clamp(0.0, 1.0);
+    if (t <= 0.005) {
+      return;
+    }
+
     final w = size.width;
     final h = size.height;
-    final centerX = w * 0.5;
-    final horizonY = -h * 0.28;
 
-    // 1. Converging vertical perspective lines (rgba(70, 255, 136, 0.22)).
-    final verticalPaint = Paint()
-      ..color = _neonMint.withValues(alpha: 0.22)
+    final secondaryPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.10 * t)
+      ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
 
-    const int halfCols = 9;
-    final colSpacingBottom = math.max(w * 0.145, 58.0);
-    for (int i = -halfCols; i <= halfCols; i++) {
-      final bottomX = centerX + i * colSpacingBottom;
-      final topX = centerX + (bottomX - centerX) * 0.12;
-      canvas.drawLine(Offset(topX, 0), Offset(bottomX, h), verticalPaint);
+    final primaryPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.14 * t)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round
+      ..isAntiAlias = true;
+
+    // 1. Subtle tilted urban street grid spanning full viewport (mobile & desktop).
+    canvas.save();
+    canvas.translate(w * 0.5, h * 0.5);
+    canvas.rotate(-0.22);
+
+    final diag = math.sqrt(w * w + h * h);
+    final halfSpan = diag * 0.62;
+    final blockStep = math.max(58.0, math.min(w, h) * 0.145);
+
+    final int gridCount = (halfSpan / blockStep).ceil();
+    for (int i = -gridCount; i <= gridCount; i++) {
+      final pos = i * blockStep;
+      final isMajor = i % 3 == 0;
+      final paint = isMajor ? primaryPaint : secondaryPaint;
+
+      // Occasional subtle break creates organic city-block gaps instead of rigid graph paper.
+      if (!isMajor && i.abs() % 2 == 1) {
+        canvas.drawLine(
+          Offset(pos, -halfSpan),
+          Offset(pos, -blockStep * 0.6),
+          paint,
+        );
+        canvas.drawLine(
+          Offset(pos, blockStep * 0.8),
+          Offset(pos, halfSpan),
+          paint,
+        );
+      } else {
+        canvas.drawLine(Offset(pos, -halfSpan), Offset(pos, halfSpan), paint);
+      }
+
+      if (!isMajor && (i + 1).abs() % 3 == 1) {
+        canvas.drawLine(
+          Offset(-halfSpan, pos),
+          Offset(-blockStep * 1.1, pos),
+          paint,
+        );
+        canvas.drawLine(
+          Offset(blockStep * 0.9, pos),
+          Offset(halfSpan, pos),
+          paint,
+        );
+      } else {
+        canvas.drawLine(Offset(-halfSpan, pos), Offset(halfSpan, pos), paint);
+      }
     }
 
-    // 2. Scrolling horizontal perspective lines (1.1s gridMoveDown loop).
-    final horizontalPaint = Paint()
-      ..color = _electricEmerald.withValues(alpha: 0.28)
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-
-    final scrollPhase = ((progress.value * 3.0) / 1.1) % 1.0;
-    const int rowCount = 12;
-    for (int i = 0; i < rowCount; i++) {
-      final normalized = (i + scrollPhase) / rowCount;
-      final y = (h * (normalized * normalized)).clamp(0.0, h);
-      // Slight horizon fade-in for upper rows.
-      horizontalPaint.color = _electricEmerald.withValues(
-        alpha: (0.28 * (0.25 + 0.75 * normalized)).clamp(0.0, 1.0),
+    // Subtle inset rectangular city-block contours for authentic navigation feel.
+    const blockInset = 8.5;
+    final blocks = <(int, int, int, int)>[
+      (-4, -3, 2, 1),
+      (2, -4, 1, 2),
+      (-3, 2, 2, 1),
+      (1, 2, 2, 1),
+      (-5, 0, 1, 2),
+      (3, -1, 1, 2),
+    ];
+    for (final (col, row, spanX, spanY) in blocks) {
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          col * blockStep + blockInset,
+          row * blockStep + blockInset,
+          spanX * blockStep - blockInset * 2,
+          spanY * blockStep - blockInset * 2,
+        ),
+        const Radius.circular(6),
       );
-      canvas.drawLine(Offset(0, y), Offset(w, y), horizontalPaint);
+      canvas.drawRRect(rect, secondaryPaint);
     }
 
-    // Keep horizonY referenced conceptually via subtle top vignette glow.
-    final centerGlowRect = Rect.fromCenter(
-      center: Offset(centerX, h * 0.92),
-      width: w * 0.75,
-      height: (h - horizonY) * 0.35,
-    );
-    canvas.drawOval(
-      centerGlowRect,
-      Paint()
-        ..shader = RadialGradient(
-          colors: <Color>[
-            _electricEmerald.withValues(alpha: 0.14),
-            Colors.transparent,
-          ],
-        ).createShader(centerGlowRect),
-    );
+    canvas.restore();
 
-    // 3. Central guide-lane vertical glow beam (overall 0.75 opacity).
-    final laneRect = Rect.fromLTWH(centerX - 1.5, 0, 3.0, h);
-    canvas.drawLine(
-      Offset(centerX, h),
-      Offset(centerX, 0),
-      Paint()
-        ..color = _electricEmerald.withValues(alpha: 0.26)
-        ..strokeWidth = 16.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
-    );
-    canvas.drawLine(
-      Offset(centerX, h),
-      Offset(centerX, 0),
-      Paint()
-        ..color = _neonMint.withValues(alpha: 0.42)
-        ..strokeWidth = 6.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
-    canvas.drawRect(
-      laneRect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          stops: const <double>[0.0, 0.55, 1.0],
-          colors: <Color>[
-            _neonMint.withValues(alpha: 0.75),
-            _electricEmerald.withValues(alpha: 0.225),
-            Colors.transparent,
-          ],
-        ).createShader(laneRect),
-    );
+    // 2. Gently curving arterial avenues & ring-road contours.
+    final upperArtery = Path()
+      ..moveTo(-w * 0.08, h * 0.24)
+      ..cubicTo(
+        w * 0.22,
+        h * 0.14,
+        w * 0.56,
+        h * 0.30,
+        w * 1.08,
+        h * 0.12,
+      );
+    canvas.drawPath(upperArtery, primaryPaint);
 
-    // 4. Curved emerald/mint light arcs (garage-arc-left & garage-arc-right).
-    final scaleFactor = math.min(1.15, math.max(0.85, w / 360.0));
-    final arcW = 220.0 * scaleFactor;
-    final arcH = 280.0 * scaleFactor;
+    final lowerArtery = Path()
+      ..moveTo(-w * 0.06, h * 0.80)
+      ..cubicTo(
+        w * 0.30,
+        h * 0.68,
+        w * 0.66,
+        h * 0.88,
+        w * 1.08,
+        h * 0.72,
+      );
+    canvas.drawPath(lowerArtery, primaryPaint);
 
-    final leftArcRect = Rect.fromLTWH(
-      -130.0 * scaleFactor,
-      h - arcH + 30.0 * scaleFactor,
-      arcW,
-      arcH,
-    );
-    canvas.drawArc(
-      leftArcRect,
-      -math.pi * 0.42,
-      math.pi * 0.84,
-      false,
-      Paint()
-        ..color = _neonMint.withValues(alpha: 0.28)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
-    canvas.drawArc(
-      leftArcRect,
-      -math.pi * 0.42,
-      math.pi * 0.84,
-      false,
-      Paint()
-        ..color = _neonMint.withValues(alpha: 0.38)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
+    final diagonalFeederA = Path()
+      ..moveTo(w * 0.14, -h * 0.05)
+      ..quadraticBezierTo(w * 0.24, h * 0.38, w * 0.06, h * 1.05);
+    canvas.drawPath(diagonalFeederA, secondaryPaint);
 
-    final rightArcRect = Rect.fromLTWH(
-      w - 90.0 * scaleFactor,
-      h - arcH + 30.0 * scaleFactor,
-      arcW,
-      arcH,
-    );
-    canvas.drawArc(
-      rightArcRect,
-      math.pi * 0.58,
-      math.pi * 0.84,
-      false,
-      Paint()
-        ..color = _electricEmerald.withValues(alpha: 0.26)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
-    canvas.drawArc(
-      rightArcRect,
-      math.pi * 0.58,
-      math.pi * 0.84,
-      false,
-      Paint()
-        ..color = _electricEmerald.withValues(alpha: 0.35)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
+    final diagonalFeederB = Path()
+      ..moveTo(w * 0.86, -h * 0.05)
+      ..quadraticBezierTo(w * 0.74, h * 0.54, w * 0.94, h * 1.05);
+    canvas.drawPath(diagonalFeederB, secondaryPaint);
+
+    // 3. Quiet circular plaza / roundabout contours off-center (top-left & bottom-right).
+    final baseUnit = math.min(w, h);
+    final plazaTopLeft = Offset(w * 0.22, h * 0.21);
+    canvas.drawCircle(plazaTopLeft, baseUnit * 0.042, primaryPaint);
+    canvas.drawCircle(plazaTopLeft, baseUnit * 0.068, secondaryPaint);
+
+    final plazaBottomRight = Offset(w * 0.78, h * 0.79);
+    canvas.drawCircle(plazaBottomRight, baseUnit * 0.048, primaryPaint);
+    canvas.drawCircle(plazaBottomRight, baseUnit * 0.076, secondaryPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _PerspectiveGaragePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _SubtleMapContourPainter oldDelegate) => false;
 }

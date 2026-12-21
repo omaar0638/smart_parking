@@ -362,6 +362,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
           _profileFuture = null;
           if (_localGuestUser != null) {
             return MainShellScreen(
+              authService: _authService,
               firebaseAvailable: widget.firebaseAvailable,
               currentUserProfile: _localGuestUser,
               enableNativeMapView: widget.enableNativeMapView,
@@ -414,6 +415,19 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
               firebaseUser: firebaseUser,
               userProfile: profileSnapshot.data,
               fallbackEmail: firebaseUser.email,
+              onSignedOut: () {
+                AppStateScope.maybeOf(context)?.resetUserSession();
+                _syncedPresenceUid = null;
+                _profileFutureUid = null;
+                _profileFuture = null;
+                unawaited(_authService.signOut().catchError((_) {}));
+                if (mounted) {
+                  setState(() {
+                    _localGuestUser = null;
+                    _localSessionUser = null;
+                  });
+                }
+              },
             );
           },
         );

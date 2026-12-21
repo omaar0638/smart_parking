@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +18,8 @@ import 'package:smart_parking/models/booking_model.dart';
 import 'package:smart_parking/models/parking_lot_model.dart';
 import 'package:smart_parking/models/parking_slot_model.dart';
 import 'package:smart_parking/models/user_model.dart';
+import 'package:smart_parking/screens/auth/login_screen.dart';
+import 'package:smart_parking/screens/booking/booking_confirmation_screen.dart';
 import 'package:smart_parking/screens/booking/booking_screen.dart';
 import 'package:smart_parking/screens/home/main_shell_screen.dart';
 import 'package:smart_parking/screens/home/map_screen.dart';
@@ -29,6 +32,7 @@ import 'package:smart_parking/services/booking_service.dart';
 import 'package:smart_parking/services/local_cache_service.dart';
 import 'package:smart_parking/services/parking_service.dart';
 import 'package:smart_parking/widgets/app_theme.dart';
+import 'package:smart_parking/widgets/cad_floorplan_widgets.dart';
 import 'package:smart_parking/widgets/nominatim_search_helper.dart';
 import 'package:smart_parking/widgets/parking_seed_data.dart';
 import 'package:smart_parking/widgets/user_location_types.dart';
@@ -203,15 +207,19 @@ void main() {
       );
       expect(find.byType(ParqSplashScreen), findsOneWidget);
       expect(
-        find.byKey(const Key('parq_splash_perspective_grid')),
+        find.byKey(const Key('parq_splash_map_contour')),
         findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('parq_splash_perspective_grid')),
+        findsNothing,
       );
       expect(
         find.byKey(const Key('parq_splash_q_monogram')),
         findsOneWidget,
       );
       expect(find.byKey(const Key('parq_splash_ambient_glow')), findsOneWidget);
-      expect(find.text('Parq.'), findsOneWidget);
+      expect(find.text('Parq'), findsOneWidget);
       expect(find.text('Find • Reserve • Park'), findsOneWidget);
       expect(find.byKey(const Key('splash_garage_image')), findsNothing);
       expect(find.byKey(const Key('splash_get_started_button')), findsNothing);
@@ -243,9 +251,9 @@ void main() {
         0.0,
       );
 
-      // Tick once to start the post-frame animation clock at 0.0, then advance to 1.7s.
+      // Tick once to start the post-frame animation clock at 0.0, then advance to 2.2s (end of active intro).
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1700));
+      await tester.pump(const Duration(milliseconds: 2200));
       expect(
         tester
             .widget<Opacity>(find.byKey(const Key('parq_splash_q_opacity')))
@@ -271,23 +279,24 @@ void main() {
       expect(find.byType(ParqSplashScreen), findsOneWidget);
       expect(find.text('Welcome Back'), findsNothing);
 
-      // Ensure it still has not navigated prematurely at 2.85s.
-      await tester.pump(const Duration(milliseconds: 1150));
+      // Ensure it holds cleanly and has not navigated prematurely at 2.85s.
+      await tester.pump(const Duration(milliseconds: 650));
       expect(find.byType(ParqSplashScreen), findsOneWidget);
       expect(find.text('Welcome Back'), findsNothing);
 
-      // Advance past 3.0s + 450ms FadeTransition directly to Sign In screen.
-      await tester.pump(const Duration(milliseconds: 250));
+      // Advance past 2.9s + 300ms FadeTransition (3.2s total) directly to Sign In screen.
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
 
-      // Verify LoginScreen renders Email/Password + Google + Apple + Sign Up directly.
+      // Verify LoginScreen renders Email/Password + Google + Guest + Sign Up directly without Apple.
       expect(find.byType(ParqSplashScreen), findsNothing);
       expect(find.text('Welcome Back'), findsOneWidget);
       expect(find.text('Sign in to continue'), findsOneWidget);
       expect(find.byKey(const Key('parq_emblem_image')), findsOneWidget);
       expect(find.byKey(const Key('email_signin_form')), findsOneWidget);
       expect(find.text('Continue with Google'), findsOneWidget);
-      expect(find.text('Continue with Apple'), findsOneWidget);
+      expect(find.text('Continue with Apple'), findsNothing);
+      expect(find.byKey(const Key('continue_with_apple_button')), findsNothing);
       expect(find.byKey(const Key('continue_as_guest_button')), findsOneWidget);
       expect(find.text('Continue as Guest'), findsOneWidget);
       expect(find.text("Don't have an account?"), findsOneWidget);
@@ -317,6 +326,7 @@ void main() {
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       );
       expect(MapScreen.osmTileUrl.contains('cartocdn'), isFalse);
+      expect(MapScreen.osmTileUrl.contains('{r}'), isFalse);
       expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
       expect(ParkingSeedData.referenceLat, closeTo(39.9334, 0.0001));
       expect(ParkingSeedData.referenceLng, closeTo(32.8597, 0.0001));
@@ -543,25 +553,22 @@ void main() {
       expect(ulusTopLeft.dy, lessThan(sincanTopLeft.dy));
       expect(sincanTopLeft.dy, lessThan(istanbulTopLeft.dy));
 
-      // Tap Ulus Meydanı suggestion to trigger Overpass API real parking fetch.
+      // Tap Ulus Meydanı suggestion -> must NOT call Overpass API or inject extra OSM markers.
       await tester.tap(find.text('Ulus Meydanı'));
       await tester.pumpAndSettle();
 
-      expect(overpassUri, isNotNull);
-      expect(overpassUri!.path, '/api/interpreter');
-      final overpassDataQuery = overpassUri!.queryParameters['data'] ?? '';
-      expect(overpassDataQuery, contains('node["amenity"="parking"](around:1500,'));
-      expect(overpassDataQuery, contains('way["amenity"="parking"](around:1500,'));
-      expect(overpassDataQuery, contains('out center 12;'));
-
-      // Verify real OSM parking names and NO unwanted auto-directions until Directions is tapped.
-      expect(find.text('Ulus Katlı Otoparkı'), findsOneWidget);
-      expect(find.textContaining('Otopark - Çankırı Caddesi'), findsOneWidget);
-      expect(find.text('Ankara Smart Parking'), findsNothing);
-      expect(find.text('Ulus Meydanı Smart Parking'), findsNothing);
+      expect(overpassUri, isNull);
+      expect(find.text('Ulus Katlı Otoparkı'), findsNothing);
+      expect(find.textContaining('Otopark - Çankırı Caddesi'), findsNothing);
       expect(find.text('1.4 km · 4 min'), findsNothing);
 
-      // Explicitly tap Directions on the selected parking card -> renders OSRM route ETA & Close Route button.
+      // Verify only database lots remain available (no unwanted auto-directions).
+      expect(
+        find.textContaining('Central Plaza Smart Garage'),
+        findsWidgets,
+      );
+
+      // Explicitly tap Directions on the selected database parking card -> renders OSRM route ETA & Close Route button.
       final directionsBtn = find.text('Directions');
       await tester.ensureVisible(directionsBtn);
       await tester.pumpAndSettle();
@@ -569,13 +576,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1.4 km · 4 min'), findsOneWidget);
       expect(find.text('Close Route'), findsOneWidget);
-      // Verify live LOT-01 remains available alongside Overpass parking lots.
-      expect(
-        find.textContaining('Central Plaza Smart Garage'),
-        findsOneWidget,
-      );
 
-      // Open Select bay on 'Ulus Katlı Otoparkı' and confirm 24-bay grid works.
+      // Open Select bay on the database lot and confirm 24-bay grid works.
       final viewSlotsBtn = find.text('Select bay');
       expect(viewSlotsBtn, findsOneWidget);
       await tester.ensureVisible(viewSlotsBtn);
@@ -585,7 +587,7 @@ void main() {
 
       expect(find.text('A01'), findsOneWidget);
       expect(find.text('B01'), findsOneWidget);
-      expect(find.text('Ulus Katlı Otoparkı'), findsOneWidget);
+      expect(find.text('Central Plaza Smart Garage'), findsOneWidget);
     },
   );
 
@@ -835,8 +837,10 @@ void main() {
         findsOneWidget,
       );
       expect(osrmCalls, 0);
+      // Never render a fake blue location dot or accuracy circle at Ankara fallback coordinates.
+      expect(find.byType(CircleLayer), findsNothing);
 
-      // 2. Simulate a hanging browser GPS prompt -> verify non-blocking spinner on GPS button & 6-second timeout fallback.
+      // 2. Simulate a hanging browser GPS prompt -> verify non-blocking spinner on GPS button & 15-second timeout fallback.
       locationMode = 'hang';
       await tester.tap(myLocationButton);
       await tester.pump(const Duration(seconds: 1));
@@ -847,12 +851,13 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 15));
       await tester.pumpAndSettle();
       expect(
         find.textContaining('Location request timed out. Keeping Ankara center active.'),
         findsOneWidget,
       );
+      expect(find.byType(CircleLayer), findsNothing);
 
       // 3. Explicitly tap 'Directions' -> verify OSRM route distance & ETA pill on compact card.
       final directionsButton = find.byTooltip('Directions');
@@ -865,11 +870,13 @@ void main() {
       expect(find.text('Close Route'), findsOneWidget);
       expect(find.byTooltip('Start'), findsOneWidget);
 
-      // 4. Grant live geolocation and tap 'My Location' -> must ONLY center on user, clearing stale route and NEVER auto-routing.
+      // 4. Grant live geolocation and tap 'My Location' -> centers on user, shows real dot/circle, refreshes Overpass nearby parking, and NEVER auto-routes.
       locationMode = 'live';
       await tester.tap(myLocationButton);
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
+      expect(find.byType(CircleLayer), findsOneWidget);
       expect(overpassCalls, 0);
       expect(osrmCalls, 1);
       expect(find.text('1.8 km · 5 min'), findsNothing);
@@ -1554,7 +1561,7 @@ void main() {
   );
 
   testWidgets(
-    'MapScreen renders watermark-free OpenStreetMap tiles with balanced Dark Mode ColorFiltered while preserving Obsidian surfaces',
+    'MapScreen always uses keyless light OpenStreetMap tiles with zero ColorFiltered even in Dark Mode while preserving Carbon Black UI overlays',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -1572,14 +1579,23 @@ void main() {
       final tileLayerFinder = find.byType(TileLayer);
       expect(tileLayerFinder, findsOneWidget);
 
+      expect(
+        MapScreen.computeMinZoomForViewport(const Size(390, 844)),
+        3.0,
+      );
+      expect(
+        MapScreen.computeMinZoomForViewport(const Size(1440, 900)),
+        greaterThanOrEqualTo(3.5),
+      );
+
       final flutterMap = tester.widget<FlutterMap>(find.byType(FlutterMap));
       expect(flutterMap.options.initialCenter, MapScreen.ankaraCenter);
-      expect(flutterMap.options.minZoom, 1.0);
-      expect(flutterMap.options.maxZoom, 20.0);
+      expect(flutterMap.options.minZoom, greaterThanOrEqualTo(3.0));
+      expect(flutterMap.options.maxZoom, 19.0);
       expect(flutterMap.options.backgroundGridOptions, isNull);
       expect(
         flutterMap.options.cameraConstraint,
-        isA<UnconstrainedCamera>(),
+        isA<ContainCamera>(),
       );
 
       final tileLayer = tester.widget<TileLayer>(tileLayerFinder);
@@ -1587,6 +1603,11 @@ void main() {
         tileLayer.urlTemplate,
         'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       );
+      expect(tileLayer.urlTemplate!.contains('cartocdn'), isFalse);
+      expect(tileLayer.urlTemplate!.contains('{r}'), isFalse);
+      expect(tileLayer.maxNativeZoom, 19);
+      expect(tileLayer.keepBuffer, 2);
+      expect(tileLayer.panBuffer, 1);
       expect(MapScreen.osmUserAgentPackageName, 'com.parq.smart_parking');
 
       expect(
@@ -1594,8 +1615,10 @@ void main() {
           of: tileLayerFinder,
           matching: find.byType(ColorFiltered),
         ),
-        findsOneWidget,
+        findsNothing,
       );
+      expect(find.byKey(const Key('map_tile_attribution')), findsOneWidget);
+      expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
 
       final mapTheme = Theme.of(tester.element(find.byType(MapScreen)));
       expect(mapTheme.brightness, Brightness.dark);
@@ -2037,10 +2060,14 @@ void main() {
           findsOneWidget,
         );
         expect(
-          find.byKey(const Key('parq_splash_perspective_grid')),
+          find.byKey(const Key('parq_splash_map_contour')),
           findsOneWidget,
         );
-        expect(find.text('Parq.'), findsOneWidget);
+        expect(
+          find.byKey(const Key('parq_splash_perspective_grid')),
+          findsNothing,
+        );
+        expect(find.text('Parq'), findsOneWidget);
 
         // Advance mid-animation, then dispose ParqSplashScreen cleanly before completion.
         await tester.pump(const Duration(milliseconds: 1600));
@@ -2131,7 +2158,7 @@ void main() {
           findsOneWidget,
         );
 
-        // Dark mode uses keyless OpenStreetMap tiles with balanced ColorFiltered.
+        // Dark mode still uses keyless light OpenStreetMap tiles with zero ColorFiltered.
         final tileFinder = find.byType(TileLayer);
         expect(tileFinder, findsOneWidget);
         expect(
@@ -2140,7 +2167,7 @@ void main() {
         );
         expect(
           find.ancestor(of: tileFinder, matching: find.byType(ColorFiltered)),
-          findsOneWidget,
+          findsNothing,
         );
 
         // Tapping Retry clears transient offline banner cleanly.
@@ -2402,7 +2429,7 @@ void main() {
           TextDirection.ltr,
         );
         expect(find.text('Google ile Devam Et'), findsOneWidget);
-        expect(find.text('Apple ile Devam Et'), findsOneWidget);
+        expect(find.text('Apple ile Devam Et'), findsNothing);
         expect(find.text('Kayıt Ol'), findsOneWidget);
         var prefs = await SharedPreferences.getInstance();
         expect(prefs.getString(AppStateController.languageCodePrefsKey), 'tr');
@@ -2554,7 +2581,7 @@ void main() {
           ),
         );
 
-        expect(find.text('Parq.'), findsOneWidget);
+        expect(find.text('Parq'), findsOneWidget);
         expect(find.text('Bul · Ayırt · Park Et'), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 3));
@@ -2596,6 +2623,387 @@ void main() {
           findsNothing,
         );
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'BookingConfirmationScreen renders high-contrast AppBar title and Active Booking Pass Close button',
+      (tester) async {
+        final now = DateTime.utc(2026, 5, 10, 12, 0);
+        final booking = BookingModel(
+          bookingId: 'BK-CONTRAST-1',
+          userId: 'uid_driver_1',
+          lotId: 'lot_01',
+          slotId: 'A01',
+          startTime: now,
+          endTime: now.add(const Duration(hours: 2)),
+          totalPrice: 9.0,
+          paymentStatus: PaymentStatus.paid,
+          bookingStatus: BookingStatus.active,
+          qrCode: 'SPMS|BK-CONTRAST-1|lot_01|A01|1778414400000',
+          plateNumber: '06ABC123',
+          createdAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: BookingConfirmationScreen(
+              booking: booking,
+              durationHours: 2,
+              plateNumber: '06ABC123',
+              slotType: SlotType.standard,
+              firebaseAvailable: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final appBarTitle = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Booking Confirmation'),
+          ),
+        );
+        expect(appBarTitle.style?.color, CadColors.textStrong);
+
+        await tester.tap(find.byKey(const Key('view_active_booking_button')));
+        await tester.pumpAndSettle();
+
+        final closeButtonFinder =
+            find.byKey(const Key('active_booking_close_button'));
+        expect(closeButtonFinder, findsOneWidget);
+        final closeButton = tester.widget<OutlinedButton>(closeButtonFinder);
+        final resolvedBg = closeButton.style?.backgroundColor?.resolve(const {});
+        final resolvedFg = closeButton.style?.foregroundColor?.resolve(const {});
+        expect(resolvedBg, isNotNull);
+        expect(resolvedFg, Colors.white);
+        expect(resolvedBg, isNot(Colors.white));
+        expect(resolvedBg, isNot(CadColors.accentBlue));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Guest user is blocked from booking on SlotMapScreen and BookingScreen with Sign In prompt',
+      (tester) async {
+        final appState = AppStateController()
+          ..syncFromUser(
+            UserModel(
+              uid: 'guest_test_uid',
+              fullName: 'Guest',
+              email: '',
+              phone: '',
+              plateNumber: '',
+              directoryRole: 'guest',
+              createdAt: DateTime.utc(2026, 5, 10),
+            ),
+            isGuestOverride: true,
+          );
+
+        var signInRequests = 0;
+        final controller = StreamController<List<ParkingSlotModel>>.broadcast();
+        addTearDown(controller.close);
+        final fakeParking = _FakeParkingService(controller);
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: SlotMapScreen(
+                lotId: 'lot_01',
+                parkingService: fakeParking,
+                firebaseAvailable: true,
+                onRequestSignIn: () => signInRequests++,
+              ),
+            ),
+          ),
+        );
+        controller.add(ParkingSeedData.slotsForLot('lot_01'));
+        await tester.pumpAndSettle();
+
+        // Tap available bay A01 and then Book Slot.
+        await tester.tap(find.text('A01').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Book Slot'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('guest_booking_restricted_dialog')),
+          findsOneWidget,
+        );
+        // Continue Browsing dismisses dialog without triggering sign-in.
+        await tester.tap(
+          find.byKey(const Key('guest_prompt_continue_browsing_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('guest_booking_restricted_dialog')),
+          findsNothing,
+        );
+        expect(signInRequests, 0);
+
+        // Tapping Book Slot again and choosing Sign In invokes onRequestSignIn.
+        await tester.tap(find.text('Book Slot'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('guest_prompt_sign_in_button')));
+        await tester.pumpAndSettle();
+        expect(signInRequests, 1);
+
+        // Second guard: BookingScreen itself blocks Guest submission.
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: BookingScreen(
+                lotId: 'lot_01',
+                slotId: 'A01',
+                pricePerHour: 4.50,
+                slotType: SlotType.standard,
+                firebaseAvailable: false,
+                onRequestSignIn: () => signInRequests++,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_booking_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('guest_booking_restricted_dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('guest_prompt_sign_in_button')));
+        await tester.pumpAndSettle();
+        expect(signInRequests, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Guest Profile card in SettingsScreen displays Guest badge and Sign In button',
+      (tester) async {
+        final appState = AppStateController()
+          ..syncFromUser(
+            UserModel(
+              uid: 'guest_settings_uid',
+              fullName: 'Guest',
+              email: '',
+              phone: '',
+              plateNumber: '',
+              directoryRole: 'guest',
+              createdAt: DateTime.utc(2026, 5, 10),
+            ),
+            isGuestOverride: true,
+          );
+        var routedToSignIn = false;
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: SettingsScreen(
+                firebaseAvailable: false,
+                onSignedOut: () => routedToSignIn = true,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('guest_status_badge')), findsOneWidget);
+        expect(find.byKey(const Key('edit_profile_button')), findsNothing);
+        final signInBtn = find.byKey(const Key('guest_profile_sign_in_button'));
+        expect(signInBtn, findsOneWidget);
+        await tester.tap(signInBtn);
+        await tester.pumpAndSettle();
+        expect(routedToSignIn, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Signed-in Edit Profile supports picking and removing avatar photo bytes',
+      (tester) async {
+        // Minimal valid 1x1 transparent PNG.
+        final samplePng = Uint8List.fromList(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          ),
+        );
+        final appState = AppStateController()
+          ..syncFromUser(
+            UserModel(
+              uid: 'driver_avatar_uid',
+              fullName: 'Ali Kaya',
+              email: 'ali@example.com',
+              phone: '+90 555 000 0000',
+              plateNumber: '06PARQ01',
+              createdAt: DateTime.utc(2026, 5, 10),
+            ),
+          );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: SettingsScreen(
+                firebaseAvailable: false,
+                avatarPicker: () async => samplePng,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(appState.avatarBytes, isNull);
+
+        await tester.tap(find.byKey(const Key('edit_profile_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('pick_profile_photo_button')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('remove_profile_photo_button')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('save_profile_button')));
+        await tester.pumpAndSettle();
+
+        expect(appState.avatarBytes, equals(samplePng));
+
+        // Re-open Edit Profile and remove avatar photo to restore initials fallback.
+        await tester.tap(find.byKey(const Key('edit_profile_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('remove_profile_photo_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('save_profile_button')));
+        await tester.pumpAndSettle();
+
+        expect(appState.avatarBytes, isNull);
+        expect(find.text('AK'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'SettingsScreen Guest Sign In button clears guest state and navigates to LoginScreen even without onSignedOut callback',
+      (tester) async {
+        final appState = AppStateController()
+          ..syncFromUser(
+            UserModel(
+              uid: 'guest_fallback_uid',
+              fullName: 'Guest',
+              email: '',
+              phone: '',
+              plateNumber: '',
+              directoryRole: 'guest',
+              createdAt: DateTime.utc(2026, 5, 10),
+            ),
+            isGuestOverride: true,
+          );
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: const SettingsScreen(
+                firebaseAvailable: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(appState.isGuest, isTrue);
+
+        await tester.tap(find.byKey(const Key('guest_profile_sign_in_button')));
+        await tester.pumpAndSettle();
+
+        expect(appState.isGuest, isFalse);
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'End-to-end Guest entry can return to LoginScreen from Settings Sign In button',
+      (tester) async {
+        await tester.pumpWidget(
+          const SmartParkingApp(
+            firebaseInitialized: false,
+            enableNativeMapView: false,
+          ),
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+
+        final guestBtn = find.byKey(const Key('continue_as_guest_button'));
+        await tester.ensureVisible(guestBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(guestBtn);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('guest_profile_sign_in_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byKey(const Key('continue_as_guest_button')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'AppTheme ChipThemeData enforces high-contrast labels and checkmarks in both Light and Dark modes',
+      (tester) async {
+        for (final brightness in <Brightness>[Brightness.light, Brightness.dark]) {
+          final theme = AppTheme.themeFor(brightness);
+          final expectedSelectedBg = AppTheme.chipSelectedBackground(brightness);
+          final expectedSelectedFg = AppTheme.chipSelectedForeground(brightness);
+
+          expect(theme.chipTheme.selectedColor, expectedSelectedBg);
+          expect(theme.chipTheme.secondarySelectedColor, expectedSelectedBg);
+          expect(theme.chipTheme.checkmarkColor, expectedSelectedFg);
+          expect(theme.chipTheme.secondaryLabelStyle?.color, expectedSelectedFg);
+          expect(expectedSelectedFg, isNot(equals(expectedSelectedBg)));
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Wrap(
+                  children: [
+                    ActionChip(
+                      label: const Text('+1h'),
+                      onPressed: () {},
+                    ),
+                    ChoiceChip(
+                      label: const Text('B01'),
+                      selected: true,
+                      onSelected: (_) {},
+                    ),
+                    ChoiceChip(
+                      label: const Text('A05'),
+                      selected: false,
+                      onSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('+1h'), findsOneWidget);
+          expect(find.text('B01'), findsOneWidget);
+          expect(find.text('A05'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });

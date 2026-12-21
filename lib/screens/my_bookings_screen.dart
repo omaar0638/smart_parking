@@ -3053,9 +3053,12 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                     for (final addHours in const <int>[1, 2, 4])
                       ActionChip(
                         key: Key('modify_add_${addHours}h'),
+                        backgroundColor: colorScheme.surfaceContainer,
+                        side: BorderSide(color: colorScheme.outlineVariant),
                         label: Text(
                           '+${addHours}h',
-                          style: const TextStyle(
+                          style: TextStyle(
+                            color: colorScheme.onSurface,
                             fontFamily: AppTheme.parqFontFamily,
                             fontFeatures: AppTheme.tabularFigures,
                             fontWeight: FontWeight.w700,
@@ -3131,11 +3134,25 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                         final slot = quickPickSlots[index];
                         final isSelected =
                             slot.slotId.toUpperCase() == selectedSlot;
+                        final selectedBg =
+                            AppTheme.chipSelectedBackground(theme.brightness);
+                        final selectedFg =
+                            AppTheme.chipSelectedForeground(theme.brightness);
+                        final fg = isSelected ? selectedFg : colorScheme.onSurface;
                         return ChoiceChip(
                           key: Key('modify_pick_slot_${slot.slotId}'),
+                          backgroundColor: colorScheme.surfaceContainer,
+                          selectedColor: selectedBg,
+                          checkmarkColor: selectedFg,
+                          side: BorderSide(
+                            color: isSelected
+                                ? selectedBg
+                                : colorScheme.outlineVariant,
+                          ),
                           label: Text(
                             slot.slotId,
-                            style: const TextStyle(
+                            style: TextStyle(
+                              color: fg,
                               fontFamily: AppTheme.parqFontFamily,
                               fontFeatures: AppTheme.tabularFigures,
                               fontWeight: FontWeight.w700,

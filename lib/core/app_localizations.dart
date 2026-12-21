@@ -394,6 +394,10 @@ class AppLocalizations {
       'locationShown': 'Showing your current location.',
       'locationDenied':
           'Location permission denied. Keeping Ankara center active.',
+      'locationDeniedForever':
+          'Location permission is permanently denied. Enable it in browser or device settings.',
+      'locationServicesDisabled':
+          'Location services are turned off. Please enable GPS to locate yourself.',
       'locationUnavailable':
           'Current location unavailable. Keeping Ankara center active.',
       'locationTimedOut':
@@ -640,9 +644,6 @@ class AppLocalizations {
       'welcomeSubtitle':
           'Find live parking bays, reserve instantly, and scan in seamlessly.',
       'continueWithGoogle': 'Continue with Google',
-      'continueWithApple': 'Continue with Apple',
-      'appleSignInUnavailable':
-          'Apple Sign-In is available once enabled in Firebase Auth.',
       'continueAsGuest': 'Continue as Guest',
       'googleSyncNote':
           'Booking and history synchronization works best when signed in with Google.',
@@ -807,6 +808,17 @@ class AppLocalizations {
       'welcomeBack': 'Welcome Back',
       'signInToContinue': 'Sign in to continue',
       'orDivider': 'or',
+      'changePhoto': 'Change Photo',
+      'removePhoto': 'Remove Photo',
+      'photoPickFailed':
+          'Could not load the selected photo. Please try again.',
+      'guestBookingRequiredTitle': 'Account Required',
+      'guestBookingRequiredMessage':
+          'Sign in to reserve a parking spot, save your vehicles, and access your digital gate pass.',
+      'continueBrowsing': 'Continue Browsing',
+      'guestModeBadge': 'Guest',
+      'guestProfileHint':
+          'Sign in to edit your profile, save vehicles, and book parking spots.',
     },
     'ar': <String, String>{
       // Brand
@@ -853,6 +865,10 @@ class AppLocalizations {
       'locationShown': 'تم تحديد موقعك الحالي.',
       'locationDenied':
           'تم رفض إذن الموقع. سيتم الإبقاء على مركز أنقرة.',
+      'locationDeniedForever':
+          'تم رفض إذن الموقع بشكل دائم. يرجى تفعيله من إعدادات المتصفح أو الجهاز.',
+      'locationServicesDisabled':
+          'خدمات الموقع متوقفة. يرجى تفعيل GPS لتحديد موقعك.',
       'locationUnavailable':
           'تعذر تحديد موقعك الحالي. سيتم الإبقاء على مركز أنقرة.',
       'locationTimedOut':
@@ -1097,9 +1113,6 @@ class AppLocalizations {
       'welcomeSubtitle':
           'اعثر على المواقف الشاغرة مباشرة، احجز فوراً، وادخل بكل سهولة.',
       'continueWithGoogle': 'المتابعة بحساب Google',
-      'continueWithApple': 'المتابعة بحساب Apple',
-      'appleSignInUnavailable':
-          'يتطلب تسجيل الدخول بحساب Apple تفعيل المزوّد في Firebase Auth.',
       'continueAsGuest': 'الدخول كزائر',
       'googleSyncNote':
           'تعمل مزامنة الحجوزات والسجل بأفضل شكل عند تسجيل الدخول بحساب Google.',
@@ -1264,6 +1277,17 @@ class AppLocalizations {
       'welcomeBack': 'مرحباً بعودتك',
       'signInToContinue': 'سجّل الدخول للمتابعة',
       'orDivider': 'أو',
+      'changePhoto': 'تغيير الصورة',
+      'removePhoto': 'إزالة الصورة',
+      'photoPickFailed':
+          'تعذّر تحميل الصورة المختارة. يرجى المحاولة مرة أخرى.',
+      'guestBookingRequiredTitle': 'مطلوب حساب',
+      'guestBookingRequiredMessage':
+          'سجّل الدخول لحجز موقف سيارة وحفظ مركباتك والوصول إلى بطاقة البوابة الرقمية.',
+      'continueBrowsing': 'متابعة التصفح',
+      'guestModeBadge': 'ضيف',
+      'guestProfileHint':
+          'سجّل الدخول لتعديل ملفك الشخصي وحفظ مركباتك وحجز المواقف.',
     },
     'tr': <String, String>{
       // Brand
@@ -1310,6 +1334,10 @@ class AppLocalizations {
       'locationShown': 'Mevcut konumunuz gösteriliyor.',
       'locationDenied':
           'Konum izni reddedildi. Ankara merkezi aktif tutuluyor.',
+      'locationDeniedForever':
+          'Konum izni kalıcı olarak reddedildi. Tarayıcı veya cihaz ayarlarından etkinleştirin.',
+      'locationServicesDisabled':
+          'Konum servisleri kapalı. Konumunuzu bulmak için lütfen GPS özelliğini açın.',
       'locationUnavailable':
           'Mevcut konum alınamadı. Ankara merkezi aktif tutuluyor.',
       'locationTimedOut':
@@ -1556,9 +1584,6 @@ class AppLocalizations {
       'welcomeSubtitle':
           'Boş park alanlarını anlık görün, hemen ayırtın ve kolayca giriş yapın.',
       'continueWithGoogle': 'Google ile Devam Et',
-      'continueWithApple': 'Apple ile Devam Et',
-      'appleSignInUnavailable':
-          'Apple ile giriş Firebase Auth üzerinde etkinleştirildiğinde kullanılabilir.',
       'continueAsGuest': 'Misafir Olarak Devam Et',
       'googleSyncNote':
           'Rezervasyon ve geçmiş senkronizasyonu en iyi Google hesabıyla giriş yapıldığında çalışır.',
@@ -1725,6 +1750,16 @@ class AppLocalizations {
       'welcomeBack': 'Tekrar Hoş Geldiniz',
       'signInToContinue': 'Devam etmek için giriş yapın',
       'orDivider': 'veya',
+      'changePhoto': 'Fotoğrafı Değiştir',
+      'removePhoto': 'Fotoğrafı Kaldır',
+      'photoPickFailed': 'Seçilen fotoğraf yüklenemedi. Lütfen tekrar deneyin.',
+      'guestBookingRequiredTitle': 'Hesap Gerekli',
+      'guestBookingRequiredMessage':
+          'Park yeri rezerve etmek, araçlarınızı kaydetmek ve dijital kapı geçişinize erişmek için giriş yapın.',
+      'continueBrowsing': 'Gezinmeye Devam Et',
+      'guestModeBadge': 'Misafir',
+      'guestProfileHint':
+          'Profilinizi düzenlemek, araçlarınızı kaydetmek ve park yeri rezerve etmek için giriş yapın.',
     },
   };
 }

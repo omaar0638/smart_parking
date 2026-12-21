@@ -7,6 +7,7 @@ import '../../models/parking_slot_model.dart';
 import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
 import '../../widgets/cad_floorplan_widgets.dart';
+import '../../widgets/guest_auth_prompt.dart';
 import '../../widgets/parking_seed_data.dart';
 import '../booking/booking_screen.dart';
 import '../splash_screen.dart';
@@ -32,6 +33,9 @@ class SlotMapScreen extends StatefulWidget {
   /// Optional license plate hint forwarded to [BookingScreen].
   final String? initialPlateNumber;
 
+  /// Optional callback routing a Guest user to the Sign In screen.
+  final VoidCallback? onRequestSignIn;
+
   /// Creates a [SlotMapScreen].
   const SlotMapScreen({
     super.key,
@@ -41,6 +45,7 @@ class SlotMapScreen extends StatefulWidget {
     this.firebaseAvailable = true,
     this.initialSlotId,
     this.initialPlateNumber,
+    this.onRequestSignIn,
   });
 
   @override
@@ -144,6 +149,13 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
 
   void _openBookingForSlot(ParkingSlotModel slot) {
     final appState = AppStateScope.maybeOf(context);
+    if (appState?.isGuest == true) {
+      showGuestBookingRestrictedDialog(
+        context,
+        onSignIn: widget.onRequestSignIn,
+      );
+      return;
+    }
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (context) => BookingScreen(
@@ -155,6 +167,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
           initialPlateNumber: widget.initialPlateNumber,
           parkingService: widget.parkingService,
           firebaseAvailable: _useLiveStream,
+          onRequestSignIn: widget.onRequestSignIn,
           onSlotStatusChanged: (newStatus) {
             if (!mounted) {
               return;

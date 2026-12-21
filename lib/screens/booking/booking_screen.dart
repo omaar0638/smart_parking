@@ -12,6 +12,7 @@ import '../../services/booking_service.dart';
 import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
 import '../../widgets/cad_floorplan_widgets.dart';
+import '../../widgets/guest_auth_prompt.dart';
 import 'booking_confirmation_screen.dart';
 
 /// Complete booking form allowing drivers to select duration, confirm vehicle
@@ -50,6 +51,9 @@ class BookingScreen extends StatefulWidget {
   /// Optional callback invoked when booking confirmation or cancellation changes slot state.
   final ValueChanged<SlotStatus>? onSlotStatusChanged;
 
+  /// Optional callback routing a Guest user to the Sign In screen.
+  final VoidCallback? onRequestSignIn;
+
   /// Creates a [BookingScreen].
   const BookingScreen({
     super.key,
@@ -64,6 +68,7 @@ class BookingScreen extends StatefulWidget {
     this.authService,
     this.firebaseAvailable = true,
     this.onSlotStatusChanged,
+    this.onRequestSignIn,
   });
 
   @override
@@ -324,6 +329,13 @@ class _BookingScreenState extends State<BookingScreen> {
     if (_isSubmitting) {
       return;
     }
+    if (AppStateScope.maybeOf(context)?.isGuest == true) {
+      await showGuestBookingRestrictedDialog(
+        context,
+        onSignIn: widget.onRequestSignIn,
+      );
+      return;
+    }
     final formState = _formKey.currentState;
     if (formState == null || !formState.validate()) {
       return;
@@ -477,12 +489,24 @@ class _BookingScreenState extends State<BookingScreen> {
             : CadColors.vacant);
 
     return Theme(
-      data: AppTheme.lightTheme.copyWith(
-        brightness: Brightness.dark,
+      data: AppTheme.darkTheme.copyWith(
         scaffoldBackgroundColor: CadColors.scaffoldBg,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: CadColors.cyan,
-          brightness: Brightness.dark,
+        appBarTheme: AppTheme.darkTheme.appBarTheme.copyWith(
+          backgroundColor: CadColors.panelBg,
+          foregroundColor: CadColors.textStrong,
+          titleTextStyle: AppTheme.darkTheme.appBarTheme.titleTextStyle
+              ?.copyWith(
+            color: CadColors.textStrong,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+          ),
+        ),
+        colorScheme: AppTheme.darkTheme.colorScheme.copyWith(
+          primary: CadColors.vacant,
+          onPrimary: CadColors.scaffoldBg,
+          surface: CadColors.panelBg,
+          onSurface: CadColors.textStrong,
+          onSurfaceVariant: CadColors.textMuted,
         ),
       ),
       child: Scaffold(
@@ -490,10 +514,12 @@ class _BookingScreenState extends State<BookingScreen> {
         appBar: AppBar(
           backgroundColor: CadColors.panelBg,
           foregroundColor: CadColors.textStrong,
+          iconTheme: const IconThemeData(color: CadColors.textStrong),
           elevation: 0,
           title: const Text(
             'Reserve Parking Slot',
             style: TextStyle(
+              color: CadColors.textStrong,
               fontWeight: FontWeight.w700,
               fontSize: 18,
             ),
@@ -888,8 +914,25 @@ class _BookingScreenState extends State<BookingScreen> {
                                                         .toUpperCase() ==
                                                     vehicle.plateNumber;
                                             return ChoiceChip(
+                                              backgroundColor:
+                                                  AppTheme.darkSurface,
+                                              selectedColor:
+                                                  AppTheme.darkTextPrimary,
+                                              checkmarkColor:
+                                                  AppTheme.darkBackground,
+                                              side: BorderSide(
+                                                color: isPicked
+                                                    ? AppTheme.darkTextPrimary
+                                                    : AppTheme.darkHairline,
+                                              ),
                                               label: Text(
                                                 '${vehicle.plateNumber} (${vehicle.label})',
+                                                style: TextStyle(
+                                                  color: isPicked
+                                                      ? AppTheme.darkBackground
+                                                      : AppTheme.darkTextPrimary,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                               ),
                                               selected: isPicked,
                                               onSelected: _isSubmitting

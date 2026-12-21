@@ -7,6 +7,7 @@ import '../models/parking_slot_model.dart';
 import '../screens/payment_screen.dart';
 import '../services/booking_service.dart';
 import '../services/parking_service.dart';
+import 'app_theme.dart';
 
 /// Normalized spot metadata extracted from a [ParkingSlotModel], [ParkingLotModel],
 /// [Map], or custom spot object passed into [BookingBottomSheet.show].
@@ -512,8 +513,23 @@ class _BookingBottomSheetState extends State<BookingBottomSheet> {
                 children: _durationOptions.map((hours) {
                   final label = hours == 1 ? '1 Hour' : '$hours Hours';
                   final isSelected = _selectedHours == hours;
+                  final brightness = theme.brightness;
+                  final selectedBg = AppTheme.chipSelectedBackground(brightness);
+                  final selectedFg = AppTheme.chipSelectedForeground(brightness);
                   return ChoiceChip(
-                    label: Text(label),
+                    backgroundColor: colorScheme.surfaceContainer,
+                    selectedColor: selectedBg,
+                    checkmarkColor: selectedFg,
+                    side: BorderSide(
+                      color: isSelected ? selectedBg : colorScheme.outlineVariant,
+                    ),
+                    label: Text(
+                      label,
+                      style: TextStyle(
+                        color: isSelected ? selectedFg : colorScheme.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     selected: isSelected,
                     onSelected: (_) {
                       setState(() {
