@@ -890,6 +890,54 @@ class BookingService {
     }
   }
 
+  /// Permanently deletes expired/non-active booking documents from Cloud
+  /// Firestore using chunked [WriteBatch] commits (max 400 operations/batch).
+  ///
+  /// When [bookingIds] is provided, only matching IDs are considered. Active
+  /// bookings (`bookingStatus == active`) are **never** deleted even if passed.
+  Future<List<String>> deleteExpiredBookings({
+    Iterable<String>? bookingIds,
+  }) async {
+    const int maxBatchDeletes = 400;
+    final Set<String>? targetIds = bookingIds
+        ?.map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (targetIds != null && targetIds.isEmpty) {
+      return const <String>[];
+    }
+
+    final snapshot = await _firestore.collection(bookingsCollection).get();
+    final refsToDelete = <DocumentReference<Map<String, dynamic>>>[];
+    final deletedIds = <String>[];
+
+    for (final doc in snapshot.docs) {
+      if (targetIds != null && !targetIds.contains(doc.id)) {
+        continue;
+      }
+      final booking = BookingModel.fromFirestore(doc);
+      // Safety guard: never delete active reservations.
+      if (booking.bookingStatus == BookingStatus.active) {
+        continue;
+      }
+      refsToDelete.add(doc.reference);
+      deletedIds.add(doc.id);
+    }
+
+    for (var i = 0; i < refsToDelete.length; i += maxBatchDeletes) {
+      final end = (i + maxBatchDeletes) < refsToDelete.length
+          ? (i + maxBatchDeletes)
+          : refsToDelete.length;
+      final batch = _firestore.batch();
+      for (final ref in refsToDelete.sublist(i, end)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    return deletedIds;
+  }
+
   /// Best-effort lookup of user profiles in Firestore for manager display.
   Future<Map<String, UserModel>> fetchUsersByIds(
     Iterable<String> userIds,

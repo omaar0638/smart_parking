@@ -287,7 +287,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
   QrGateValidationResult? _qrValidationResult;
   bool _isMarkingGateParked = false;
   int _bookingsViewIndex = 0; // 0 = Active, 1 = Expired
-  final Set<String> _clearedExpiredBookingIds = <String>{};
+  bool _isClearingExpired = false;
   final List<_QrCheckLogEntry> _recentQrChecks = <_QrCheckLogEntry>[];
 
   bool get _hasLiveFirebase =>
@@ -682,6 +682,88 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       if (mounted) {
         setState(() {
           _releasingBookingIds.remove(booking.bookingId);
+        });
+      }
+    }
+  }
+
+  Future<void> _confirmAndClearExpiredBookings(
+    List<BookingModel> expiredBookings,
+    AppLocalizations l10n,
+  ) async {
+    if (_isClearingExpired) {
+      return;
+    }
+
+    final targetIds = expiredBookings
+        .where((b) => b.bookingStatus != BookingStatus.active)
+        .map((b) => b.bookingId.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet()
+        .toList();
+    if (targetIds.isEmpty) {
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => Directionality(
+        textDirection: l10n.textDirection,
+        child: AlertDialog(
+          title: Text(l10n.t('clearExpiredConfirmTitle')),
+          content: Text(l10n.clearExpiredConfirmBody(targetIds.length)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(l10n.t('cancel')),
+            ),
+            FilledButton(
+              key: const Key('confirm_clear_expired_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.parqOccupiedColor,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(l10n.t('clearExpired')),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isClearingExpired = true;
+    });
+
+    try {
+      final List<String> deletedIds;
+      if (widget.bookingService != null || _hasLiveFirebase) {
+        deletedIds = await _bookingService
+            .deleteExpiredBookings(bookingIds: targetIds)
+            .timeout(const Duration(seconds: 20));
+      } else {
+        deletedIds = targetIds;
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      AppStateScope.maybeOf(context)?.removeBookingsByIds(deletedIds);
+      _showSnackBar(l10n.expiredBookingsClearedMessage(deletedIds.length));
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar(l10n.clearExpiredBookingsError(error), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isClearingExpired = false;
         });
       }
     }
@@ -1658,11 +1740,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         .where((b) => b.bookingStatus == BookingStatus.active)
         .toList();
     final expiredBookings = bookings
-        .where(
-          (b) =>
-              b.bookingStatus != BookingStatus.active &&
-              !_clearedExpiredBookingIds.contains(b.bookingId),
-        )
+        .where((b) => b.bookingStatus != BookingStatus.active)
         .toList();
     final showingExpired = _bookingsViewIndex == 1;
     final visibleList = showingExpired ? expiredBookings : activeBookings;
@@ -1705,15 +1783,22 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton.icon(
               key: const Key('manager_clear_expired_button'),
-              onPressed: () {
-                setState(() {
-                  _clearedExpiredBookingIds.addAll(
-                    expiredBookings.map((b) => b.bookingId),
-                  );
-                });
-              },
-              icon: const Icon(Icons.cleaning_services_outlined, size: 16),
-              label: Text(l10n.t('clearExpired')),
+              onPressed: _isClearingExpired
+                  ? null
+                  : () =>
+                      _confirmAndClearExpiredBookings(expiredBookings, l10n),
+              icon: _isClearingExpired
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cleaning_services_outlined, size: 16),
+              label: Text(
+                _isClearingExpired
+                    ? l10n.t('clearingExpired')
+                    : l10n.t('clearExpired'),
+              ),
             ),
           ),
         ] else

@@ -404,6 +404,35 @@ class AppLocalizations {
     return 'Unable to cancel reservation: $error';
   }
 
+  /// Formats the confirmation dialog body for permanently clearing expired bookings.
+  String clearExpiredConfirmBody(int count) {
+    if (isArabic) {
+      return 'سيؤدي هذا إلى حذف $count حجز منتهٍ أو ملغى أو مكتمل نهائياً من قاعدة البيانات. لن تتأثر الحجوزات النشطة.';
+    }
+    if (isTurkish) {
+      return 'Bu işlem, $count süresi dolmuş, iptal edilmiş veya tamamlanmış rezervasyonu veritabanından kalıcı olarak silecektir. Aktif rezervasyonlar etkilenmez.';
+    }
+    return 'This will permanently delete $count expired, cancelled, or completed ${count == 1 ? 'booking' : 'bookings'} from the database. Active bookings will not be affected.';
+  }
+
+  /// Formats the SnackBar message after permanently clearing expired bookings.
+  String expiredBookingsClearedMessage(int count) {
+    if (isArabic) {
+      return 'تم حذف $count من الحجوزات المنتهية نهائياً.';
+    }
+    if (isTurkish) {
+      return '$count süresi dolan rezervasyon kalıcı olarak silindi.';
+    }
+    return 'Permanently cleared $count expired ${count == 1 ? 'booking' : 'bookings'}.';
+  }
+
+  /// Formats the SnackBar error when clearing expired bookings fails.
+  String clearExpiredBookingsError(Object error) {
+    if (isArabic) return 'تعذر مسح الحجوزات المنتهية: $error';
+    if (isTurkish) return 'Süresi dolan rezervasyonlar temizlenemedi: $error';
+    return 'Unable to clear expired bookings: $error';
+  }
+
   /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`, `EXPIRED`).
   String bookingStatusLabel(String statusValue) {
     switch (statusValue.toLowerCase()) {
@@ -863,6 +892,8 @@ class AppLocalizations {
       'bookingsActiveTab': 'Active',
       'bookingsExpiredTab': 'Expired',
       'clearExpired': 'Clear expired',
+      'clearExpiredConfirmTitle': 'Clear Expired Bookings?',
+      'clearingExpired': 'Clearing...',
       'noExpiredBookings': 'No expired or completed reservations.',
       'recentChecks': 'Recent checks',
       'noRecentChecks':
@@ -1412,6 +1443,8 @@ class AppLocalizations {
       'bookingsActiveTab': 'النشطة',
       'bookingsExpiredTab': 'المنتهية',
       'clearExpired': 'مسح المنتهية',
+      'clearExpiredConfirmTitle': 'مسح الحجوزات المنتهية؟',
+      'clearingExpired': 'جارٍ المسح...',
       'noExpiredBookings': 'لا توجد حجوزات منتهية أو مكتملة.',
       'recentChecks': 'الفحوصات الأخيرة',
       'noRecentChecks':
@@ -1965,6 +1998,8 @@ class AppLocalizations {
       'bookingsActiveTab': 'Aktif',
       'bookingsExpiredTab': 'Süresi Dolan',
       'clearExpired': 'Süresi dolanları temizle',
+      'clearExpiredConfirmTitle': 'Süresi Dolanları Temizle?',
+      'clearingExpired': 'Temizleniyor...',
       'noExpiredBookings': 'Süresi dolmuş veya tamamlanmış rezervasyon yok.',
       'recentChecks': 'Son kontroller',
       'noRecentChecks':

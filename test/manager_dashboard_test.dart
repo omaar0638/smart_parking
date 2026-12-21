@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -93,11 +94,48 @@ class _ManagerFakeBookingService extends BookingService {
   String? lastForceReleasedBookingId;
   String? lastForceReleasedLotId;
   String? lastForceReleasedSlotId;
+  int deleteExpiredCalls = 0;
+  List<String> lastDeletedExpiredIds = <String>[];
+  Object? deleteExpiredError;
 
   _ManagerFakeBookingService(this._bookingsController, this.bookings);
 
   @override
-  Stream<List<BookingModel>> streamAllBookings() => _bookingsController.stream;
+  Stream<List<BookingModel>> streamAllBookings() async* {
+    yield List<BookingModel>.from(bookings);
+    yield* _bookingsController.stream;
+  }
+
+  @override
+  Future<List<String>> deleteExpiredBookings({
+    Iterable<String>? bookingIds,
+  }) async {
+    deleteExpiredCalls++;
+    if (deleteExpiredError != null) {
+      throw deleteExpiredError!;
+    }
+    final targetIds = bookingIds
+        ?.map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    final deletedIds = <String>[];
+    final remaining = <BookingModel>[];
+    for (final booking in bookings) {
+      final matchesTarget =
+          targetIds == null || targetIds.contains(booking.bookingId);
+      if (matchesTarget && booking.bookingStatus != BookingStatus.active) {
+        deletedIds.add(booking.bookingId);
+      } else {
+        remaining.add(booking);
+      }
+    }
+    bookings = remaining;
+    lastDeletedExpiredIds = List<String>.from(deletedIds);
+    if (!_bookingsController.isClosed) {
+      _bookingsController.add(List<BookingModel>.from(bookings));
+    }
+    return deletedIds;
+  }
 
   @override
   Future<void> forceReleaseBooking({
@@ -947,6 +985,8 @@ void main() {
           ),
         ];
 
+        final managerFakeBooking =
+            _ManagerFakeBookingService(bookingsController, bookings);
         final managerController = AppStateController(initialLanguageCode: 'tr');
         await tester.pumpWidget(
           AppStateScope(
@@ -968,6 +1008,7 @@ void main() {
                 localizationsDelegates: AppLocalizations.localizationsDelegates,
                 home: ManagerDashboardScreen(
                   currentUserProfile: _buildOwnerProfile(),
+                  bookingService: managerFakeBooking,
                   lotsSlotsStreamOverride: lotsController.stream,
                   bookingsStreamOverride: bookingsController.stream,
                   nowProvider: () => now,
@@ -998,6 +1039,8 @@ void main() {
         expect(find.text('BK-EXP-1'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('manager_clear_expired_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_clear_expired_button')));
         await tester.pumpAndSettle();
         expect(find.text('BK-EXP-1'), findsNothing);
 
@@ -1033,6 +1076,247 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Clear expired permanently deletes only non-active bookings and persists across remount',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final now = DateTime.utc(2026, 12, 21, 12, 0);
+        final seededLots = _buildSeededMultiLotSlots();
+        final initialBookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-ACT-KEEP',
+            userId: 'u_active',
+            lotId: 'lot_01',
+            slotId: 'A02',
+            startTime: now.subtract(const Duration(minutes: 20)),
+            endTime: now.add(const Duration(hours: 2)),
+            totalPrice: 200.0,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.active,
+            qrCode: 'SPMS|BK-ACT-KEEP|lot_01|A02|1',
+            plateNumber: '06ACT99',
+            createdAt: now.subtract(const Duration(minutes: 20)),
+          ),
+          BookingModel(
+            bookingId: 'BK-CANC-1',
+            userId: 'u_canc',
+            lotId: 'lot_01',
+            slotId: 'A03',
+            startTime: now.subtract(const Duration(hours: 4)),
+            endTime: now.subtract(const Duration(hours: 2)),
+            totalPrice: 200.0,
+            paymentStatus: PaymentStatus.refunded,
+            bookingStatus: BookingStatus.cancelled,
+            qrCode: 'SPMS|BK-CANC-1|lot_01|A03|1',
+            plateNumber: '06CAN01',
+            createdAt: now.subtract(const Duration(hours: 4)),
+          ),
+          BookingModel(
+            bookingId: 'BK-COMP-1',
+            userId: 'u_comp',
+            lotId: 'lot_02',
+            slotId: 'B01',
+            startTime: now.subtract(const Duration(hours: 6)),
+            endTime: now.subtract(const Duration(hours: 4)),
+            totalPrice: 300.0,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.completed,
+            qrCode: 'SPMS|BK-COMP-1|lot_02|B01|1',
+            plateNumber: '06CMP02',
+            createdAt: now.subtract(const Duration(hours: 6)),
+          ),
+        ];
+
+        final fakeParking =
+            _ManagerFakeParkingService(lotsController, seededLots);
+        final fakeBooking =
+            _ManagerFakeBookingService(bookingsController, initialBookings);
+        final appState = AppStateController(initialLanguageCode: 'en');
+
+        Widget buildDashboard() {
+          return AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              locale: appState.locale,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: ManagerDashboardScreen(
+                currentUserProfile: _buildOwnerProfile(),
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                firebaseAvailable: false,
+                nowProvider: () => now,
+              ),
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildDashboard());
+        lotsController.add(seededLots);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Live Bookings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Active (1)'), findsOneWidget);
+        expect(find.text('Expired (2)'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('manager_bookings_tab_expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('BK-CANC-1'), findsOneWidget);
+        expect(find.text('BK-COMP-1'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('manager_clear_expired_button')));
+        await tester.pumpAndSettle();
+        expect(find.text('Clear Expired Bookings?'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('confirm_clear_expired_button')));
+        await tester.pumpAndSettle();
+
+        expect(fakeBooking.deleteExpiredCalls, equals(1));
+        expect(
+          fakeBooking.lastDeletedExpiredIds.toSet(),
+          equals(<String>{'BK-CANC-1', 'BK-COMP-1'}),
+        );
+        expect(find.text('Expired (0)'), findsOneWidget);
+        expect(find.text('Active (1)'), findsOneWidget);
+        expect(find.text('BK-CANC-1'), findsNothing);
+        expect(find.text('BK-COMP-1'), findsNothing);
+
+        // Dispose completely and mount a brand-new ManagerDashboardScreen instance
+        // backed by the same booking service to prove deletion persisted.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(buildDashboard());
+        lotsController.add(seededLots);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Live Bookings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Active (1)'), findsOneWidget);
+        expect(find.text('Expired (0)'), findsOneWidget);
+        expect(find.text('BK-ACT-KEEP'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('manager_bookings_tab_expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('BK-CANC-1'), findsNothing);
+        expect(find.text('BK-COMP-1'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Clear expired surfaces Firestore permission-denied error and does not fake-clear list',
+      (tester) async {
+        final lotsController =
+            StreamController<Map<String, List<ParkingSlotModel>>>.broadcast();
+        final bookingsController =
+            StreamController<List<BookingModel>>.broadcast();
+        addTearDown(() async {
+          await lotsController.close();
+          await bookingsController.close();
+        });
+
+        final now = DateTime.utc(2026, 12, 21, 12, 0);
+        final seededLots = _buildSeededMultiLotSlots();
+        final initialBookings = <BookingModel>[
+          BookingModel(
+            bookingId: 'BK-CANC-1',
+            userId: 'u_canc',
+            lotId: 'lot_01',
+            slotId: 'A03',
+            startTime: now.subtract(const Duration(hours: 4)),
+            endTime: now.subtract(const Duration(hours: 2)),
+            totalPrice: 200.0,
+            paymentStatus: PaymentStatus.refunded,
+            bookingStatus: BookingStatus.cancelled,
+            qrCode: 'SPMS|BK-CANC-1|lot_01|A03|1',
+            plateNumber: '06CAN01',
+            createdAt: now.subtract(const Duration(hours: 4)),
+          ),
+          BookingModel(
+            bookingId: 'BK-COMP-1',
+            userId: 'u_comp',
+            lotId: 'lot_02',
+            slotId: 'B01',
+            startTime: now.subtract(const Duration(hours: 6)),
+            endTime: now.subtract(const Duration(hours: 4)),
+            totalPrice: 300.0,
+            paymentStatus: PaymentStatus.paid,
+            bookingStatus: BookingStatus.completed,
+            qrCode: 'SPMS|BK-COMP-1|lot_02|B01|1',
+            plateNumber: '06CMP02',
+            createdAt: now.subtract(const Duration(hours: 6)),
+          ),
+        ];
+
+        final fakeParking =
+            _ManagerFakeParkingService(lotsController, seededLots);
+        final fakeBooking =
+            _ManagerFakeBookingService(bookingsController, initialBookings)
+              ..deleteExpiredError = FirebaseException(
+                plugin: 'cloud_firestore',
+                code: 'permission-denied',
+                message: 'Missing or insufficient permissions.',
+              );
+        final appState = AppStateController(initialLanguageCode: 'en');
+
+        await tester.pumpWidget(
+          AppStateScope(
+            controller: appState,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              darkTheme: AppTheme.darkTheme,
+              locale: appState.locale,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: ManagerDashboardScreen(
+                currentUserProfile: _buildOwnerProfile(),
+                parkingService: fakeParking,
+                bookingService: fakeBooking,
+                lotsSlotsStreamOverride: lotsController.stream,
+                firebaseAvailable: false,
+                nowProvider: () => now,
+              ),
+            ),
+          ),
+        );
+
+        lotsController.add(seededLots);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Live Bookings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('manager_bookings_tab_expired')));
+        await tester.pumpAndSettle();
+        expect(find.text('Expired (2)'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('manager_clear_expired_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm_clear_expired_button')));
+        await tester.pumpAndSettle();
+
+        expect(fakeBooking.deleteExpiredCalls, equals(1));
+        expect(
+          find.textContaining('Unable to clear expired bookings'),
+          findsOneWidget,
+        );
+        expect(find.text('Expired (2)'), findsOneWidget);
+        expect(find.text('BK-CANC-1'), findsOneWidget);
+        expect(find.text('BK-COMP-1'), findsOneWidget);
       },
     );
   });

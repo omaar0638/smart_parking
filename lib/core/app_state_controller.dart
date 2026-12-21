@@ -1331,6 +1331,28 @@ class AppStateController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Removes non-active bookings matching [bookingIds] from local in-memory
+  /// state so cleared history never re-enters dashboards from local cache.
+  /// Active bookings are never removed.
+  void removeBookingsByIds(Iterable<String> bookingIds) {
+    final targetIds = bookingIds
+        .map((id) => id.trim())
+        .where((id) => id.isNotEmpty)
+        .toSet();
+    if (targetIds.isEmpty) {
+      return;
+    }
+    final beforeCount = _bookings.length;
+    _bookings.removeWhere(
+      (record) =>
+          targetIds.contains(record.booking.bookingId) &&
+          record.booking.bookingStatus != BookingStatus.active,
+    );
+    if (_bookings.length != beforeCount) {
+      notifyListeners();
+    }
+  }
+
   void _clearUserScopedFieldsInMemory() {
     _userLoadToken++;
     _activeUid = null;
