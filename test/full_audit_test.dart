@@ -1222,7 +1222,7 @@ void main() {
         await tester.pump();
         expect(find.byKey(const Key('search_result_lot_lot_01')), findsOneWidget);
 
-        // Search Ankara and tap result -> triggers Overpass 429 fallback banner.
+        // Search Ankara and tap result -> does NOT call Overpass or display an Overpass banner.
         await tester.enterText(
           find.byKey(const Key('expanded_search_field')),
           'Ankara',
@@ -1233,31 +1233,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
 
-        expect(find.byKey(const Key('overpass_error_banner')), findsOneWidget);
-        expect(find.byKey(const Key('overpass_dismiss_button')), findsOneWidget);
-
-        // Auto-dismiss after ~5s.
-        await tester.pump(const Duration(seconds: 6));
         expect(find.byKey(const Key('overpass_error_banner')), findsNothing);
-
-        // Re-trigger via a fresh search result in a different cell and dismiss manually with x.
-        NominatimSearchHelper.resetCacheForTesting();
-        await tester.tap(find.byKey(const Key('collapsed_search_field')));
-        await tester.pumpAndSettle();
-        await tester.enterText(
-          find.byKey(const Key('expanded_search_field')),
-          'Ankara',
-        );
-        await tester.pump(const Duration(milliseconds: 400));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Ankara Test'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        expect(find.byKey(const Key('overpass_error_banner')), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('overpass_dismiss_button')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('overpass_error_banner')), findsNothing);
+        expect(find.textContaining('Central Plaza'), findsAtLeastNWidgets(1));
       },
     );
 
@@ -1779,27 +1756,16 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Saved Parq lots remain visible behind a compact non-blocking chip;
-        // top search bar has NO stuck spinner (only the compact discovery chip spins).
-        expect(find.byKey(const Key('nearby_discovery_chip')), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(const Key('nearby_discovery_chip')),
-            matching: find.byType(CircularProgressIndicator),
-          ),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Central Plaza'), findsAtLeastNWidgets(1));
-
-        // Release Overpass with a 500 error (simulating timeout/failure exit).
-        pendingOverpass.complete(http.Response('Server Error', 500));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
-
+        // Overpass discovery is disabled: no discovery chip or stuck spinner appears,
+        // and database Parq lots remain immediately visible.
         expect(find.byKey(const Key('nearby_discovery_chip')), findsNothing);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.textContaining('Central Plaza'), findsAtLeastNWidgets(1));
+
+        // Ensure completing the unused completer cleanly avoids dangling futures.
+        if (!pendingOverpass.isCompleted) {
+          pendingOverpass.complete(http.Response('Server Error', 500));
+        }
       },
     );
   });

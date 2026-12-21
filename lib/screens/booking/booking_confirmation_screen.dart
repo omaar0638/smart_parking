@@ -248,166 +248,187 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
             _isCancelled ? CadColors.occupied : CadColors.vacant;
         final maxHeight = MediaQuery.of(sheetContext).size.height * 0.85;
 
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: CadColors.borderBright,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.confirmation_number_outlined,
-                        color: CadColors.cyan,
-                      ),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          'Active Booking Pass',
-                          style: TextStyle(
-                            color: CadColors.textStrong,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withAlpha(32),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: statusColor.withAlpha(140)),
-                        ),
-                        child: Text(
-                          _booking.bookingStatus.value.toUpperCase(),
-                          style: TextStyle(
-                            color: statusColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: SingleChildScrollView(
+        return Theme(
+          data: AppTheme.darkTheme.copyWith(
+            scaffoldBackgroundColor: CadColors.scaffoldBg,
+          ),
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
                       child: Container(
-                        padding: const EdgeInsets.all(12),
+                        width: 40,
+                        height: 4,
                         decoration: BoxDecoration(
-                          color: CadColors.panelInset,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: CadColors.borderSubtle),
-                        ),
-                        child: Column(
-                          children: [
-                            _SummaryDetailRow(
-                              label: 'Booking ID',
-                              value: _booking.bookingId,
-                              monospace: true,
-                            ),
-                            const Divider(
-                              height: 14,
-                              color: CadColors.borderSubtle,
-                            ),
-                            _SummaryDetailRow(
-                              label: 'Facility & Bay',
-                              value: '$_facilityTitle • ${_booking.slotId}',
-                            ),
-                            const Divider(
-                              height: 14,
-                              color: CadColors.borderSubtle,
-                            ),
-                            _SummaryDetailRow(
-                              label: 'Arrival Window',
-                              value:
-                                  '${_formatDateTime(_booking.startTime)} - ${_formatDateTime(_booking.endTime)}',
-                            ),
-                            const Divider(
-                              height: 14,
-                              color: CadColors.borderSubtle,
-                            ),
-                            _SummaryDetailRow(
-                              label: 'Grace Period',
-                              value: _isCancelled
-                                  ? 'Cancelled'
-                                  : (isGraceExpired
-                                      ? 'Expired (>15 min)'
-                                      : '15 min active'),
-                              valueColor: _isCancelled
-                                  ? CadColors.occupied
-                                  : (isGraceExpired
-                                      ? CadColors.reserved
-                                      : CadColors.vacant),
-                            ),
-                            const Divider(
-                              height: 14,
-                              color: CadColors.borderSubtle,
-                            ),
-                            _SummaryDetailRow(
-                              label: 'Gate Token',
-                              value: _booking.qrCode,
-                              monospace: true,
-                            ),
-                          ],
+                          color: CadColors.borderBright,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      if (!_isCancelled) ...[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _isCancelling
-                                ? null
-                                : () => _cancelReservation(sheetContext),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: CadColors.occupied,
-                              side: const BorderSide(color: CadColors.occupied),
-                            ),
-                            icon: const Icon(Icons.cancel_outlined, size: 18),
-                            label: Text(
-                              _isCancelling
-                                  ? 'Cancelling...'
-                                  : 'Cancel Reservation',
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Icon(
+                          Icons.confirmation_number_outlined,
+                          color: CadColors.cyan,
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Text(
+                            'Active Booking Pass',
+                            style: TextStyle(
+                              color: CadColors.textStrong,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => Navigator.of(sheetContext).pop(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: CadColors.accentBlue,
-                            foregroundColor: Colors.white,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
                           ),
-                          child: const Text('Close'),
+                          decoration: BoxDecoration(
+                            color: statusColor.withAlpha(32),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: statusColor.withAlpha(140)),
+                          ),
+                          child: Text(
+                            _booking.bookingStatus.value.toUpperCase(),
+                            style: TextStyle(
+                              color: statusColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          icon: const Icon(
+                            Icons.close_rounded,
+                            color: CadColors.textStrong,
+                            size: 20,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: CadColors.panelInset,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: CadColors.borderSubtle),
+                          ),
+                          child: Column(
+                            children: [
+                              _SummaryDetailRow(
+                                label: 'Booking ID',
+                                value: _booking.bookingId,
+                                monospace: true,
+                              ),
+                              const Divider(
+                                height: 14,
+                                color: CadColors.borderSubtle,
+                              ),
+                              _SummaryDetailRow(
+                                label: 'Facility & Bay',
+                                value: '$_facilityTitle • ${_booking.slotId}',
+                              ),
+                              const Divider(
+                                height: 14,
+                                color: CadColors.borderSubtle,
+                              ),
+                              _SummaryDetailRow(
+                                label: 'Arrival Window',
+                                value:
+                                    '${_formatDateTime(_booking.startTime)} - ${_formatDateTime(_booking.endTime)}',
+                              ),
+                              const Divider(
+                                height: 14,
+                                color: CadColors.borderSubtle,
+                              ),
+                              _SummaryDetailRow(
+                                label: 'Grace Period',
+                                value: _isCancelled
+                                    ? 'Cancelled'
+                                    : (isGraceExpired
+                                        ? 'Expired (>15 min)'
+                                        : '15 min active'),
+                                valueColor: _isCancelled
+                                    ? CadColors.occupied
+                                    : (isGraceExpired
+                                        ? CadColors.reserved
+                                        : CadColors.vacant),
+                              ),
+                              const Divider(
+                                height: 14,
+                                color: CadColors.borderSubtle,
+                              ),
+                              _SummaryDetailRow(
+                                label: 'Gate Token',
+                                value: _booking.qrCode,
+                                monospace: true,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        if (!_isCancelled) ...[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _isCancelling
+                                  ? null
+                                  : () => _cancelReservation(sheetContext),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: CadColors.occupied.withAlpha(24),
+                                foregroundColor: CadColors.occupied,
+                                side: const BorderSide(color: CadColors.occupied),
+                                minimumSize: const Size(0, 46),
+                              ),
+                              icon: const Icon(Icons.cancel_outlined, size: 18),
+                              label: Text(
+                                _isCancelling
+                                    ? 'Cancelling...'
+                                    : 'Cancel Reservation',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: OutlinedButton(
+                            key: const Key('active_booking_close_button'),
+                            onPressed: () => Navigator.of(sheetContext).pop(),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: const Color(0xFF1E2430),
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Color(0xFF3A4558)),
+                              minimumSize: const Size(0, 46),
+                            ),
+                            child: const Text('Close'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -426,12 +447,24 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
     final trimmedNotes = widget.notes?.trim() ?? '';
 
     return Theme(
-      data: AppTheme.lightTheme.copyWith(
-        brightness: Brightness.dark,
+      data: AppTheme.darkTheme.copyWith(
         scaffoldBackgroundColor: CadColors.scaffoldBg,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: CadColors.cyan,
-          brightness: Brightness.dark,
+        appBarTheme: AppTheme.darkTheme.appBarTheme.copyWith(
+          backgroundColor: CadColors.panelBg,
+          foregroundColor: CadColors.textStrong,
+          titleTextStyle: AppTheme.darkTheme.appBarTheme.titleTextStyle
+              ?.copyWith(
+            color: CadColors.textStrong,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+          ),
+        ),
+        colorScheme: AppTheme.darkTheme.colorScheme.copyWith(
+          primary: CadColors.vacant,
+          onPrimary: CadColors.scaffoldBg,
+          surface: CadColors.panelBg,
+          onSurface: CadColors.textStrong,
+          onSurfaceVariant: CadColors.textMuted,
         ),
       ),
       child: PopScope<BookingFlowResult>(
@@ -446,6 +479,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
           appBar: AppBar(
             backgroundColor: CadColors.panelBg,
             foregroundColor: CadColors.textStrong,
+            iconTheme: const IconThemeData(color: CadColors.textStrong),
             elevation: 0,
             leading: IconButton(
               tooltip: 'Back to parking slots',
@@ -455,6 +489,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
             title: Text(
               _isCancelled ? 'Booking Cancelled' : 'Booking Confirmation',
               style: const TextStyle(
+                color: CadColors.textStrong,
                 fontWeight: FontWeight.w700,
                 fontSize: 18,
               ),

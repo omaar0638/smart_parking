@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,19 +10,25 @@ import '../../models/user_model.dart';
 import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../services/parking_service.dart';
+import '../../widgets/app_theme.dart';
+import '../auth/login_screen.dart';
 import '../my_bookings_screen.dart';
 import '../settings/settings_screen.dart';
 import 'map_screen.dart';
 
-/// Exposes tab-switching controls from [MainShellScreen] to nested navigators.
+/// Exposes tab-switching and sign-in controls from [MainShellScreen] to nested navigators.
 class MainShellScope extends InheritedWidget {
   /// Switches the active bottom navigation tab to [index].
   final ValueChanged<int> openTab;
+
+  /// Optional callback routing a Guest user to the Sign In screen.
+  final VoidCallback? requestSignIn;
 
   /// Creates a [MainShellScope].
   const MainShellScope({
     super.key,
     required this.openTab,
+    this.requestSignIn,
     required super.child,
   });
 
@@ -217,14 +224,49 @@ class _MainShellScreenState extends State<MainShellScreen> {
       );
   }
 
+  Future<void> _handleRequestSignIn() async {
+    _parkingNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    if (widget.authService != null ||
+        (widget.firebaseAvailable && Firebase.apps.isNotEmpty)) {
+      try {
+        await (widget.authService ?? AuthService()).signOut();
+      } catch (_) {}
+    }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
+    if (widget.onSignedOut != null) {
+      widget.onSignedOut!.call();
+      return;
+    }
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => LoginScreen(
+          authService: widget.authService,
+          firebaseAvailable: widget.firebaseAvailable,
+          enableNativeMapView: widget.enableNativeMapView,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = AppStateScope.of(context);
     final l10n = AppLocalizations.of(context);
     final activeBookingCount = appState.activeBookings.length;
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final navTopBorder = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : AppTheme.lightHairline;
+    final navBg = isDark ? const Color(0xFF0B0C12) : AppTheme.lightSurface;
+
     return MainShellScope(
       openTab: _openTab,
+      requestSignIn: _handleRequestSignIn,
       child: PopScope<Object?>(
         canPop: false,
         onPopInvokedWithResult: _handleBackPress,
@@ -242,7 +284,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
                     authService: widget.authService,
                     firebaseAvailable: widget.firebaseAvailable,
                     currentUserProfile: widget.currentUserProfile,
-                    onSignedOut: widget.onSignedOut,
+                    onSignedOut: _handleRequestSignIn,
                     onOpenBookings: () => _openTab(1),
                     onOpenSettings: () => _openTab(2),
                     enableNativeMapView: widget.enableNativeMapView,
@@ -264,43 +306,55 @@ class _MainShellScreenState extends State<MainShellScreen> {
                 bookingService: widget.bookingService,
                 firebaseAvailable: widget.firebaseAvailable,
                 currentUserProfile: widget.currentUserProfile,
-                onSignedOut: widget.onSignedOut,
+                onSignedOut: _handleRequestSignIn,
               ),
             ],
           ),
-        bottomNavigationBar: NavigationBar(
-          key: const Key('main_bottom_navigation'),
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: _onDestinationSelected,
-          destinations: <NavigationDestination>[
-            NavigationDestination(
-              icon: const Icon(Icons.map_outlined),
-              selectedIcon: const Icon(Icons.map_rounded),
-              label: l10n.t('navMap'),
+          bottomNavigationBar: DecoratedBox(
+            decoration: BoxDecoration(
+              color: navBg,
+              border: Border(
+                top: BorderSide(color: navTopBorder, width: 1),
+              ),
             ),
-            NavigationDestination(
-              icon: activeBookingCount > 0
-                  ? Badge.count(
-                      count: activeBookingCount,
-                      child: const Icon(Icons.confirmation_number_outlined),
-                    )
-                  : const Icon(Icons.confirmation_number_outlined),
-              selectedIcon: activeBookingCount > 0
-                  ? Badge.count(
-                      count: activeBookingCount,
-                      child: const Icon(Icons.confirmation_number_rounded),
-                    )
-                  : const Icon(Icons.confirmation_number_rounded),
-              label: l10n.t('navBookings'),
+            child: NavigationBar(
+              key: const Key('main_bottom_navigation'),
+              selectedIndex: _selectedIndex,
+              onDestinationSelected: _onDestinationSelected,
+              destinations: <NavigationDestination>[
+                NavigationDestination(
+                  icon: const Icon(Icons.explore_outlined),
+                  selectedIcon: const Icon(Icons.explore_rounded),
+                  label: l10n.t('navMap'),
+                ),
+                NavigationDestination(
+                  icon: activeBookingCount > 0
+                      ? Badge.count(
+                          count: activeBookingCount,
+                          backgroundColor: AppTheme.availableColor,
+                          textColor: const Color(0xFF060A0B),
+                          child: const Icon(Icons.confirmation_number_outlined),
+                        )
+                      : const Icon(Icons.confirmation_number_outlined),
+                  selectedIcon: activeBookingCount > 0
+                      ? Badge.count(
+                          count: activeBookingCount,
+                          backgroundColor: AppTheme.availableColor,
+                          textColor: const Color(0xFF060A0B),
+                          child: const Icon(Icons.confirmation_number_rounded),
+                        )
+                      : const Icon(Icons.confirmation_number_rounded),
+                  label: l10n.t('navBookings'),
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.settings_outlined),
+                  selectedIcon: const Icon(Icons.settings_rounded),
+                  label: l10n.t('navSettings'),
+                ),
+              ],
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.settings_outlined),
-              selectedIcon: const Icon(Icons.settings_rounded),
-              label: l10n.t('navSettings'),
-            ),
-          ],
+          ),
         ),
-      ),
       ),
     );
   }

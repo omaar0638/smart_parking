@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
@@ -10,6 +13,8 @@ import '../../services/auth_service.dart';
 import '../../services/booking_service.dart';
 import '../../services/parking_service.dart';
 import '../../widgets/app_theme.dart';
+import '../auth/login_screen.dart';
+import '../home/main_shell_screen.dart';
 import '../owner/owner_dashboard_screen.dart';
 
 /// Account & Settings hub managing driver profile, saved vehicles, payment
@@ -30,8 +35,11 @@ class SettingsScreen extends StatefulWidget {
   /// Optional signed-in user profile used for centralized owner verification.
   final UserModel? currentUserProfile;
 
-  /// Callback invoked after the user confirms logging out.
+  /// Callback invoked after the user confirms logging out or Guest taps Sign In.
   final VoidCallback? onSignedOut;
+
+  /// Optional cross-platform avatar picker override (used for deterministic tests).
+  final Future<Uint8List?> Function()? avatarPicker;
 
   /// Creates a [SettingsScreen].
   const SettingsScreen({
@@ -42,6 +50,7 @@ class SettingsScreen extends StatefulWidget {
     this.firebaseAvailable = true,
     this.currentUserProfile,
     this.onSignedOut,
+    this.avatarPicker,
   });
 
   @override
@@ -102,14 +111,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<Uint8List?> _pickAvatarBytes() async {
+    final override = widget.avatarPicker;
+    if (override != null) {
+      return override();
+    }
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 512,
+      maxHeight: 512,
+      imageQuality: 80,
+    );
+    if (picked == null) {
+      return null;
+    }
+    return picked.readAsBytes();
+  }
+
+  Future<void> _routeGuestToSignIn() async {
+    if (widget.authService != null || _hasLiveFirebase) {
+      try {
+        await _authService.signOut();
+      } catch (_) {}
+    }
+    if (!mounted) {
+      return;
+    }
+    AppStateScope.maybeOf(context)?.resetUserSession();
+    if (widget.onSignedOut != null) {
+      widget.onSignedOut!.call();
+      return;
+    }
+    final shellSignIn = MainShellScope.maybeOf(context)?.requestSignIn;
+    if (shellSignIn != null) {
+      shellSignIn();
+      return;
+    }
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => LoginScreen(
+          authService: (widget.authService != null || _hasLiveFirebase)
+              ? _authService
+              : null,
+          firebaseAvailable: widget.firebaseAvailable,
+        ),
+      ),
+      (route) => false,
+    );
+  }
+
   Future<void> _openEditProfileDialog(AppStateController appState) async {
-    final result = await showDialog<({String name, String phone, String plate})>(
+    final displayName = appState.fullName.trim().isNotEmpty
+        ? appState.fullName.trim()
+        : (appState.email.isNotEmpty
+            ? appState.email.split('@').first
+            : AppLocalizations.of(context).t('guestProfileName'));
+    final result = await showDialog<
+        ({
+          String name,
+          String phone,
+          String plate,
+          Uint8List? avatarBytes,
+          bool clearAvatar,
+        })>(
       context: context,
       builder: (_) => _EditProfileDialog(
         initialName: appState.fullName,
         email: appState.email,
         initialPhone: appState.phone,
         initialPlate: appState.defaultPlateNumber,
+        initialAvatarBytes: appState.avatarBytes,
+        initialPhotoUrl: appState.photoUrl,
+        initials: _initials(displayName),
+        onPickAvatar: _pickAvatarBytes,
       ),
     );
 
@@ -119,6 +194,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         phone: result.phone,
         defaultPlateNumber: result.plate,
         allowEmptyPhone: true,
+        avatarBytes: result.avatarBytes,
+        clearAvatar: result.clearAvatar,
       );
       final targetUid = _currentFirebaseUser?.uid ?? appState.activeUid;
       if (targetUid != null &&
@@ -320,17 +397,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                             : (appState.email.isNotEmpty
                                                 ? appState.email.split('@').first
                                                 : l10n.t('guestProfileName')));
+                                final localAvatar = appState.avatarBytes;
+                                final hasLocalAvatar = !appState.isGuest &&
+                                    localAvatar != null &&
+                                    localAvatar.isNotEmpty;
                                 final photo = appState.photoUrl?.trim() ?? '';
-                                final hasPhoto =
-                                    !appState.isGuest &&
-                                        photo.startsWith('https://');
+                                final hasNetworkPhoto = !appState.isGuest &&
+                                    !hasLocalAvatar &&
+                                    photo.startsWith('https://');
+                                final ImageProvider? avatarImage = hasLocalAvatar
+                                    ? MemoryImage(localAvatar)
+                                    : (hasNetworkPhoto
+                                        ? NetworkImage(photo)
+                                        : null);
                                 return CircleAvatar(
                                   radius: 28,
                                   backgroundColor: colorScheme.primaryContainer,
-                                  foregroundImage:
-                                      hasPhoto ? NetworkImage(photo) : null,
+                                  foregroundImage: avatarImage,
                                   onForegroundImageError:
-                                      hasPhoto ? (_, _) {} : null,
+                                      avatarImage != null ? (_, _) {} : null,
                                   child: Text(
                                     _initials(displayName),
                                     style: TextStyle(
@@ -347,17 +432,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    appState.fullName.trim().isNotEmpty
-                                        ? appState.fullName.trim()
-                                        : (appState.isGuest
-                                            ? l10n.t('guestProfileName')
-                                            : (appState.email.isNotEmpty
-                                                ? appState.email.split('@').first
-                                                : l10n.t('guestProfileName'))),
-                                    style: textTheme.titleMedium?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          appState.fullName.trim().isNotEmpty
+                                              ? appState.fullName.trim()
+                                              : (appState.isGuest
+                                                  ? l10n.t('guestProfileName')
+                                                  : (appState.email.isNotEmpty
+                                                      ? appState.email
+                                                          .split('@')
+                                                          .first
+                                                      : l10n.t(
+                                                          'guestProfileName',
+                                                        ))),
+                                          style: textTheme.titleMedium?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (appState.isGuest) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          key: const Key('guest_status_badge'),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.availableColor
+                                                .withValues(alpha: 0.16),
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            border: Border.all(
+                                              color: AppTheme.availableColor
+                                                  .withValues(alpha: 0.45),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            l10n.t('guestModeBadge'),
+                                            style: const TextStyle(
+                                              color: AppTheme.availableColor,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                   if (!appState.isGuest &&
                                       appState.email.trim().isNotEmpty) ...[
@@ -371,12 +495,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ],
                                   const SizedBox(height: 2),
                                   Text(
-                                    appState.phone.trim().isNotEmpty
-                                        ? appState.phone.trim()
-                                        : l10n.t('noPhoneAdded'),
+                                    appState.isGuest
+                                        ? l10n.t('guestProfileHint')
+                                        : (appState.phone.trim().isNotEmpty
+                                            ? appState.phone.trim()
+                                            : l10n.t('noPhoneAdded')),
                                     style: textTheme.bodySmall?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
-                                      fontStyle: appState.phone.trim().isEmpty
+                                      fontStyle: !appState.isGuest &&
+                                              appState.phone.trim().isEmpty
                                           ? FontStyle.italic
                                           : FontStyle.normal,
                                     ),
@@ -393,38 +520,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           crossAxisAlignment: WrapCrossAlignment.center,
                           alignment: WrapAlignment.spaceBetween,
                           children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                appState.defaultPlateNumber.isNotEmpty
-                                    ? l10n.defaultPlateLabel(
-                                        appState.defaultPlateNumber,
-                                      )
-                                    : l10n.t('noDefaultPlate'),
-                                style: TextStyle(
-                                  color: colorScheme.onSecondaryContainer,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  fontFamily:
-                                      appState.defaultPlateNumber.isNotEmpty
-                                          ? 'monospace'
-                                          : null,
+                            if (!appState.isGuest)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.secondaryContainer,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  appState.defaultPlateNumber.isNotEmpty
+                                      ? l10n.defaultPlateLabel(
+                                          appState.defaultPlateNumber,
+                                        )
+                                      : l10n.t('noDefaultPlate'),
+                                  style: TextStyle(
+                                    color: colorScheme.onSecondaryContainer,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    fontFamily:
+                                        appState.defaultPlateNumber.isNotEmpty
+                                            ? 'monospace'
+                                            : null,
+                                  ),
                                 ),
                               ),
-                            ),
-                            OutlinedButton.icon(
-                              key: const Key('edit_profile_button'),
-                              onPressed: () => _openEditProfileDialog(appState),
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              label: Text(l10n.t('editProfile')),
-                            ),
+                            if (appState.isGuest)
+                              FilledButton.icon(
+                                key: const Key('guest_profile_sign_in_button'),
+                                onPressed: _routeGuestToSignIn,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.availableColor,
+                                  foregroundColor: const Color(0xFF060A0B),
+                                ),
+                                icon: const Icon(Icons.login_rounded, size: 18),
+                                label: Text(l10n.t('signInButton')),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                key: const Key('edit_profile_button'),
+                                onPressed: () =>
+                                    _openEditProfileDialog(appState),
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                label: Text(l10n.t('editProfile')),
+                              ),
                           ],
                         ),
                       ],
@@ -1339,12 +1480,20 @@ class _EditProfileDialog extends StatefulWidget {
   final String email;
   final String initialPhone;
   final String initialPlate;
+  final Uint8List? initialAvatarBytes;
+  final String? initialPhotoUrl;
+  final String initials;
+  final Future<Uint8List?> Function() onPickAvatar;
 
   const _EditProfileDialog({
     required this.initialName,
     required this.email,
     required this.initialPhone,
     required this.initialPlate,
+    required this.initials,
+    required this.onPickAvatar,
+    this.initialAvatarBytes,
+    this.initialPhotoUrl,
   });
 
   @override
@@ -1356,6 +1505,10 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
   late final TextEditingController _nameController;
   late final TextEditingController _phoneController;
   late final TextEditingController _plateController;
+  Uint8List? _selectedAvatarBytes;
+  bool _clearAvatar = false;
+  bool _isPickingPhoto = false;
+  String? _photoError;
 
   @override
   void initState() {
@@ -1363,6 +1516,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
     _nameController = TextEditingController(text: widget.initialName);
     _phoneController = TextEditingController(text: widget.initialPhone);
     _plateController = TextEditingController(text: widget.initialPlate);
+    _selectedAvatarBytes = widget.initialAvatarBytes;
   }
 
   @override
@@ -1373,9 +1527,61 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
     super.dispose();
   }
 
+  Future<void> _handlePickPhoto() async {
+    if (_isPickingPhoto) {
+      return;
+    }
+    setState(() {
+      _isPickingPhoto = true;
+      _photoError = null;
+    });
+    try {
+      final bytes = await widget.onPickAvatar();
+      if (!mounted) {
+        return;
+      }
+      if (bytes != null && bytes.isNotEmpty) {
+        setState(() {
+          _selectedAvatarBytes = bytes;
+          _clearAvatar = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _photoError = AppLocalizations.of(context).t('photoPickFailed');
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _isPickingPhoto = false);
+      }
+    }
+  }
+
+  void _handleRemovePhoto() {
+    setState(() {
+      _selectedAvatarBytes = null;
+      _clearAvatar = true;
+      _photoError = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colorScheme = Theme.of(context).colorScheme;
+    final hasLocalAvatar =
+        _selectedAvatarBytes != null && _selectedAvatarBytes!.isNotEmpty;
+    final networkUrl = widget.initialPhotoUrl?.trim() ?? '';
+    final hasNetworkPhoto =
+        !_clearAvatar && !hasLocalAvatar && networkUrl.startsWith('https://');
+    final ImageProvider? avatarImage = hasLocalAvatar
+        ? MemoryImage(_selectedAvatarBytes!)
+        : (hasNetworkPhoto ? NetworkImage(networkUrl) : null);
+    final hasAnyPhoto = hasLocalAvatar || hasNetworkPhoto;
+
     return AlertDialog(
       title: Text(l10n.t('editProfile')),
       content: SingleChildScrollView(
@@ -1384,6 +1590,107 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Avatar picker preview
+              Center(
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onTap: _handlePickPhoto,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            key: const Key('edit_profile_avatar_preview'),
+                            radius: 38,
+                            backgroundColor: colorScheme.primaryContainer,
+                            foregroundImage: avatarImage,
+                            onForegroundImageError:
+                                avatarImage != null ? (_, _) {} : null,
+                            child: Text(
+                              widget.initials,
+                              style: TextStyle(
+                                color: colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 22,
+                              ),
+                            ),
+                          ),
+                          PositionedDirectional(
+                            end: -2,
+                            bottom: -2,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: AppTheme.availableColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: colorScheme.surface,
+                                  width: 2,
+                                ),
+                              ),
+                              child: _isPickingPhoto
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Color(0xFF060A0B),
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.camera_alt_rounded,
+                                      size: 14,
+                                      color: Color(0xFF060A0B),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      children: [
+                        TextButton.icon(
+                          key: const Key('pick_profile_photo_button'),
+                          onPressed: _isPickingPhoto ? null : _handlePickPhoto,
+                          icon: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 16,
+                          ),
+                          label: Text(l10n.t('changePhoto')),
+                        ),
+                        if (hasAnyPhoto)
+                          TextButton.icon(
+                            key: const Key('remove_profile_photo_button'),
+                            onPressed: _handleRemovePhoto,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppTheme.occupiedColor,
+                            ),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text(l10n.t('removePhoto')),
+                          ),
+                      ],
+                    ),
+                    if (_photoError != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _photoError!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppTheme.occupiedColor,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               if (widget.email.trim().isNotEmpty) ...[
                 TextFormField(
                   key: const Key('edit_profile_email_field'),
@@ -1455,6 +1762,8 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                 name: _nameController.text,
                 phone: _phoneController.text,
                 plate: _plateController.text,
+                avatarBytes: _clearAvatar ? null : _selectedAvatarBytes,
+                clearAvatar: _clearAvatar,
               ));
             }
           },

@@ -1,124 +1,86 @@
 import 'dart:async';
-import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
+
+import 'package:geolocator/geolocator.dart';
 
 import 'user_location_types.dart';
 
-extension type _JSGeolocation._(JSObject _) implements JSObject {
-  external void getCurrentPosition(
-    JSFunction successCallback,
-    JSFunction errorCallback,
-    JSObject options,
-  );
-}
-
-extension type _JSGeolocationPosition._(JSObject _) implements JSObject {
-  external _JSGeolocationCoordinates get coords;
-}
-
-extension type _JSGeolocationCoordinates._(JSObject _) implements JSObject {
-  external double get latitude;
-  external double get longitude;
-  external double get accuracy;
-}
-
-extension type _JSGeolocationPositionError._(JSObject _) implements JSObject {
-  external int get code;
-}
-
-const String _deniedMessage =
-    'Location permission denied. Keeping Ankara center active.';
-
-/// Retrieves the user's live coordinates on Flutter Web via
-/// `navigator.geolocation.getCurrentPosition(success, error, {enableHighAccuracy: true, timeout: 6000})`.
+/// Retrieves the real browser location on Flutter Web via `geolocator`
+/// (`WebSettings` with `LocationAccuracy.high`, 15s limit, fresh `maximumAge`),
+/// retrying once with `LocationAccuracy.medium` if a desktop browser without
+/// GPS hardware times out on high accuracy.
 ///
-/// The browser API is invoked synchronously (before any `await`) so that, when this
-/// function is called directly from a tap handler, the request runs inside the user
-/// gesture and the browser permission prompt is reliably shown.
-Future<UserLocationOutcome> detectCurrentUserLocation() {
-  final completer = Completer<UserLocationOutcome>();
-
+/// Always returns `isLiveLocation = false` on denial/failure so callers never
+/// render a fake user-location dot at Ankara fallback coordinates.
+Future<UserLocationOutcome> detectCurrentUserLocation() async {
   try {
-    final navigatorAny = globalContext['navigator'];
-    if (navigatorAny == null || !navigatorAny.isA<JSObject>()) {
-      return Future.value(
-        const UserLocationOutcome.ankaraFallback(
-          message:
-              'Browser geolocation is unavailable. Keeping Ankara center active.',
-        ),
+    final servicesEnabled = await Geolocator.isLocationServiceEnabled()
+        .timeout(const Duration(seconds: 4));
+    if (!servicesEnabled) {
+      return const UserLocationOutcome.ankaraFallback(
+        locationServicesDisabled: true,
+        message:
+            'Location services are turned off. Please enable GPS to locate yourself.',
       );
     }
 
-    final navigatorObj = navigatorAny as JSObject;
-    final geoAny =
-        navigatorObj.has('geolocation') ? navigatorObj['geolocation'] : null;
-    if (geoAny == null || !geoAny.isA<JSObject>()) {
-      return Future.value(
-        const UserLocationOutcome.ankaraFallback(
-          message:
-              'Geolocation is not supported by this browser. Keeping Ankara center active.',
-        ),
+    var permission = await Geolocator.checkPermission()
+        .timeout(const Duration(seconds: 6));
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission()
+          .timeout(const Duration(seconds: 15));
+    }
+    if (permission == LocationPermission.deniedForever) {
+      return const UserLocationOutcome.ankaraFallback(
+        permissionDenied: true,
+        permissionDeniedForever: true,
+        message:
+            'Location permission is permanently denied. Enable it in browser settings.',
+      );
+    }
+    if (permission == LocationPermission.denied) {
+      return const UserLocationOutcome.ankaraFallback(
+        permissionDenied: true,
+        message: 'Location permission denied.',
       );
     }
 
-    final geolocation = _JSGeolocation._(geoAny as JSObject);
-
-    final options = JSObject()
-      ..['enableHighAccuracy'] = true.toJS
-      ..['timeout'] = 6000.toJS
-      ..['maximumAge'] = 60000.toJS;
-
-    final onSuccess = ((_JSGeolocationPosition position) {
-      if (completer.isCompleted) return;
-      final coords = position.coords;
-      completer.complete(
-        UserLocationOutcome(
-          lat: coords.latitude,
-          lng: coords.longitude,
-          isLiveLocation: true,
-          accuracyMeters: coords.accuracy,
+    Position position;
+    try {
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: WebSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: const Duration(seconds: 15),
+          maximumAge: Duration.zero,
         ),
-      );
-    }).toJS;
+      ).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: WebSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 8),
+          maximumAge: const Duration(seconds: 30),
+        ),
+      ).timeout(const Duration(seconds: 8));
+    }
 
-    final onError = ((_JSGeolocationPositionError error) {
-      if (completer.isCompleted) return;
-      completer.complete(
-        switch (error.code) {
-          1 => const UserLocationOutcome.ankaraFallback(
-              permissionDenied: true,
-              message: _deniedMessage,
-            ),
-          2 => const UserLocationOutcome.ankaraFallback(
-              message:
-                  'Your position is currently unavailable. Keeping Ankara center active.',
-            ),
-          3 => const UserLocationOutcome.ankaraFallback(
-              message:
-                  'Location request timed out. Keeping Ankara center active.',
-            ),
-          _ => const UserLocationOutcome.ankaraFallback(),
-        },
-      );
-    }).toJS;
-
-    // Called synchronously inside the user's click so the permission prompt appears.
-    geolocation.getCurrentPosition(onSuccess, onError, options);
+    return UserLocationOutcome(
+      lat: position.latitude,
+      lng: position.longitude,
+      isLiveLocation: true,
+      accuracyMeters: position.accuracy,
+    );
+  } on TimeoutException {
+    return const UserLocationOutcome.ankaraFallback(
+      message: 'Location request timed out. Please try again.',
+    );
+  } on PermissionDeniedException {
+    return const UserLocationOutcome.ankaraFallback(
+      permissionDenied: true,
+      message: 'Location permission denied.',
+    );
   } catch (_) {
-    if (!completer.isCompleted) {
-      completer.complete(
-        const UserLocationOutcome.ankaraFallback(
-          message:
-              'Unable to access browser geolocation. Keeping Ankara center active.',
-        ),
-      );
-    }
+    return const UserLocationOutcome.ankaraFallback(
+      message: 'Could not determine your location in this browser.',
+    );
   }
-
-  return completer.future.timeout(
-    const Duration(seconds: 6),
-    onTimeout: () => const UserLocationOutcome.ankaraFallback(
-      message: 'Location request timed out. Keeping Ankara center active.',
-    ),
-  );
 }

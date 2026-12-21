@@ -4,16 +4,20 @@ import 'package:geolocator/geolocator.dart';
 
 import 'user_location_types.dart';
 
-/// Retrieves the device location on mobile/desktop via `geolocator`, falling back
-/// cleanly to Ankara center (`39.9334, 32.8597`) if permission is denied or unavailable.
+/// Retrieves the real device location on mobile/desktop via `geolocator` with
+/// high-accuracy settings and a graceful medium-accuracy retry on timeout.
+///
+/// Always returns `isLiveLocation = false` on failure so callers never render
+/// a fake user-location dot at Ankara fallback coordinates.
 Future<UserLocationOutcome> detectCurrentUserLocation() async {
   try {
     final servicesEnabled = await Geolocator.isLocationServiceEnabled()
-        .timeout(const Duration(seconds: 3));
+        .timeout(const Duration(seconds: 4));
     if (!servicesEnabled) {
       return const UserLocationOutcome.ankaraFallback(
+        locationServicesDisabled: true,
         message:
-            'Location services are turned off. Keeping Ankara center active.',
+            'Location services are turned off. Please enable GPS to locate yourself.',
       );
     }
 
@@ -21,22 +25,39 @@ Future<UserLocationOutcome> detectCurrentUserLocation() async {
         .timeout(const Duration(seconds: 6));
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission()
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 15));
     }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.deniedForever) {
       return const UserLocationOutcome.ankaraFallback(
         permissionDenied: true,
-        message: 'Location permission denied. Keeping Ankara center active.',
+        permissionDeniedForever: true,
+        message:
+            'Location permission is permanently denied. Enable it in device settings.',
+      );
+    }
+    if (permission == LocationPermission.denied) {
+      return const UserLocationOutcome.ankaraFallback(
+        permissionDenied: true,
+        message: 'Location permission denied.',
       );
     }
 
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        timeLimit: Duration(seconds: 6),
-      ),
-    ).timeout(const Duration(seconds: 6));
+    Position position;
+    try {
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      ).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 8),
+        ),
+      ).timeout(const Duration(seconds: 8));
+    }
 
     return UserLocationOutcome(
       lat: position.latitude,
@@ -46,12 +67,16 @@ Future<UserLocationOutcome> detectCurrentUserLocation() async {
     );
   } on TimeoutException {
     return const UserLocationOutcome.ankaraFallback(
-      message: 'Location request timed out. Keeping Ankara center active.',
+      message: 'Location request timed out. Please try again.',
+    );
+  } on PermissionDeniedException {
+    return const UserLocationOutcome.ankaraFallback(
+      permissionDenied: true,
+      message: 'Location permission denied.',
     );
   } catch (_) {
     return const UserLocationOutcome.ankaraFallback(
-      message:
-          'Could not determine your location on this device. Keeping Ankara center active.',
+      message: 'Could not determine your location on this device.',
     );
   }
 }

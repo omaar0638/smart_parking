@@ -435,7 +435,19 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: primarySurface,
         selectedColor: chipSelectedBackground(brightness),
+        secondarySelectedColor: chipSelectedBackground(brightness),
         checkmarkColor: chipSelectedForeground(brightness),
+        color: WidgetStateProperty.resolveWith<Color>(
+          (states) {
+            if (states.contains(WidgetState.disabled)) {
+              return elevatedSurface.withValues(alpha: 0.6);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return chipSelectedBackground(brightness);
+            }
+            return primarySurface;
+          },
+        ),
         side: BorderSide(color: hairline, width: 1),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
@@ -444,10 +456,17 @@ class AppTheme {
           (states) => fontStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
-            color: states.contains(WidgetState.selected)
-                ? chipSelectedForeground(brightness)
-                : textPrimary,
+            color: states.contains(WidgetState.disabled)
+                ? textSecondary.withValues(alpha: 0.6)
+                : (states.contains(WidgetState.selected)
+                    ? chipSelectedForeground(brightness)
+                    : textPrimary),
           ),
+        ),
+        secondaryLabelStyle: fontStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: chipSelectedForeground(brightness),
         ),
         iconTheme: IconThemeData(color: textPrimary, size: 17),
       ),
@@ -470,19 +489,20 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 66,
+        height: 68,
         elevation: 0,
-        backgroundColor: isDark ? darkBackground : lightSurface,
-        indicatorColor: isDark
-            ? const Color(0xFF1F1F23)
-            : const Color(0xFFE7E7E2),
+        backgroundColor: isDark ? const Color(0xFF0B0C12) : lightSurface,
+        indicatorColor: availableColor.withValues(alpha: isDark ? 0.16 : 0.14),
+        indicatorShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
         surfaceTintColor: Colors.transparent,
         iconTheme: WidgetStateProperty.resolveWith<IconThemeData>(
           (states) => IconThemeData(
             color: states.contains(WidgetState.selected)
-                ? textPrimary
-                : textSecondary,
-            size: 22,
+                ? (isDark ? const Color(0xFF34D399) : const Color(0xFF059669))
+                : (isDark ? const Color(0xFF8E95A5) : textSecondary),
+            size: 23,
           ),
         ),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -493,8 +513,8 @@ class AppTheme {
                 ? FontWeight.w700
                 : FontWeight.w500,
             color: states.contains(WidgetState.selected)
-                ? textPrimary
-                : textSecondary,
+                ? (isDark ? const Color(0xFF34D399) : const Color(0xFF059669))
+                : (isDark ? const Color(0xFF8E95A5) : textSecondary),
           ),
         ),
       ),

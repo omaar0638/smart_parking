@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -336,6 +337,7 @@ class AppStateController extends ChangeNotifier {
   String _email = '';
   String _phone = '';
   String? _photoUrl;
+  Uint8List? _avatarBytes;
   bool _isGuest = false;
   bool _hasCustomProfile = false;
   int _userLoadToken = 0;
@@ -448,6 +450,9 @@ class AppStateController extends ChangeNotifier {
           'fullName': _fullName,
           'phone': _phone,
           'hasCustomProfile': _hasCustomProfile,
+          'avatarBase64': (_avatarBytes != null && _avatarBytes!.isNotEmpty)
+              ? base64Encode(_avatarBytes!)
+              : null,
           'vehicles': _vehicles.map((v) => v.toJson()).toList(growable: false),
           'paymentMethods':
               _paymentMethods.map((p) => p.toJson()).toList(growable: false),
@@ -498,6 +503,16 @@ class AppStateController extends ChangeNotifier {
       if (savedPhone.isNotEmpty && (savedCustom || _phone.isEmpty)) {
         _phone = savedPhone;
         changed = true;
+      }
+      final rawAvatar = decoded['avatarBase64']?.toString();
+      if (rawAvatar != null && rawAvatar.isNotEmpty) {
+        try {
+          final decodedBytes = base64Decode(rawAvatar);
+          if (decodedBytes.isNotEmpty) {
+            _avatarBytes = decodedBytes;
+            changed = true;
+          }
+        } catch (_) {}
       }
       final rawVehicles = decoded['vehicles'];
       if (rawVehicles is List) {
@@ -594,6 +609,7 @@ class AppStateController extends ChangeNotifier {
   String get email => _email;
   String get phone => _phone;
   String? get photoUrl => _photoUrl;
+  Uint8List? get avatarBytes => _avatarBytes;
   bool get isGuest => _isGuest;
 
   /// Syncs display profile from Firestore [UserModel] and/or live [FirebaseAuth]
@@ -706,12 +722,15 @@ class AppStateController extends ChangeNotifier {
     return null;
   }
 
-  /// Updates the user's profile fields and optionally sets their default vehicle plate.
+  /// Updates the user's profile fields and optionally sets their default vehicle plate
+  /// and local avatar photo bytes.
   void updateProfile({
     required String fullName,
     required String phone,
     String? defaultPlateNumber,
     bool allowEmptyPhone = true,
+    Uint8List? avatarBytes,
+    bool clearAvatar = false,
   }) {
     final trimmedName = fullName.trim();
     final trimmedPhone = phone.trim();
@@ -720,6 +739,11 @@ class AppStateController extends ChangeNotifier {
     }
     if (allowEmptyPhone || trimmedPhone.isNotEmpty) {
       _phone = trimmedPhone;
+    }
+    if (clearAvatar) {
+      _avatarBytes = null;
+    } else if (avatarBytes != null && avatarBytes.isNotEmpty) {
+      _avatarBytes = avatarBytes;
     }
     _hasCustomProfile = true;
 
@@ -1313,6 +1337,7 @@ class AppStateController extends ChangeNotifier {
     _email = '';
     _phone = '';
     _photoUrl = null;
+    _avatarBytes = null;
     _isGuest = false;
     _hasCustomProfile = false;
     _vehicles = <SavedVehicle>[];

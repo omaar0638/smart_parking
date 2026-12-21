@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -49,29 +48,36 @@ class MapBackController {
 }
 
 /// Global open-source **Parq** map screen powered by `flutter_map` + `latlong2`
-/// with keyless OpenStreetMap tiles in their original natural colors across
-/// Light and Dark Mode, floating glassmorphic controls, global AR/EN Nominatim
-/// search, dynamic Overpass parking discovery alongside live `LOT-01`,
-/// non-blocking 6s GPS, and explicit OSRM route polylines.
+/// with official keyless OpenStreetMap tiles in Light style across both Light
+/// and Dark Mode (showing building names, shops, and local POIs), Carbon Black
+/// dark UI overlays, global AR/EN Nominatim search, database-only parking lots,
+/// non-blocking GPS, and explicit OSRM route polylines.
 class MapScreen extends StatefulWidget {
-  /// Default fallback center in Ankara (`39.9412, 32.8543`) when GPS is unavailable.
+  /// Default fallback center in Ankara (`39.9412, 32.8543`) on initial load.
   static const LatLng ankaraCenter = LatLng(39.9412, 32.8543);
 
   /// Default initial camera zoom level.
   static const double initialZoom = 14.0;
 
-  /// Official keyless OpenStreetMap tile URL template (Light & Dark Mode).
+  /// Full valid Web Mercator world bounds preventing horizontal duplication
+  /// and dragging into blank grey space while allowing full global browsing.
+  static final LatLngBounds worldBounds = LatLngBounds(
+    const LatLng(-85.0, -180.0),
+    const LatLng(85.0, 180.0),
+  );
+
+  /// Computes a viewport-aware minimum zoom so the world never duplicates
+  /// side-by-side on mobile portrait or wide desktop/web screens.
+  static double computeMinZoomForViewport(Size viewportSize) {
+    final maxDim = math.max(viewportSize.width, viewportSize.height);
+    final fitZoom = math.log(math.max(maxDim, 256.0) / 256.0) / math.ln2;
+    final baseMin = viewportSize.width >= 900 ? 3.5 : 3.0;
+    return math.max(baseMin, (fitZoom * 10).ceil() / 10.0);
+  }
+
+  /// Official keyless OpenStreetMap raster tile URL template (always Light style).
   static const String osmTileUrl =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-
-  /// Balanced hue-preserving dark luminance-inversion matrix applied ONLY in Dark Mode
-  /// so Ankara streets, labels, water, and parks stay crisp with zero tile watermarks.
-  static const List<double> darkOsmColorMatrix = <double>[
-     0.392, -1.138, -0.114, 0, 240,
-    -0.339, -0.407, -0.114, 0, 240,
-    -0.339, -1.138,  0.617, 0, 240,
-     0,      0,      0,     1,   0,
-  ];
 
   /// Package identifier required by OpenStreetMap tile usage policy.
   static const String osmUserAgentPackageName = 'com.parq.smart_parking';
@@ -168,6 +174,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   Timer? _cameraOverpassDebounce;
   Timer? _cameraCacheDebounce;
   Timer? _overpassBannerTimer;
+  Timer? _tileRetryTimer;
   http.Client? _ownedHttpClient;
   late final TileProvider _tileProvider;
   late NominatimSearchHelper _effectiveSearchHelper;
@@ -175,11 +182,13 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   int _activeOverpassToken = 0;
   int _activeRouteToken = 0;
   int _tileRetryAttempt = 0;
+  int _autoTileRetries = 0;
   int _lotsStreamRetryAttempt = 0;
 
   LatLng _cameraCenter = MapScreen.ankaraCenter;
   double _cameraZoom = MapScreen.initialZoom;
-  LatLng? _lastOverpassFetchCenter;
+  bool _userHasInteractedWithCamera = false;
+  bool _hasShownGpsDeniedNotice = false;
 
   String _searchQuery = '';
   bool _isSearchExpanded = false;
@@ -206,7 +215,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
   List<NominatimPlace> _nominatimPlaces = const <NominatimPlace>[];
   NominatimPlace? _activeSearchedPlace;
-  List<ParkingLotModel> _nearbyOverpassLots = const <ParkingLotModel>[];
   Map<String, double> _overpassDistancesKm = const <String, double>{};
 
   LotSortOption _sortOption = LotSortOption.none;
@@ -288,7 +296,10 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     final snapshots = await _cacheService.loadLotSnapshots();
     if (!mounted) return;
 
-    if (camera != null && _selectedLotId == null && _activeSearchedPlace == null) {
+    if (camera != null &&
+        !_userHasInteractedWithCamera &&
+        _selectedLotId == null &&
+        _activeSearchedPlace == null) {
       _moveCamera(camera.lat, camera.lng, zoom: camera.zoom);
     }
 
@@ -327,6 +338,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     setState(() {
       _isOffline = false;
       _hasTileLoadError = false;
+      _autoTileRetries = 0;
       _tileRetryAttempt++;
       _lotsStreamRetryAttempt++;
       _gpsErrorMessage = null;
@@ -335,17 +347,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _initFirebaseStreams();
     });
 
-    if (_activeSearchedPlace != null) {
-      final token = ++_activeOverpassToken;
-      unawaited(
-        _loadNearbyParkingAround(
-          _activeSearchedPlace!,
-          token,
-          areaHint:
-              _activeSearchedPlace!.areaName ?? _activeSearchedPlace!.title,
-        ),
-      );
-    }
     if (_searchQuery.trim().length >= 2) {
       unawaited(
         _executePlaceSearch(_searchQuery.trim(), showErrorSnackBar: false),
@@ -513,6 +514,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     _cameraOverpassDebounce?.cancel();
     _cameraCacheDebounce?.cancel();
     _overpassBannerTimer?.cancel();
+    _tileRetryTimer?.cancel();
     _ownedHttpClient?.close();
     _ownedHttpClient = null;
     _allLotsSlotsSub?.cancel();
@@ -528,8 +530,9 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   // Safe GPS with strict 6s timeout & finally block
   // ---------------------------------------------------------------------------
 
-  /// Fetches user coordinates with a strict 6-second timeout and `finally` block
-  /// so `_isLocatingUser` never freezes. Never triggers auto-routing.
+  /// Fetches real device/browser coordinates with a 15-second timeout and
+  /// `finally` block so `_isLocatingUser` never freezes. Never places a fake
+  /// dot at Ankara fallback coordinates and never auto-triggers routing.
   Future<void> _handleMyLocationTap() async {
     if (_isLocatingUser) return;
 
@@ -552,7 +555,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       UserLocationOutcome outcome;
       try {
         outcome = await locationFuture.timeout(
-          const Duration(seconds: 6),
+          const Duration(seconds: 15),
           onTimeout: () => const UserLocationOutcome.ankaraFallback(
             message:
                 'Location request timed out. Keeping Ankara center active.',
@@ -565,9 +568,13 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
       final l10n = AppLocalizations.of(context);
 
-      if (!outcome.isLiveLocation) {
+      if (!outcome.hasValidLiveCoordinates) {
         final String message;
-        if (l10n.isArabic || l10n.isTurkish) {
+        if (outcome.permissionDeniedForever) {
+          message = l10n.t('locationDeniedForever');
+        } else if (outcome.locationServicesDisabled) {
+          message = l10n.t('locationServicesDisabled');
+        } else if (l10n.isArabic || l10n.isTurkish) {
           final isTimeout =
               outcome.message?.toLowerCase().contains('timed out') ?? false;
           message = isTimeout
@@ -580,21 +587,28 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
         }
         setState(() {
           _gpsErrorMessage = message;
+          _userLocation = null;
+          _userAccuracyMeters = null;
         });
-        _showSnackBar(message);
-        _moveCamera(
-          MapScreen.ankaraCenter.latitude,
-          MapScreen.ankaraCenter.longitude,
-          zoom: MapScreen.initialZoom,
-        );
+        final isTransientRepeatDenial = outcome.permissionDenied &&
+            !outcome.permissionDeniedForever &&
+            _hasShownGpsDeniedNotice;
+        if (!isTransientRepeatDenial) {
+          if (outcome.permissionDenied && !outcome.permissionDeniedForever) {
+            _hasShownGpsDeniedNotice = true;
+          }
+          _showSnackBar(message);
+        }
         return;
       }
 
-      // Origin moved: clear any stale route without calculating a new one.
+      // Origin moved: clear any stale route without auto-routing and animate
+      // smoothly to the user's real location.
+      final realPoint = LatLng(outcome.lat, outcome.lng);
       _activeRouteToken++;
       setState(() {
         _gpsErrorMessage = null;
-        _userLocation = LatLng(outcome.lat, outcome.lng);
+        _userLocation = realPoint;
         _userAccuracyMeters = outcome.accuracyMeters;
         _activeRoute = null;
         _activeRouteLotId = null;
@@ -602,7 +616,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       });
 
       _showSnackBar(l10n.t('locationShown'));
-      _moveCamera(outcome.lat, outcome.lng, zoom: 15.5);
+      _animateCameraTo(outcome.lat, outcome.lng, zoom: 15.5);
     } finally {
       if (mounted) {
         setState(() {
@@ -619,6 +633,14 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   void _onCameraPositionChanged(MapCamera camera, bool hasGesture) {
     _cameraCenter = camera.center;
     _cameraZoom = camera.zoom;
+    if (hasGesture) {
+      _userHasInteractedWithCamera = true;
+      if (_gpsErrorMessage != null) {
+        setState(() {
+          _gpsErrorMessage = null;
+        });
+      }
+    }
 
     _cameraCacheDebounce?.cancel();
     _cameraCacheDebounce = Timer(const Duration(milliseconds: 600), () {
@@ -629,29 +651,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           zoom: camera.zoom,
         ),
       );
-    });
-
-    if (!hasGesture || !widget.enableNativeMapView || camera.zoom < 12.5) {
-      return;
-    }
-
-    final previous = _lastOverpassFetchCenter;
-    if (previous != null) {
-      final movedKm = ParkingSeedData.distanceInKm(
-        fromLat: previous.latitude,
-        fromLng: previous.longitude,
-        toLat: camera.center.latitude,
-        toLng: camera.center.longitude,
-      );
-      if (movedKm < 1.2) {
-        return;
-      }
-    }
-
-    _cameraOverpassDebounce?.cancel();
-    _cameraOverpassDebounce = Timer(const Duration(milliseconds: 850), () {
-      if (!mounted) return;
-      _fetchOverpassForCameraCenter(camera.center);
     });
   }
 
@@ -683,7 +682,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     LatLng center, {
     bool bypassCooldown = false,
   }) async {
-    _lastOverpassFetchCenter = center;
     final token = ++_activeOverpassToken;
     setState(() {
       _isFetchingNearbyParking = true;
@@ -705,7 +703,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           _isOffline = false;
           _overpassBannerTimer?.cancel();
           _overpassErrorMessage = null;
-          _nearbyOverpassLots = result.parkingLots;
           _overpassDistancesKm = result.distanceByLotId;
         } else if (result.isNetworkOffline) {
           _isOffline = true;
@@ -729,7 +726,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     required String? areaHint,
     bool bypassCooldown = false,
   }) async {
-    _lastOverpassFetchCenter = LatLng(place.lat, place.lng);
     try {
       final result = await _searchHelper.fetchRealNearbyParkingDetailed(
         place.lat,
@@ -746,7 +742,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _activeRouteToken++;
       setState(() {
         _isFetchingNearbyParking = false;
-        _nearbyOverpassLots = result.parkingLots;
         _overpassDistancesKm = result.distanceByLotId;
         _selectedLotId = nearest?.id ?? _selectedLotId;
         _activeRoute = null;
@@ -1198,7 +1193,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   Future<void> _selectPlace(NominatimPlace place) async {
     FocusScope.of(context).unfocus();
     _searchDebounce?.cancel();
-    final overpassToken = ++_activeOverpassToken;
+    _activeOverpassToken++;
     _activeSearchToken++;
     _activeRouteToken++;
     setState(() {
@@ -1208,24 +1203,15 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _isSearchingPlaces = false;
       _isSearchExpanded = false;
       _showSuggestions = false;
-      _isFetchingNearbyParking = true;
-      _nearbyOverpassLots = const <ParkingLotModel>[];
+      _isFetchingNearbyParking = false;
       _overpassDistancesKm = const <String, double>{};
+      _overpassErrorMessage = null;
       _activeRoute = null;
       _activeRouteLotId = null;
       _calculatingRouteLotId = null;
     });
 
     _animateCameraTo(place.lat, place.lng, zoom: 15.8);
-    // Run Overpass discovery asynchronously in the background so search UI closes
-    // and map camera animates immediately with saved Parq lots visible right away.
-    unawaited(
-      _loadNearbyParkingAround(
-        place,
-        overpassToken,
-        areaHint: place.areaName ?? place.title,
-      ),
-    );
 
     final scope = _resolveHistoryScope();
     final updatedHistory = await _historyManager.saveEntry(
@@ -1261,7 +1247,6 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
       _showSuggestions = false;
       _nominatimPlaces = const <NominatimPlace>[];
       _activeSearchedPlace = null;
-      _nearbyOverpassLots = const <ParkingLotModel>[];
       _overpassDistancesKm = const <String, double>{};
       _activeRoute = null;
       _activeRouteLotId = null;
@@ -1306,20 +1291,8 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
   }
 
   List<ParkingLotModel> _buildVisibleLots(List<ParkingLotModel> baseLots) {
-    final syncedBase = baseLots.map(_syncLotLiveCounts).toList();
-    final lot01 = syncedBase.where((l) => l.id == 'lot_01').toList();
-
-    // Keep live LOT-01 alongside dynamically discovered Overpass parking lots.
-    final List<ParkingLotModel> combined;
-    if (_nearbyOverpassLots.isNotEmpty) {
-      final overpassIds = _nearbyOverpassLots.map((l) => l.id).toSet();
-      combined = <ParkingLotModel>[
-        ..._nearbyOverpassLots,
-        ...lot01.where((l) => !overpassIds.contains(l.id)),
-      ];
-    } else {
-      combined = syncedBase;
-    }
+    // Only display parking lots loaded from the app's own database / repository.
+    final combined = baseLots.map(_syncLotLiveCounts).toList();
 
     final normalizedQuery =
         NominatimSearchHelper.normalizeTurkishText(_searchQuery.trim());
@@ -1433,6 +1406,12 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
     String? initialSlotId,
     String? initialPlateNumber,
   }) {
+    final onRequestSignIn = widget.onSignedOut != null
+        ? () {
+            AppStateScope.maybeOf(context)?.resetUserSession();
+            widget.onSignedOut?.call();
+          }
+        : null;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (context) => SlotMapScreen(
@@ -1442,6 +1421,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
           firebaseAvailable: widget.firebaseAvailable,
           initialSlotId: initialSlotId,
           initialPlateNumber: initialPlateNumber,
+          onRequestSignIn: onRequestSignIn,
         ),
       ),
     );
@@ -1766,47 +1746,65 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
 
     return SizedBox.expand(
       child: ColoredBox(
-        color: isDark ? const Color(0xFF0B0C12) : const Color(0xFFEAEFF5),
-        child: FlutterMap(
-          mapController: _mapController,
-          options: MapOptions(
-            initialCenter: MapScreen.ankaraCenter,
-            initialZoom: MapScreen.initialZoom,
-            minZoom: 1.0,
-            maxZoom: 20.0,
-            backgroundColor: isDark
-                ? const Color(0xFF0B0C12)
-                : const Color(0xFFEAEFF5),
-            backgroundGridOptions: null,
-            cameraConstraint: const CameraConstraint.unconstrained(),
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all,
-            ),
-            onPositionChanged: _onCameraPositionChanged,
-            onTap: (_, _) {
-              FocusScope.of(context).unfocus();
-              if (_showSuggestions) {
-                setState(() => _showSuggestions = false);
-              }
-            },
-          ),
-          children: <Widget>[
-            if (widget.enableNativeMapView)
-              Builder(
-                builder: (context) {
-                  final tileLayer = TileLayer(
+        color: const Color(0xFFF2EFE9),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final minZoom = MapScreen.computeMinZoomForViewport(
+              constraints.biggest,
+            );
+            return FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: MapScreen.ankaraCenter,
+                initialZoom: MapScreen.initialZoom,
+                minZoom: minZoom,
+                maxZoom: 19.0,
+                backgroundColor: const Color(0xFFF2EFE9),
+                backgroundGridOptions: null,
+                cameraConstraint: CameraConstraint.contain(
+                  bounds: MapScreen.worldBounds,
+                ),
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all,
+                ),
+                onPositionChanged: _onCameraPositionChanged,
+                onTap: (_, _) {
+                  FocusScope.of(context).unfocus();
+                  if (_showSuggestions) {
+                    setState(() => _showSuggestions = false);
+                  }
+                },
+              ),
+              children: <Widget>[
+                if (widget.enableNativeMapView)
+                  TileLayer(
                     key: ValueKey<int>(_tileRetryAttempt),
                     urlTemplate: MapScreen.osmTileUrl,
                     userAgentPackageName: MapScreen.osmUserAgentPackageName,
                     tileProvider: _tileProvider,
                     minNativeZoom: 0,
                     maxNativeZoom: 19,
-                    keepBuffer: 4,
+                    keepBuffer: 2,
                     panBuffer: 1,
                     evictErrorTileStrategy:
                         EvictErrorTileStrategy.notVisibleRespectMargin,
-                    tileDisplay: const TileDisplay.fadeIn(),
+                    tileDisplay: const TileDisplay.instantaneous(),
                     errorTileCallback: (_, _, _) {
+                      if (_autoTileRetries < 1) {
+                        if (_tileRetryTimer?.isActive != true) {
+                          _tileRetryTimer = Timer(
+                            const Duration(milliseconds: 2500),
+                            () {
+                              if (!mounted) return;
+                              setState(() {
+                                _autoTileRetries++;
+                                _tileRetryAttempt++;
+                              });
+                            },
+                          );
+                        }
+                        return;
+                      }
                       if (!_hasTileLoadError) {
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (mounted && !_hasTileLoadError) {
@@ -1815,43 +1813,41 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
                         });
                       }
                     },
-                  );
-                  if (!isDark) {
-                    return tileLayer;
-                  }
-                  return ColorFiltered(
-                    colorFilter: const ColorFilter.matrix(
-                      MapScreen.darkOsmColorMatrix,
+                  ),
+                if (_userLocation != null)
+                  RepaintBoundary(
+                    child: CircleLayer(
+                      circles: <CircleMarker>[
+                        CircleMarker(
+                          point: _userLocation!,
+                          radius:
+                              (_userAccuracyMeters ?? 40.0).clamp(18.0, 280.0),
+                          useRadiusInMeter: true,
+                          color: primaryAccent.withAlpha(34),
+                          borderColor: primaryAccent.withAlpha(110),
+                          borderStrokeWidth: 1.4,
+                        ),
+                      ],
                     ),
-                    child: tileLayer,
-                  );
-                },
-              ),
-            if (_userLocation != null)
-              CircleLayer(
-                circles: <CircleMarker>[
-                  CircleMarker(
-                    point: _userLocation!,
-                    radius: (_userAccuracyMeters ?? 40.0).clamp(18.0, 280.0),
-                    useRadiusInMeter: true,
-                    color: primaryAccent.withAlpha(34),
-                    borderColor: primaryAccent.withAlpha(110),
-                    borderStrokeWidth: 1.4,
                   ),
-                ],
-              ),
-            if (route != null && route.polylinePoints.length >= 2)
-              PolylineLayer(
-                polylines: <Polyline>[
-                  Polyline(
-                    points: route.polylinePoints,
-                    color: primaryAccent,
-                    strokeWidth: 5.0,
+                if (route != null && route.polylinePoints.length >= 2)
+                  RepaintBoundary(
+                    child: PolylineLayer(
+                      polylines: <Polyline>[
+                        Polyline(
+                          points: route.polylinePoints,
+                          color: primaryAccent,
+                          strokeWidth: 5.0,
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
-            MarkerLayer(markers: markers),
-          ],
+                RepaintBoundary(
+                  child: MarkerLayer(markers: markers),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -2143,6 +2139,7 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
               onRetry: () {
                 setState(() {
                   _hasTileLoadError = false;
+                  _autoTileRetries = 0;
                   _tileRetryAttempt++;
                 });
               },
@@ -2224,37 +2221,66 @@ class _MapScreenState extends State<MapScreen> with TickerProviderStateMixin {
               onRetry: () => unawaited(_handleMyLocationTap()),
             ),
           ),
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _CircleMapButton(
-                tooltip: l10n.t('centerOnAnkara'),
-                icon: Icons.explore_outlined,
-                onPressed: _resetToAnkara,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (widget.enableNativeMapView)
+              Container(
+                key: const Key('map_tile_attribution'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xD90B0C12)
+                      : const Color(0xE6FFFFFF),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.black.withValues(alpha: 0.10),
+                  ),
+                ),
+                child: Text(
+                  '© OpenStreetMap contributors',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? const Color(0xFFE5E7EB)
+                        : const Color(0xFF334155),
+                  ),
+                ),
               ),
-              const SizedBox(height: 10),
-              _CircleMapButton(
-                tooltip: l10n.t('myLocation'),
-                icon: Icons.my_location_rounded,
-                active: _hasLiveUserLocation,
-                loading: _isLocatingUser,
-                onPressed: _handleMyLocationTap,
-              ),
-              const SizedBox(height: 10),
-              _DirectionsMapButton(
-                tooltip: routeVisible
-                    ? l10n.t('closeRoute')
-                    : l10n.t('directions'),
-                active: routeVisible,
-                loading: isRouting,
-                onPressed: selectedLot == null
-                    ? null
-                    : () => _toggleRouteForLot(selectedLot),
-              ),
-            ],
-          ),
+            const Spacer(),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _CircleMapButton(
+                  tooltip: l10n.t('centerOnAnkara'),
+                  icon: Icons.explore_outlined,
+                  onPressed: _resetToAnkara,
+                ),
+                const SizedBox(height: 10),
+                _CircleMapButton(
+                  tooltip: l10n.t('myLocation'),
+                  icon: Icons.my_location_rounded,
+                  active: _hasLiveUserLocation,
+                  loading: _isLocatingUser,
+                  onPressed: _handleMyLocationTap,
+                ),
+                const SizedBox(height: 10),
+                _DirectionsMapButton(
+                  tooltip: routeVisible
+                      ? l10n.t('closeRoute')
+                      : l10n.t('directions'),
+                  active: routeVisible,
+                  loading: isRouting,
+                  onPressed: selectedLot == null
+                      ? null
+                      : () => _toggleRouteForLot(selectedLot),
+                ),
+              ],
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         if (visibleLots.length > 1 && !(isLoadingLots && selectedLot == null)) ...[
@@ -2334,23 +2360,30 @@ class _GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final brightness = Theme.of(context).brightness;
+    final isDark = brightness == Brightness.dark;
     final fill = isDark
-        ? AppTheme.darkSurface.withAlpha(242)
-        : AppTheme.lightSurface.withAlpha(242);
-    final hairline = AppTheme.hairlineColor(Theme.of(context).brightness);
+        ? const Color(0xF212181A)
+        : const Color(0xF5FFFFFF);
+    final hairline = AppTheme.hairlineColor(brightness);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(borderRadius),
-            border: Border.all(color: hairline, width: 1),
-          ),
+    return RepaintBoundary(
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(color: hairline, width: 1),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.10),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(borderRadius),
           child: Material(
             type: MaterialType.transparency,
             child: child,
@@ -2400,7 +2433,14 @@ class _ParkingMapPin extends StatelessWidget {
           decoration: BoxDecoration(
             color: pillBg,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: hairline, width: 1),
+            border: Border.all(color: hairline, width: 1.2),
+            boxShadow: <BoxShadow>[
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.24),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
