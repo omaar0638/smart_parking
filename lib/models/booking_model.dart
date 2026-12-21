@@ -14,6 +14,9 @@ enum PaymentStatus {
   /// Parses a [PaymentStatus] from its string representation.
   static PaymentStatus fromString(String? value) {
     final normalized = value?.trim().toLowerCase();
+    if (normalized == 'paid_demo') {
+      return PaymentStatus.paid;
+    }
     for (final status in PaymentStatus.values) {
       if (status.value == normalized) {
         return status;
@@ -85,6 +88,19 @@ class BookingModel {
   /// Simulated or actual payment method label used for checkout.
   final String paymentMethod;
 
+  /// ISO-4217 currency code for this booking (defaults to `'TRY'`).
+  final String currency;
+
+  /// Non-sensitive payment status metadata (for example, `'paid_demo'`).
+  final String demoPaymentStatus;
+
+  /// Last 4 digits (or all entered digits if fewer than 4) of a demo card.
+  /// Full card numbers, expiry dates, and CVV codes are never stored.
+  final String cardLast4;
+
+  /// Optional trimmed cardholder name supplied during demo checkout.
+  final String cardholderName;
+
   /// Timestamp when the booking record was created.
   final DateTime createdAt;
 
@@ -112,11 +128,21 @@ class BookingModel {
     required this.qrCode,
     this.plateNumber = '',
     this.paymentMethod = '',
+    this.currency = 'TRY',
+    this.demoPaymentStatus = '',
+    this.cardLast4 = '',
+    this.cardholderName = '',
     required this.createdAt,
     this.hiddenByUser = false,
     this.hiddenAt,
     this.userNote = '',
   });
+
+  /// Whether this booking carries non-sensitive demo card payment metadata.
+  bool get hasDemoPaymentMetadata =>
+      paymentMethod.trim().toLowerCase() == 'mock_card' ||
+      demoPaymentStatus.trim().toLowerCase() == 'paid_demo' ||
+      cardLast4.trim().isNotEmpty;
 
   /// Creates a [BookingModel] from a Firestore document snapshot.
   factory BookingModel.fromFirestore(
@@ -136,6 +162,20 @@ class BookingModel {
     final resolvedBookingId = (bookingId != null && bookingId.isNotEmpty)
         ? bookingId
         : (map['bookingId']?.toString() ?? map['booking_id']?.toString() ?? '');
+
+    final resolvedCurrency = (map['currency']?.toString() ?? '').trim();
+    final rawDemoStatus =
+        (map['payment_status'] ?? map['demoPaymentStatus'])?.toString().trim() ??
+            '';
+    final rawLast4 =
+        (map['card_last4'] ?? map['cardLast4'])?.toString().trim() ?? '';
+    final sanitizedLast4 = rawLast4.replaceAll(RegExp(r'[^0-9]'), '');
+    final clampedLast4 = sanitizedLast4.length > 4
+        ? sanitizedLast4.substring(sanitizedLast4.length - 4)
+        : sanitizedLast4;
+    final rawCardholder =
+        (map['cardholder_name'] ?? map['cardholderName'])?.toString().trim() ??
+            '';
 
     return BookingModel(
       bookingId: resolvedBookingId,
@@ -159,6 +199,10 @@ class BookingModel {
       paymentMethod: map['paymentMethod']?.toString() ??
           map['payment_method']?.toString() ??
           '',
+      currency: resolvedCurrency.isNotEmpty ? resolvedCurrency : 'TRY',
+      demoPaymentStatus: rawDemoStatus,
+      cardLast4: clampedLast4,
+      cardholderName: rawCardholder,
       createdAt: _parseDateTime(map['createdAt'] ?? map['created_at']),
       hiddenByUser: map['hiddenByUser'] == true,
       hiddenAt: _parseNullableDateTime(map['hiddenAt']),
@@ -167,7 +211,16 @@ class BookingModel {
   }
 
   /// Serializes this model to a Firestore-compatible map using [Timestamp] dates.
+  ///
+  /// Only non-sensitive demo payment metadata (`currency`, `payment_method`,
+  /// `payment_status`, `card_last4`, optional `cardholder_name`) is ever
+  /// serialized; full card numbers, expiry dates, and CVV codes are excluded.
   Map<String, dynamic> toMap() {
+    final normalizedCurrency = currency.trim().isNotEmpty ? currency.trim() : 'TRY';
+    final normalizedMethod = paymentMethod.trim();
+    final normalizedDemoStatus = demoPaymentStatus.trim();
+    final normalizedLast4 = cardLast4.trim();
+    final normalizedCardholder = cardholderName.trim();
     return <String, dynamic>{
       'bookingId': bookingId,
       'userId': userId,
@@ -176,11 +229,18 @@ class BookingModel {
       'startTime': Timestamp.fromDate(startTime.toUtc()),
       'endTime': Timestamp.fromDate(endTime.toUtc()),
       'totalPrice': totalPrice,
+      'currency': normalizedCurrency,
       'paymentStatus': paymentStatus.value,
       'bookingStatus': bookingStatus.value,
       'qrCode': qrCode,
       'plateNumber': plateNumber,
-      'paymentMethod': paymentMethod,
+      'paymentMethod': normalizedMethod,
+      if (normalizedMethod.isNotEmpty) 'payment_method': normalizedMethod,
+      if (normalizedDemoStatus.isNotEmpty)
+        'payment_status': normalizedDemoStatus,
+      if (normalizedLast4.isNotEmpty) 'card_last4': normalizedLast4,
+      if (normalizedCardholder.isNotEmpty)
+        'cardholder_name': normalizedCardholder,
       'createdAt': Timestamp.fromDate(createdAt.toUtc()),
       'hiddenByUser': hiddenByUser,
       if (hiddenAt != null) 'hiddenAt': Timestamp.fromDate(hiddenAt!.toUtc()),
@@ -205,6 +265,10 @@ class BookingModel {
     String? qrCode,
     String? plateNumber,
     String? paymentMethod,
+    String? currency,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
     DateTime? createdAt,
     bool? hiddenByUser,
     DateTime? hiddenAt,
@@ -224,6 +288,10 @@ class BookingModel {
       qrCode: qrCode ?? this.qrCode,
       plateNumber: plateNumber ?? this.plateNumber,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      currency: currency ?? this.currency,
+      demoPaymentStatus: demoPaymentStatus ?? this.demoPaymentStatus,
+      cardLast4: cardLast4 ?? this.cardLast4,
+      cardholderName: cardholderName ?? this.cardholderName,
       createdAt: createdAt ?? this.createdAt,
       hiddenByUser: hiddenByUser ?? this.hiddenByUser,
       hiddenAt: clearHiddenAt ? null : (hiddenAt ?? this.hiddenAt),

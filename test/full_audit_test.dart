@@ -113,6 +113,11 @@ class _AuditFakeParkingService extends ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     statusWrites.add((
       lotId: ParkingService.normalizeLotId(lotId),
@@ -264,7 +269,7 @@ void main() {
         });
         expect(clamped, isNotNull);
         expect(clamped!.vacantCount, 10);
-        expect(clamped.pricePerHour, 15.0);
+        expect(clamped.pricePerHour, 100.0);
       },
     );
 
@@ -1687,6 +1692,24 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        await tester.enterText(
+          find.byKey(const Key('cardholder_name_field')),
+          'Test Driver',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_number_field')),
+          '1234567890123456',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_expiry_field')),
+          '0929',
+        );
+        await tester.enterText(
+          find.byKey(const Key('card_cvv_field')),
+          '789',
+        );
+        await tester.pumpAndSettle();
+
         final confirmBtn = find.text('Confirm Booking');
         await tester.ensureVisible(confirmBtn);
         await tester.tap(confirmBtn);
@@ -1697,6 +1720,11 @@ void main() {
         expect(fakeParking.lastBookingId!.trim(), isNotEmpty);
         expect(fakeParking.lastBookingId!.length, lessThanOrEqualTo(128));
         expect(fakeParking.lastPlateNumber, '06PARQ99');
+        expect(fakeParking.lastCurrency, 'TRY');
+        expect(fakeParking.lastPaymentMethod, 'mock_card');
+        expect(fakeParking.lastDemoPaymentStatus, 'paid_demo');
+        expect(fakeParking.lastCardLast4, '3456');
+        expect(fakeParking.lastCardholderName, 'Test Driver');
       },
     );
 
@@ -1775,6 +1803,11 @@ class _FakeCaptureBookingParkingService extends ParkingService {
   SlotStatus? lastStatus;
   String? lastBookingId;
   String? lastPlateNumber;
+  String? lastCurrency;
+  String? lastPaymentMethod;
+  String? lastDemoPaymentStatus;
+  String? lastCardLast4;
+  String? lastCardholderName;
 
   @override
   Future<List<ParkingSlotModel>> fetchSlotsOnce(String lotId) async =>
@@ -1794,10 +1827,20 @@ class _FakeCaptureBookingParkingService extends ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     lastStatus = status;
     lastBookingId = bookingId;
     lastPlateNumber = plateNumber;
+    lastCurrency = currency;
+    lastPaymentMethod = paymentMethod;
+    lastDemoPaymentStatus = demoPaymentStatus;
+    lastCardLast4 = cardLast4;
+    lastCardholderName = cardholderName;
   }
 }
 
@@ -1818,6 +1861,10 @@ class _FakeFailingBookingService extends BookingService {
     PaymentStatus paymentStatus = PaymentStatus.pending,
     String plateNumber = '',
     String paymentMethod = '',
+    String currency = 'TRY',
+    String demoPaymentStatus = '',
+    String cardLast4 = '',
+    String cardholderName = '',
   }) async {
     throw error;
   }

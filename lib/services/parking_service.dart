@@ -278,6 +278,11 @@ class ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
     DateTime? timestamp,
   }) {
     final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
@@ -296,6 +301,11 @@ class ParkingService {
       payload['reservation_id'] = null;
       payload['reservedBy'] = null;
       payload['expiresAt'] = null;
+      payload['currency'] = null;
+      payload['payment_method'] = null;
+      payload['payment_status'] = null;
+      payload['card_last4'] = null;
+      payload['cardholder_name'] = null;
     } else {
       if (plateNumber != null && plateNumber.trim().isNotEmpty) {
         final trimmedPlate = plateNumber.trim().toUpperCase();
@@ -309,6 +319,28 @@ class ParkingService {
             ? trimmedBooking
             : trimmedBooking.substring(0, 128);
       }
+      if (currency != null && currency.trim().isNotEmpty) {
+        payload['currency'] = currency.trim();
+      }
+      if (paymentMethod != null && paymentMethod.trim().isNotEmpty) {
+        payload['payment_method'] = paymentMethod.trim();
+      }
+      if (demoPaymentStatus != null && demoPaymentStatus.trim().isNotEmpty) {
+        payload['payment_status'] = demoPaymentStatus.trim();
+      }
+      if (cardLast4 != null && cardLast4.trim().isNotEmpty) {
+        final digits = cardLast4.replaceAll(RegExp(r'[^0-9]'), '');
+        if (digits.isNotEmpty) {
+          payload['card_last4'] =
+              digits.length > 4 ? digits.substring(digits.length - 4) : digits;
+        }
+      }
+      if (cardholderName != null && cardholderName.trim().isNotEmpty) {
+        final trimmedName = cardholderName.trim();
+        payload['cardholder_name'] = trimmedName.length <= 80
+            ? trimmedName
+            : trimmedName.substring(0, 80);
+      }
     }
     return payload;
   }
@@ -321,6 +353,11 @@ class ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     final normalizedLotId = normalizeLotId(lotId);
     final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
@@ -329,6 +366,11 @@ class ParkingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      currency: currency,
+      paymentMethod: paymentMethod,
+      demoPaymentStatus: demoPaymentStatus,
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
     );
     await _database
         .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')

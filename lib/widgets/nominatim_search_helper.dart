@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/currency_formatter.dart';
 import '../models/parking_lot_model.dart';
 import 'parking_seed_data.dart';
 
@@ -755,8 +756,8 @@ class NominatimSearchHelper {
           final pricePerHour = isFree
               ? 0.0
               : (parkingKind == 'multi-storey' || parkingKind == 'underground'
-                  ? 4.50
-                  : 3.50);
+                  ? CurrencyFormatter.standardHourlyRate
+                  : CurrencyFormatter.economyHourlyRate);
 
           final lot = ParkingLotModel(
             id: 'osm_${osmType}_$osmId',
@@ -952,7 +953,7 @@ class NominatimSearchHelper {
         address: hasArea ? '$area Meydanı, Ankara' : 'Near your location, Ankara',
         lat: lat + 0.0016,
         lng: lng + 0.0014,
-        pricePerHour: 4.00,
+        pricePerHour: CurrencyFormatter.standardHourlyRate,
         totalSlots: 10,
         availableSlots: 6,
         isActive: true,
@@ -963,7 +964,7 @@ class NominatimSearchHelper {
         address: hasArea ? '$area Ana Cadde, Ankara' : 'Near your location, Ankara',
         lat: lat - 0.0019,
         lng: lng + 0.0021,
-        pricePerHour: 3.50,
+        pricePerHour: CurrencyFormatter.accessibleHourlyRate,
         totalSlots: 10,
         availableSlots: 5,
         isActive: true,

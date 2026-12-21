@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../services/booking_service.dart';
@@ -606,13 +607,18 @@ class _BookingCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '\$${booking.totalPrice.toStringAsFixed(2)}',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            fontFamily: 'monospace',
-                            fontFeatures: AppTheme.tabularFigures,
-                          ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        CurrencyFormatter.format(booking.totalPrice),
+                        maxLines: 1,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              fontFamily: 'monospace',
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                      ),
                     ),
                   ],
                 ),
@@ -632,10 +638,17 @@ class _BookingCard extends StatelessWidget {
                   label:
                       '${record.durationHours} ${record.durationHours == 1 ? 'hr' : 'hrs'} • $windowLabel',
                 ),
-                _MetaTag(
-                  icon: Icons.credit_card_rounded,
-                  label: record.paymentMethodLabel,
-                ),
+                if (record.paymentMethodLabel.trim().isNotEmpty ||
+                    booking.hasDemoPaymentMetadata)
+                  _MetaTag(
+                    icon: Icons.credit_card_rounded,
+                    label: booking.hasDemoPaymentMetadata
+                        ? AppLocalizations.of(context).maskedCardPaymentStatus(
+                            cardLast4: booking.cardLast4,
+                            isDemoPaid: true,
+                          )
+                        : record.paymentMethodLabel,
+                  ),
               ],
             ),
             if (isActive) ...[

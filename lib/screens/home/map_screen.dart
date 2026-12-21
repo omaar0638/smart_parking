@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
@@ -3435,7 +3436,7 @@ class _CompactLotCard extends StatelessWidget {
     final hasVacancy = lot.availableSlots > 0;
     final priceLabel = lot.pricePerHour <= 0
         ? l10n.t('free')
-        : '₺${lot.pricePerHour.toStringAsFixed(2)}/hr';
+        : CurrencyFormatter.formatHourly(lot.pricePerHour);
     final normalizedCode = lot.id.startsWith('lot_')
         ? lot.id.toUpperCase().replaceAll('_', '-')
         : null;

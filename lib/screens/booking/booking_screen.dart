@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../services/auth_service.dart';
@@ -81,19 +83,38 @@ class _BookingScreenState extends State<BookingScreen> {
   static const int _maxHours = 24;
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final GlobalKey _plateFieldKey = GlobalKey();
+  final GlobalKey _paymentSectionKey = GlobalKey();
+  final GlobalKey _cardNumberFieldKey = GlobalKey();
+  final GlobalKey _cardExpiryFieldKey = GlobalKey();
+  final GlobalKey _cardCvvFieldKey = GlobalKey();
+
   late final TextEditingController _plateController;
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _cardholderNameController =
+      TextEditingController();
+  final TextEditingController _cardNumberController = TextEditingController();
+  final TextEditingController _cardExpiryController = TextEditingController();
+  final TextEditingController _cardCvvController = TextEditingController();
+
+  final FocusNode _plateFocusNode = FocusNode();
+  final FocusNode _cardholderNameFocusNode = FocusNode();
+  final FocusNode _cardNumberFocusNode = FocusNode();
+  final FocusNode _cardExpiryFocusNode = FocusNode();
+  final FocusNode _cardCvvFocusNode = FocusNode();
 
   int _durationHours = 1;
   bool _isSubmitting = false;
   bool _userEditedPlate = false;
   bool _seededPlateFromScope = false;
+  bool _obscureCvv = true;
+  bool _showPaymentValidationError = false;
   String? _errorMessage;
 
   double get _hourlyRate =>
       (widget.pricePerHour != null && widget.pricePerHour! > 0)
           ? widget.pricePerHour!
-          : 4.50;
+          : CurrencyFormatter.standardHourlyRate;
 
   double get _totalCost =>
       double.parse((_hourlyRate * _durationHours).toStringAsFixed(2));
@@ -142,7 +163,84 @@ class _BookingScreenState extends State<BookingScreen> {
     _plateController.removeListener(_onPlateChanged);
     _plateController.dispose();
     _notesController.dispose();
+    _cardholderNameController.dispose();
+    _cardNumberController.dispose();
+    _cardExpiryController.dispose();
+    _cardCvvController.dispose();
+    _plateFocusNode.dispose();
+    _cardholderNameFocusNode.dispose();
+    _cardNumberFocusNode.dispose();
+    _cardExpiryFocusNode.dispose();
+    _cardCvvFocusNode.dispose();
     super.dispose();
+  }
+
+  static String _digitsOnly(String raw) =>
+      raw.replaceAll(RegExp(r'[^0-9]'), '');
+
+  /// Extracts only the last 4 digits (or all entered digits if fewer than 4).
+  /// Never returns the full card number when longer than 4 digits.
+  String _extractCardLast4() {
+    final digits = _digitsOnly(_cardNumberController.text);
+    if (digits.length <= 4) {
+      return digits;
+    }
+    return digits.substring(digits.length - 4);
+  }
+
+  String _extractTrimmedCardholderName() =>
+      _cardholderNameController.text.trim();
+
+  bool _isPlateValid() {
+    final trimmed = _plateController.text.trim();
+    return trimmed.isNotEmpty && trimmed.length >= 3;
+  }
+
+  bool _isCardNumberValid() => _digitsOnly(_cardNumberController.text).isNotEmpty;
+
+  bool _isCardExpiryValid() => _digitsOnly(_cardExpiryController.text).isNotEmpty;
+
+  bool _isCardCvvValid() => _digitsOnly(_cardCvvController.text).isNotEmpty;
+
+  void _clearPaymentErrorIfResolved() {
+    if (!_showPaymentValidationError) {
+      return;
+    }
+    if (_isCardNumberValid() && _isCardExpiryValid() && _isCardCvvValid()) {
+      setState(() {
+        _showPaymentValidationError = false;
+      });
+    }
+  }
+
+  void _scrollToAndFocusFirstInvalidField() {
+    GlobalKey targetKey;
+    FocusNode targetFocus;
+    if (!_isPlateValid()) {
+      targetKey = _plateFieldKey;
+      targetFocus = _plateFocusNode;
+    } else if (!_isCardNumberValid()) {
+      targetKey = _cardNumberFieldKey;
+      targetFocus = _cardNumberFocusNode;
+    } else if (!_isCardExpiryValid()) {
+      targetKey = _cardExpiryFieldKey;
+      targetFocus = _cardExpiryFocusNode;
+    } else {
+      targetKey = _cardCvvFieldKey;
+      targetFocus = _cardCvvFocusNode;
+    }
+
+    targetFocus.requestFocus();
+    final targetContext =
+        targetKey.currentContext ?? _paymentSectionKey.currentContext;
+    if (targetContext != null) {
+      Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: 0.3,
+      );
+    }
   }
 
   void _onPlateChanged() {
@@ -261,6 +359,8 @@ class _BookingScreenState extends State<BookingScreen> {
     required DateTime endUtc,
     required double totalCost,
     String plateNumber = '',
+    String cardLast4 = '',
+    String cardholderName = '',
   }) async {
     final localBooking = _buildLocalBooking(
       userId: userId,
@@ -268,6 +368,8 @@ class _BookingScreenState extends State<BookingScreen> {
       endUtc: endUtc,
       totalCost: totalCost,
       plateNumber: plateNumber,
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
     );
     try {
       final currentSlots = await parkingService
@@ -288,6 +390,11 @@ class _BookingScreenState extends State<BookingScreen> {
             status: SlotStatus.reserved,
             plateNumber: plateNumber,
             bookingId: localBooking.bookingId,
+            currency: CurrencyFormatter.code,
+            paymentMethod: 'mock_card',
+            demoPaymentStatus: 'paid_demo',
+            cardLast4: cardLast4,
+            cardholderName: cardholderName,
           )
           .timeout(const Duration(seconds: 5));
     } on FirebaseException catch (error) {
@@ -305,6 +412,8 @@ class _BookingScreenState extends State<BookingScreen> {
     required DateTime endUtc,
     required double totalCost,
     String plateNumber = '',
+    String cardLast4 = '',
+    String cardholderName = '',
   }) {
     final bookingId =
         'BK-${startUtc.millisecondsSinceEpoch.toRadixString(36).toUpperCase()}';
@@ -321,6 +430,11 @@ class _BookingScreenState extends State<BookingScreen> {
       qrCode:
           'SPMS|$bookingId|$_rtdbLotId|${ParkingSlotModel.normalizeSlotId(widget.slotId)}|${startUtc.millisecondsSinceEpoch}',
       plateNumber: plateNumber,
+      paymentMethod: 'mock_card',
+      currency: CurrencyFormatter.code,
+      demoPaymentStatus: 'paid_demo',
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
       createdAt: startUtc,
     );
   }
@@ -337,12 +451,28 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
     final formState = _formKey.currentState;
-    if (formState == null || !formState.validate()) {
+    final isFormValid = formState?.validate() ?? false;
+    final hasInvalidPayment = !_isCardNumberValid() ||
+        !_isCardExpiryValid() ||
+        !_isCardCvvValid();
+    if (!isFormValid || hasInvalidPayment) {
+      setState(() {
+        _showPaymentValidationError = hasInvalidPayment;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _scrollToAndFocusFirstInvalidField();
+        }
+      });
       return;
     }
 
     final plateNumber = _plateController.text.trim().toUpperCase();
     final notes = _notesController.text.trim();
+    // Extract only non-sensitive metadata; full card number, expiry, and CVV
+    // are never persisted, cached, printed, or logged.
+    final cardLast4 = _extractCardLast4();
+    final cardholderName = _extractTrimmedCardholderName();
     final startUtc = DateTime.now().toUtc();
     final endUtc = startUtc.add(Duration(hours: _durationHours));
     final totalCost = _totalCost;
@@ -351,6 +481,7 @@ class _BookingScreenState extends State<BookingScreen> {
     setState(() {
       _isSubmitting = true;
       _errorMessage = null;
+      _showPaymentValidationError = false;
     });
 
     try {
@@ -378,6 +509,11 @@ class _BookingScreenState extends State<BookingScreen> {
                 pricePerHour: _hourlyRate,
                 paymentStatus: PaymentStatus.paid,
                 plateNumber: plateNumber,
+                paymentMethod: 'mock_card',
+                currency: CurrencyFormatter.code,
+                demoPaymentStatus: 'paid_demo',
+                cardLast4: cardLast4,
+                cardholderName: cardholderName,
               )
               .timeout(const Duration(seconds: 6));
           persistedInFirestore = true;
@@ -400,6 +536,8 @@ class _BookingScreenState extends State<BookingScreen> {
             endUtc: endUtc,
             totalCost: totalCost,
             plateNumber: plateNumber,
+            cardLast4: cardLast4,
+            cardholderName: cardholderName,
           );
         } on TimeoutException {
           createdBooking = await _reserveViaRtdb(
@@ -409,6 +547,8 @@ class _BookingScreenState extends State<BookingScreen> {
             endUtc: endUtc,
             totalCost: totalCost,
             plateNumber: plateNumber,
+            cardLast4: cardLast4,
+            cardholderName: cardholderName,
           );
         }
       } else if (widget.parkingService != null) {
@@ -419,6 +559,8 @@ class _BookingScreenState extends State<BookingScreen> {
           endUtc: endUtc,
           totalCost: totalCost,
           plateNumber: plateNumber,
+          cardLast4: cardLast4,
+          cardholderName: cardholderName,
         );
       } else {
         createdBooking = _buildLocalBooking(
@@ -427,6 +569,8 @@ class _BookingScreenState extends State<BookingScreen> {
           endUtc: endUtc,
           totalCost: totalCost,
           plateNumber: plateNumber,
+          cardLast4: cardLast4,
+          cardholderName: cardholderName,
         );
       }
 
@@ -434,6 +578,7 @@ class _BookingScreenState extends State<BookingScreen> {
         return;
       }
 
+      final l10n = AppLocalizations.of(context);
       final appState = AppStateScope.maybeOf(context);
       appState?.addBookingRecord(
         LocalBookingRecord(
@@ -443,8 +588,10 @@ class _BookingScreenState extends State<BookingScreen> {
           plateNumber: plateNumber,
           durationHours: _durationHours,
           notes: notes.isEmpty ? null : notes,
-          paymentMethodLabel:
-              appState.defaultPaymentMethod?.displayName ?? '',
+          paymentMethodLabel: l10n.maskedCardPaymentStatus(
+            cardLast4: cardLast4,
+            isDemoPaid: true,
+          ),
           persistedInFirestore: persistedInFirestore,
         ),
       );
@@ -632,15 +779,20 @@ class _BookingScreenState extends State<BookingScreen> {
                                                     color: slotTypeColor,
                                                   ),
                                                   const SizedBox(width: 5),
-                                                  Text(
-                                                    _slotTypeLabel(
-                                                      _resolvedSlotType,
-                                                    ),
-                                                    style: TextStyle(
-                                                      color: slotTypeColor,
-                                                      fontSize: 11.5,
-                                                      fontWeight:
-                                                          FontWeight.w700,
+                                                  Flexible(
+                                                    child: Text(
+                                                      _slotTypeLabel(
+                                                        _resolvedSlotType,
+                                                      ),
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        color: slotTypeColor,
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
                                                     ),
                                                   ),
                                                 ],
@@ -661,12 +813,19 @@ class _BookingScreenState extends State<BookingScreen> {
                                                       CadColors.borderBright,
                                                 ),
                                               ),
-                                              child: Text(
-                                                '₺${_hourlyRate.toStringAsFixed(2)}/hr',
-                                                style: AppTheme.monoStyle(
-                                                  color: CadColors.textStrong,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
+                                              child: FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  CurrencyFormatter
+                                                      .formatHourly(
+                                                    _hourlyRate,
+                                                  ),
+                                                  maxLines: 1,
+                                                  style: AppTheme.monoStyle(
+                                                    color: CadColors.textStrong,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -993,37 +1152,41 @@ class _BookingScreenState extends State<BookingScreen> {
                                     },
                                   ),
                                   const SizedBox(height: 12),
-                                  TextFormField(
-                                    key: const Key('vehicle_plate_field'),
-                                    controller: _plateController,
-                                    enabled: !_isSubmitting,
-                                    textCapitalization:
-                                        TextCapitalization.characters,
-                                    style: const TextStyle(
-                                      color: CadColors.textStrong,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 0.8,
-                                    ),
-                                    decoration: InputDecoration(
-                                      labelText: 'Vehicle Plate Number',
-                                      hintText:
-                                          'Enter license plate (e.g. 06 ANK 101)',
-                                      prefixIcon: const Icon(
-                                        Icons.directions_car_outlined,
+                                  Container(
+                                    key: _plateFieldKey,
+                                    child: TextFormField(
+                                      key: const Key('vehicle_plate_field'),
+                                      controller: _plateController,
+                                      focusNode: _plateFocusNode,
+                                      enabled: !_isSubmitting,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      style: const TextStyle(
+                                        color: CadColors.textStrong,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.8,
                                       ),
-                                      filled: true,
-                                      fillColor: CadColors.panelInset,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Vehicle Plate Number',
+                                        hintText:
+                                            'Enter license plate (e.g. 06 ANK 101)',
+                                        prefixIcon: Icon(
+                                          Icons.directions_car_outlined,
+                                        ),
+                                        filled: true,
+                                        fillColor: CadColors.panelInset,
+                                      ),
+                                      validator: (value) {
+                                        final trimmed = (value ?? '').trim();
+                                        if (trimmed.isEmpty) {
+                                          return 'Please enter your vehicle plate number.';
+                                        }
+                                        if (trimmed.length < 3) {
+                                          return 'Plate number must be at least 3 characters.';
+                                        }
+                                        return null;
+                                      },
                                     ),
-                                    validator: (value) {
-                                      final trimmed = (value ?? '').trim();
-                                      if (trimmed.isEmpty) {
-                                        return 'Please enter your vehicle plate number.';
-                                      }
-                                      if (trimmed.length < 3) {
-                                        return 'Plate number must be at least 3 characters.';
-                                      }
-                                      return null;
-                                    },
                                   ),
                                   const SizedBox(height: 12),
                                   TextFormField(
@@ -1048,6 +1211,10 @@ class _BookingScreenState extends State<BookingScreen> {
                                 ],
                               ),
                             ),
+                            const SizedBox(height: 16),
+
+                            // Mandatory Simulated Demo Payment Card Section
+                            _buildDemoPaymentCardSection(context),
 
                             if (_errorMessage != null) ...[
                               const SizedBox(height: 14),
@@ -1096,43 +1263,40 @@ class _BookingScreenState extends State<BookingScreen> {
                           top: BorderSide(color: CadColors.borderSubtle),
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Total ($_durationHours ${_durationHours == 1 ? 'hr' : 'hrs'})',
-                                  style: const TextStyle(
-                                    color: CadColors.textMuted,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '₺${_totalCost.toStringAsFixed(2)}',
-                                  key: const Key('live_total_cost'),
-                                  style: AppTheme.monoStyle(
-                                    color: CadColors.vacant,
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ],
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final totalLabel = Text(
+                            'Total ($_durationHours ${_durationHours == 1 ? 'hr' : 'hrs'})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: CadColors.textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          FilledButton.icon(
+                          );
+                          final totalAmount = FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              CurrencyFormatter.format(_totalCost),
+                              key: const Key('live_total_cost'),
+                              maxLines: 1,
+                              style: AppTheme.monoStyle(
+                                color: CadColors.vacant,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          );
+                          final confirmButton = FilledButton.icon(
                             key: const Key('confirm_booking_button'),
                             onPressed: _isSubmitting ? null : _submitBooking,
                             style: FilledButton.styleFrom(
                               backgroundColor: CadColors.vacant,
                               foregroundColor: CadColors.scaffoldBg,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
+                                horizontal: 18,
                                 vertical: 14,
                               ),
                             ),
@@ -1150,9 +1314,68 @@ class _BookingScreenState extends State<BookingScreen> {
                               _isSubmitting
                                   ? 'Confirming...'
                                   : 'Confirm Booking',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                          );
+
+                          if (constraints.maxWidth < 330) {
+                            return Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(child: totalLabel),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: AlignmentDirectional.centerEnd,
+                                        child: Text(
+                                          CurrencyFormatter.format(_totalCost),
+                                          key: const Key('live_total_cost'),
+                                          maxLines: 1,
+                                          style: AppTheme.monoStyle(
+                                            color: CadColors.vacant,
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                confirmButton,
+                              ],
+                            );
+                          }
+
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    totalLabel,
+                                    const SizedBox(height: 2),
+                                    totalAmount,
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                flex: 2,
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: confirmButton,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -1162,6 +1385,432 @@ class _BookingScreenState extends State<BookingScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildDemoPaymentCardSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final brightness = theme.brightness;
+    final colorScheme = theme.colorScheme;
+    final isDark = brightness == Brightness.dark;
+    final cardBg = AppTheme.surfaceColor(brightness);
+    final fieldBg =
+        isDark ? AppTheme.darkElevatedCard : AppTheme.lightElevatedCard;
+    final borderColor = _showPaymentValidationError
+        ? AppTheme.occupiedColor.withAlpha(170)
+        : AppTheme.hairlineColor(brightness);
+    final primaryText =
+        isDark ? AppTheme.darkTextPrimary : AppTheme.lightTextPrimary;
+    final secondaryText =
+        isDark ? AppTheme.darkTextSecondary : AppTheme.lightTextSecondary;
+    final accent = AppTheme.availableColor;
+
+    InputDecoration fieldDecoration({
+      required String label,
+      required String hint,
+      Widget? prefixIcon,
+      Widget? suffixIcon,
+    }) {
+      return InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: prefixIcon,
+        suffixIcon: suffixIcon,
+        filled: true,
+        fillColor: fieldBg,
+        labelStyle: TextStyle(color: secondaryText, fontSize: 13),
+        hintStyle: TextStyle(color: secondaryText.withAlpha(175), fontSize: 13),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 14,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: AppTheme.hairlineColor(brightness)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: AppTheme.hairlineColor(brightness)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: accent, width: 1.4),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(
+            color: AppTheme.occupiedColor,
+            width: 1.2,
+          ),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(
+            color: AppTheme.occupiedColor,
+            width: 1.5,
+          ),
+        ),
+        errorMaxLines: 2,
+      );
+    }
+
+    return Container(
+      key: _paymentSectionKey,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.credit_card_rounded,
+                size: 16,
+                color: accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.t('paymentDetailsSection'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.reservedBackground,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.reservedBorder),
+                ),
+                child: Text(
+                  l10n.t('demoPaymentBadge'),
+                  style: const TextStyle(
+                    color: AppTheme.reservedColor,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            decoration: BoxDecoration(
+              color: fieldBg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.hairlineColor(brightness)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: AppTheme.reservedColor,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.t('demoPaymentNotice'),
+                    style: TextStyle(
+                      color: secondaryText,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          // 1. Cardholder Name (Optional)
+          TextFormField(
+            key: const Key('cardholder_name_field'),
+            controller: _cardholderNameController,
+            focusNode: _cardholderNameFocusNode,
+            enabled: !_isSubmitting,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            style: TextStyle(
+              color: primaryText,
+              fontWeight: FontWeight.w600,
+            ),
+            decoration: fieldDecoration(
+              label: l10n.t('cardholderNameLabel'),
+              hint: l10n.t('cardholderNameHint'),
+              prefixIcon: Icon(
+                Icons.person_outline_rounded,
+                color: secondaryText,
+                size: 20,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 2. Card Number (Required, LTR, digits only, space every 4 digits, max 16)
+          Container(
+            key: _cardNumberFieldKey,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: TextFormField(
+                key: const Key('card_number_field'),
+                controller: _cardNumberController,
+                focusNode: _cardNumberFocusNode,
+                enabled: !_isSubmitting,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                textDirection: TextDirection.ltr,
+                inputFormatters: const <TextInputFormatter>[
+                  _CardNumberInputFormatter(),
+                ],
+                onChanged: (_) => _clearPaymentErrorIfResolved(),
+                style: AppTheme.monoStyle(
+                  color: primaryText,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                ),
+                decoration: fieldDecoration(
+                  label: l10n.t('cardNumberLabel'),
+                  hint: l10n.t('cardNumberPlaceholder'),
+                  prefixIcon: Icon(
+                    Icons.credit_card_outlined,
+                    color: secondaryText,
+                    size: 20,
+                  ),
+                ),
+                validator: (value) {
+                  if (_digitsOnly(value ?? '').isEmpty) {
+                    return l10n.t('cardNumberRequired');
+                  }
+                  return null;
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 3. Expiry (MM/YY) & 4. CVV side-by-side cleanly
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 11,
+                child: Container(
+                  key: _cardExpiryFieldKey,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: TextFormField(
+                      key: const Key('card_expiry_field'),
+                      controller: _cardExpiryController,
+                      focusNode: _cardExpiryFocusNode,
+                      enabled: !_isSubmitting,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.next,
+                      textDirection: TextDirection.ltr,
+                      inputFormatters: const <TextInputFormatter>[
+                        _CardExpiryInputFormatter(),
+                      ],
+                      onChanged: (_) => _clearPaymentErrorIfResolved(),
+                      style: AppTheme.monoStyle(
+                        color: primaryText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      decoration: fieldDecoration(
+                        label: l10n.t('cardExpiryLabel'),
+                        hint: l10n.t('cardExpiryPlaceholder'),
+                      ),
+                      validator: (value) {
+                        if (_digitsOnly(value ?? '').isEmpty) {
+                          return l10n.t('cardExpiryRequired');
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 9,
+                child: Container(
+                  key: _cardCvvFieldKey,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: TextFormField(
+                      key: const Key('card_cvv_field'),
+                      controller: _cardCvvController,
+                      focusNode: _cardCvvFocusNode,
+                      enabled: !_isSubmitting,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      textDirection: TextDirection.ltr,
+                      obscureText: _obscureCvv,
+                      inputFormatters: <TextInputFormatter>[
+                        FilteringTextInputFormatter.digitsOnly,
+                        LengthLimitingTextInputFormatter(4),
+                      ],
+                      onChanged: (_) => _clearPaymentErrorIfResolved(),
+                      style: AppTheme.monoStyle(
+                        color: primaryText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      decoration: fieldDecoration(
+                        label: l10n.t('cardCvvLabel'),
+                        hint: l10n.t('cardCvvPlaceholder'),
+                        suffixIcon: IconButton(
+                          key: const Key('toggle_cvv_visibility_button'),
+                          tooltip: _obscureCvv
+                              ? l10n.t('showCvv')
+                              : l10n.t('hideCvv'),
+                          icon: Icon(
+                            _obscureCvv
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                          onPressed: _isSubmitting
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _obscureCvv = !_obscureCvv;
+                                  });
+                                },
+                        ),
+                      ),
+                      validator: (value) {
+                        if (_digitsOnly(value ?? '').isEmpty) {
+                          return l10n.t('cardCvvRequired');
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (_showPaymentValidationError) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('payment_validation_banner'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.occupiedBackground,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.occupiedBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 16,
+                    color: AppTheme.occupiedColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.t('paymentMissingSummary'),
+                      style: const TextStyle(
+                        color: AppTheme.occupiedColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Digits-only formatter that groups card digits in chunks of 4 (max 16 digits).
+class _CardNumberInputFormatter extends TextInputFormatter {
+  const _CardNumberInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final clamped = digits.length > 16 ? digits.substring(0, 16) : digits;
+    final buffer = StringBuffer();
+    for (var i = 0; i < clamped.length; i++) {
+      if (i > 0 && i % 4 == 0) {
+        buffer.write(' ');
+      }
+      buffer.write(clamped[i]);
+    }
+    final formatted = buffer.toString();
+
+    final rawCursor = newValue.selection.end.clamp(0, newValue.text.length);
+    final digitsBeforeCursor = newValue.text
+        .substring(0, rawCursor)
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length
+        .clamp(0, clamped.length);
+    final spacesBeforeCursor =
+        digitsBeforeCursor > 0 ? (digitsBeforeCursor - 1) ~/ 4 : 0;
+    final nextOffset =
+        (digitsBeforeCursor + spacesBeforeCursor).clamp(0, formatted.length);
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: nextOffset),
+    );
+  }
+}
+
+/// Digits-only formatter that inserts `/` after 2 digits (`MM/YY`, max 4 digits).
+class _CardExpiryInputFormatter extends TextInputFormatter {
+  const _CardExpiryInputFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final clamped = digits.length > 4 ? digits.substring(0, 4) : digits;
+    final formatted = clamped.length > 2
+        ? '${clamped.substring(0, 2)}/${clamped.substring(2)}'
+        : clamped;
+
+    final rawCursor = newValue.selection.end.clamp(0, newValue.text.length);
+    final digitsBeforeCursor = newValue.text
+        .substring(0, rawCursor)
+        .replaceAll(RegExp(r'[^0-9]'), '')
+        .length
+        .clamp(0, clamped.length);
+    final slashOffset = digitsBeforeCursor > 2 ? 1 : 0;
+    final nextOffset =
+        (digitsBeforeCursor + slashOffset).clamp(0, formatted.length);
+
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: nextOffset),
     );
   }
 }

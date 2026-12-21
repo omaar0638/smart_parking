@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../services/booking_service.dart';
@@ -439,11 +441,18 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final accentColor = _isCancelled ? CadColors.occupied : CadColors.vacant;
     final durationLabel =
         '${widget.durationHours} ${widget.durationHours == 1 ? 'Hour' : 'Hours'}';
     final statusLabel = _booking.bookingStatus.value.toUpperCase();
-    final paymentLabel = _booking.paymentStatus.value.toUpperCase();
+    final isDemoPayment = _booking.hasDemoPaymentMetadata;
+    final paymentLabel = isDemoPayment
+        ? l10n.maskedCardPaymentStatus(
+            cardLast4: _booking.cardLast4,
+            isDemoPaid: true,
+          )
+        : _booking.paymentStatus.value.toUpperCase();
     final trimmedNotes = widget.notes?.trim() ?? '';
 
     return Theme(
@@ -688,9 +697,26 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
+                                    label: l10n.t('paymentStatusLabel'),
+                                    value: isDemoPayment
+                                        ? l10n.maskedCardPaymentStatus(
+                                            cardLast4: _booking.cardLast4,
+                                            isDemoPaid: true,
+                                          )
+                                        : l10n.paymentStatusText(
+                                            _booking.paymentStatus.value,
+                                          ),
+                                    icon: Icons.credit_card_rounded,
+                                  ),
+                                  const Divider(
+                                    height: 20,
+                                    color: CadColors.borderSubtle,
+                                  ),
+                                  _SummaryDetailRow(
                                     label: 'Total Price',
-                                    value:
-                                        '₺${_booking.totalPrice.toStringAsFixed(2)}',
+                                    value: CurrencyFormatter.format(
+                                      _booking.totalPrice,
+                                    ),
                                     valueColor: accentColor,
                                     emphasizeValue: true,
                                   ),

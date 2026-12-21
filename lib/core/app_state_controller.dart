@@ -86,7 +86,7 @@ class SavedPaymentMethod {
   /// Brand or wallet title (for example, `Visa` or `SmartPark Wallet`).
   final String brand;
 
-  /// Masked display label (for example, `•••• 4242` or `Wallet • $48.50`).
+  /// Masked display label (for example, `•••• 4242` or `Wallet • ₺100.00`).
   final String maskedLabel;
 
   /// Expiry date (`MM/YY`) or wallet capability label.

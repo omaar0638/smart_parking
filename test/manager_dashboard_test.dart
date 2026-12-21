@@ -42,6 +42,11 @@ class _ManagerFakeParkingService extends ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     lastUpdatedLotId = lotId;
     lastUpdatedSlotId = slotId;

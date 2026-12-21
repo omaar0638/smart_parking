@@ -65,6 +65,11 @@ class _FakeParkingService extends ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     lastUpdatedLotId = lotId;
     lastUpdatedSlotId = slotId;
@@ -106,6 +111,10 @@ class _FakeBookingService extends BookingService {
     PaymentStatus paymentStatus = PaymentStatus.pending,
     String plateNumber = '',
     String paymentMethod = '',
+    String currency = 'TRY',
+    String demoPaymentStatus = '',
+    String cardLast4 = '',
+    String cardholderName = '',
   }) async {
     if (errorToThrow != null) {
       throw errorToThrow!;
@@ -123,6 +132,10 @@ class _FakeBookingService extends BookingService {
       qrCode: 'SPMS|bk_test_001|$lotId|$slotId|${startTime.millisecondsSinceEpoch}',
       plateNumber: plateNumber,
       paymentMethod: paymentMethod,
+      currency: currency,
+      demoPaymentStatus: demoPaymentStatus,
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
       createdAt: startTime,
     );
     storedBookings[created.bookingId] = created;
@@ -369,16 +382,28 @@ void main() {
       expect(find.text('Reserve Parking Slot'), findsOneWidget);
       expect(find.text('lot_01'), findsOneWidget);
       expect(find.text('A01'), findsOneWidget);
-      expect(find.text('₺4.50/hr'), findsOneWidget);
-      expect(find.text('₺4.50'), findsOneWidget);
+      expect(find.text('₺100.00/hr'), findsOneWidget);
+      expect(find.text('₺100.00'), findsOneWidget);
 
       await tester.tap(find.text('2h'));
       await tester.pumpAndSettle();
-      expect(find.text('₺9.00'), findsOneWidget);
+      expect(find.text('₺200.00'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '06PARQ01',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_number_field')),
+        '1111222233334444',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_expiry_field')),
+        '1228',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_cvv_field')),
+        '123',
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm_booking_button')));
@@ -387,7 +412,7 @@ void main() {
       expect(find.text('Booking Confirmed'), findsOneWidget);
       expect(find.text('A01'), findsOneWidget);
       expect(find.text('2 Hours'), findsOneWidget);
-      expect(find.text('₺9.00'), findsOneWidget);
+      expect(find.text('₺200.00'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('return_to_slots_button')));
       await tester.pumpAndSettle();
@@ -992,11 +1017,23 @@ void main() {
       // Select 4h duration and enter vehicle plate -> confirm booking updates RTDB.
       await tester.tap(find.text('4h'));
       await tester.pumpAndSettle();
-      expect(find.text('₺18.00'), findsOneWidget);
+      expect(find.text('₺400.00'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '06 ANK 2026',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_number_field')),
+        '9999000011112222',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_expiry_field')),
+        '0120',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_cvv_field')),
+        '000',
       );
       await tester.pumpAndSettle();
 
@@ -1011,7 +1048,7 @@ void main() {
       expect(find.text('A11'), findsOneWidget);
       expect(find.text('06 ANK 2026'), findsOneWidget);
       expect(find.text('4 Hours'), findsOneWidget);
-      expect(find.text('₺18.00'), findsOneWidget);
+      expect(find.text('₺400.00'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('view_active_booking_button')));
       await tester.pumpAndSettle();
@@ -1069,10 +1106,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Please enter your vehicle plate number.'), findsOneWidget);
 
-      // Valid plate triggers BookingService and surfaces conflict StateError.
+      // Valid plate + demo card triggers BookingService and surfaces conflict StateError.
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '34TEST99',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_number_field')),
+        '4242424242424242',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_expiry_field')),
+        '1228',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_cvv_field')),
+        '456',
       );
       await tester.tap(find.byKey(const Key('confirm_booking_button')));
       await tester.pumpAndSettle();
@@ -1126,6 +1175,18 @@ void main() {
       await tester.enterText(
         find.byKey(const Key('vehicle_plate_field')),
         '06PARQ02',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_number_field')),
+        '5555666677778888',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_expiry_field')),
+        '0630',
+      );
+      await tester.enterText(
+        find.byKey(const Key('card_cvv_field')),
+        '321',
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirm_booking_button')));

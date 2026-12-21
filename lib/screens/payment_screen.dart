@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../core/app_state_controller.dart';
+import '../core/currency_formatter.dart';
 import '../models/booking_model.dart';
 import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
@@ -379,7 +380,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                     const Divider(height: 18),
                     _SummaryRow(
                       label: 'Hourly Rate',
-                      value: '₺${widget.hourlyRate.toStringAsFixed(2)}/hr',
+                      value: CurrencyFormatter.formatHourly(widget.hourlyRate),
                     ),
                     const Divider(height: 22),
                     Row(
@@ -391,11 +392,18 @@ class _PaymentScreenState extends State<PaymentScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Text(
-                          '₺${widget.totalAmount.toStringAsFixed(2)}',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: colorScheme.primary,
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              CurrencyFormatter.format(widget.totalAmount),
+                              maxLines: 1,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: colorScheme.primary,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -524,7 +532,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ],
                 )
               : Text(
-                  'Confirm & Pay • ₺${widget.totalAmount.toStringAsFixed(2)}',
+                  'Confirm & Pay • ${CurrencyFormatter.format(widget.totalAmount)}',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,

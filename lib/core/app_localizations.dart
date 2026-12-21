@@ -316,6 +316,8 @@ class AppLocalizations {
   /// Formats localized payment status labels.
   String paymentStatusText(String statusValue) {
     switch (statusValue.toLowerCase()) {
+      case 'paid_demo':
+        return t('demoPaidLabel');
       case 'paid':
         return isArabic
             ? 'مدفوع'
@@ -329,6 +331,24 @@ class AppLocalizations {
             ? 'قيد الانتظار'
             : (isTurkish ? 'Beklemede' : 'Pending');
     }
+  }
+
+  /// Formats a masked demo card payment summary (e.g., `Card •••• 1234 • Demo Paid`).
+  String maskedCardPaymentStatus({
+    required String cardLast4,
+    bool isDemoPaid = true,
+    String? fallbackStatusValue,
+  }) {
+    final digits = cardLast4.replaceAll(RegExp(r'[^0-9]'), '');
+    final statusText = isDemoPaid
+        ? t('demoPaidLabel')
+        : paymentStatusText(fallbackStatusValue ?? 'paid');
+    if (digits.isEmpty) {
+      return isDemoPaid ? t('cardMaskedFallback') : statusText;
+    }
+    final last4 =
+        digits.length >= 4 ? digits.substring(digits.length - 4) : digits;
+    return '${t('cardLabel')} •••• $last4 • $statusText';
   }
 
   /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`, `EXPIRED`).
@@ -819,6 +839,28 @@ class AppLocalizations {
       'guestModeBadge': 'Guest',
       'guestProfileHint':
           'Sign in to edit your profile, save vehicles, and book parking spots.',
+      'paymentDetailsSection': 'PAYMENT DETAILS',
+      'demoPaymentBadge': 'DEMO',
+      'demoPaymentNotice':
+          'Simulated demo payment — any test numbers are accepted and no real charge occurs.',
+      'cardholderNameLabel': 'Cardholder Name (Optional)',
+      'cardholderNameHint': 'e.g. Alex Morgan',
+      'cardNumberLabel': 'Card Number',
+      'cardNumberPlaceholder': '0000 0000 0000 0000',
+      'cardExpiryLabel': 'Expiry (MM/YY)',
+      'cardExpiryPlaceholder': '12/28',
+      'cardCvvLabel': 'CVV',
+      'cardCvvPlaceholder': '123',
+      'showCvv': 'Show CVV',
+      'hideCvv': 'Hide CVV',
+      'cardNumberRequired': 'Enter a card number (any digits accepted).',
+      'cardExpiryRequired': 'Enter expiry digits (MM/YY).',
+      'cardCvvRequired': 'Enter CVV digits.',
+      'paymentMissingSummary':
+          'Please complete the required demo payment card fields to confirm your booking.',
+      'demoPaidLabel': 'Demo Paid',
+      'cardMaskedFallback': 'Card • Demo Paid',
+      'cardLabel': 'Card',
     },
     'ar': <String, String>{
       // Brand
@@ -1288,6 +1330,28 @@ class AppLocalizations {
       'guestModeBadge': 'ضيف',
       'guestProfileHint':
           'سجّل الدخول لتعديل ملفك الشخصي وحفظ مركباتك وحجز المواقف.',
+      'paymentDetailsSection': 'بيانات الدفع',
+      'demoPaymentBadge': 'تجريبي',
+      'demoPaymentNotice':
+          'دفع تجريبي محاكى — يُقبل أي رقم تجريبي ولن يتم خصم أي مبلغ حقيقي.',
+      'cardholderNameLabel': 'اسم حامل البطاقة (اختياري)',
+      'cardholderNameHint': 'مثال: أحمد علي',
+      'cardNumberLabel': 'رقم البطاقة',
+      'cardNumberPlaceholder': '0000 0000 0000 0000',
+      'cardExpiryLabel': 'الانتهاء (MM/YY)',
+      'cardExpiryPlaceholder': '12/28',
+      'cardCvvLabel': 'CVV',
+      'cardCvvPlaceholder': '123',
+      'showCvv': 'إظهار رمز الأمان',
+      'hideCvv': 'إخفاء رمز الأمان',
+      'cardNumberRequired': 'أدخل رقم البطاقة (يُقبل أي أرقام).',
+      'cardExpiryRequired': 'أدخل تاريخ الانتهاء (MM/YY).',
+      'cardCvvRequired': 'أدخل أرقام CVV.',
+      'paymentMissingSummary':
+          'يرجى إكمال حقول بطاقة الدفع التجريبية المطلوبة لتأكيد الحجز.',
+      'demoPaidLabel': 'مدفوع تجريبياً',
+      'cardMaskedFallback': 'بطاقة • مدفوع تجريبياً',
+      'cardLabel': 'بطاقة',
     },
     'tr': <String, String>{
       // Brand
@@ -1760,6 +1824,28 @@ class AppLocalizations {
       'guestModeBadge': 'Misafir',
       'guestProfileHint':
           'Profilinizi düzenlemek, araçlarınızı kaydetmek ve park yeri rezerve etmek için giriş yapın.',
+      'paymentDetailsSection': 'ÖDEME BİLGİLERİ',
+      'demoPaymentBadge': 'DEMO',
+      'demoPaymentNotice':
+          'Simüle edilmiş demo ödeme — herhangi bir test numarası kabul edilir ve gerçek ücret alınmaz.',
+      'cardholderNameLabel': 'Kart Sahibi Adı (İsteğe bağlı)',
+      'cardholderNameHint': 'Örn. Ahmet Yılmaz',
+      'cardNumberLabel': 'Kart Numarası',
+      'cardNumberPlaceholder': '0000 0000 0000 0000',
+      'cardExpiryLabel': 'SKT (AA/YY)',
+      'cardExpiryPlaceholder': '12/28',
+      'cardCvvLabel': 'CVV',
+      'cardCvvPlaceholder': '123',
+      'showCvv': 'CVV göster',
+      'hideCvv': 'CVV gizle',
+      'cardNumberRequired': 'Kart numarası girin (herhangi bir rakam kabul edilir).',
+      'cardExpiryRequired': 'Son kullanma tarihini girin (AA/YY).',
+      'cardCvvRequired': 'CVV rakamlarını girin.',
+      'paymentMissingSummary':
+          'Rezervasyonunuzu onaylamak için zorunlu demo ödeme kartı alanlarını doldurun.',
+      'demoPaidLabel': 'Demo Ödendi',
+      'cardMaskedFallback': 'Kart • Demo Ödendi',
+      'cardLabel': 'Kart',
     },
   };
 }

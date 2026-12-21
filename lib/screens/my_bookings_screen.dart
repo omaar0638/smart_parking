@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/app_localizations.dart';
 import '../core/app_state_controller.dart';
+import '../core/currency_formatter.dart';
 import '../models/booking_model.dart';
 import '../models/parking_slot_model.dart';
 import '../services/booking_service.dart';
@@ -1601,11 +1602,40 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
                           Expanded(
                             child: _PassMetric(
                               label: l10n.t('paidAmountLabel'),
-                              value: '₺${booking.totalPrice.toStringAsFixed(2)}',
+                              value: CurrencyFormatter.format(
+                                booking.totalPrice,
+                              ),
                             ),
                           ),
                         ],
                       ),
+                      if (booking.hasDemoPaymentMetadata) ...[
+                        const Divider(height: 18),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.credit_card_rounded,
+                              size: 16,
+                              color: colorScheme.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                l10n.maskedCardPaymentStatus(
+                                  cardLast4: booking.cardLast4,
+                                  isDemoPaid: true,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -2002,12 +2032,16 @@ class _PastBookingTile extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          '₺${booking.totalPrice.toStringAsFixed(2)}',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: colorScheme.primary,
-                            fontFeatures: AppTheme.tabularFigures,
+                        Flexible(
+                          child: Text(
+                            CurrencyFormatter.format(booking.totalPrice),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.primary,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
                           ),
                         ),
                       ],
@@ -2019,6 +2053,29 @@ class _PastBookingTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _BookingStatusBadge(status: booking.bookingStatus),
+                        if (booking.hasDemoPaymentMetadata)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              l10n.maskedCardPaymentStatus(
+                                cardLast4: booking.cardLast4,
+                                isDemoPaid: true,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                         Text(
                           l10n.endedAtLabel(
                             l10n.formatDateTime(booking.endTime),
@@ -2264,13 +2321,19 @@ class _PastBookingReceiptSheetState extends State<_PastBookingReceiptSheet> {
                     ),
                     _ReceiptRow(
                       label: l10n.t('paymentStatusLabel'),
-                      value:
-                          l10n.paymentStatusText(_booking.paymentStatus.value),
+                      value: _booking.hasDemoPaymentMetadata
+                          ? l10n.maskedCardPaymentStatus(
+                              cardLast4: _booking.cardLast4,
+                              isDemoPaid: true,
+                            )
+                          : l10n.paymentStatusText(
+                              _booking.paymentStatus.value,
+                            ),
                     ),
                     const Divider(height: 18),
                     _ReceiptRow(
                       label: l10n.t('totalPriceLabel'),
-                      value: '₺${_booking.totalPrice.toStringAsFixed(2)}',
+                      value: CurrencyFormatter.format(_booking.totalPrice),
                       emphasize: true,
                     ),
                   ],
@@ -2708,7 +2771,7 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
         return lot.pricePerHour;
       }
     }
-    return 4.50;
+    return CurrencyFormatter.standardHourlyRate;
   }
 
   @override
@@ -3240,13 +3303,20 @@ class _ModifyBookingSheetState extends State<_ModifyBookingSheet> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Text(
-                            '₺${previewTotal.toStringAsFixed(2)}',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontFamily: AppTheme.parqFontFamily,
-                              fontFeatures: AppTheme.tabularFigures,
-                              fontWeight: FontWeight.w800,
-                              color: colorScheme.primary,
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: Text(
+                                CurrencyFormatter.format(previewTotal),
+                                maxLines: 1,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontFamily: AppTheme.parqFontFamily,
+                                  fontFeatures: AppTheme.tabularFigures,
+                                  fontWeight: FontWeight.w800,
+                                  color: colorScheme.primary,
+                                ),
+                              ),
                             ),
                           ),
                         ],

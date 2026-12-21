@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
 import '../../services/parking_service.dart';
@@ -69,7 +70,8 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
           ? 'lot_01'
           : ParkingService.normalizeLotId(widget.lotId);
 
-  double get _hourlyRate => widget.lot?.pricePerHour ?? 4.50;
+  double get _hourlyRate =>
+      widget.lot?.pricePerHour ?? CurrencyFormatter.standardHourlyRate;
 
   @override
   void initState() {
@@ -867,7 +869,7 @@ class _BottomBookingBar extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '₺${hourlyRate.toStringAsFixed(2)}/hr • Ready to reserve',
+                        '${CurrencyFormatter.formatHourly(hourlyRate)} • Ready to reserve',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.monoStyle(

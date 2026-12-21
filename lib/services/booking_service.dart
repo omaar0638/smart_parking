@@ -76,11 +76,23 @@ class BookingService {
     PaymentStatus paymentStatus = PaymentStatus.pending,
     String plateNumber = '',
     String paymentMethod = '',
+    String currency = 'TRY',
+    String demoPaymentStatus = '',
+    String cardLast4 = '',
+    String cardholderName = '',
   }) async {
     final normalizedLotId = ParkingService.normalizeLotId(lotId);
     final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
     final normalizedPlate = plateNumber.trim().toUpperCase();
     final normalizedPaymentMethod = paymentMethod.trim();
+    final normalizedCurrency =
+        currency.trim().isNotEmpty ? currency.trim() : 'TRY';
+    final normalizedDemoStatus = demoPaymentStatus.trim();
+    final rawLast4Digits = cardLast4.replaceAll(RegExp(r'[^0-9]'), '');
+    final normalizedLast4 = rawLast4Digits.length > 4
+        ? rawLast4Digits.substring(rawLast4Digits.length - 4)
+        : rawLast4Digits;
+    final normalizedCardholder = cardholderName.trim();
     final startUtc = startTime.toUtc();
     final endUtc = endTime.toUtc();
     if (normalizedLotId.isEmpty || normalizedSlotId.isEmpty) {
@@ -196,6 +208,10 @@ class BookingService {
           qrCode: qrCode,
           plateNumber: normalizedPlate,
           paymentMethod: normalizedPaymentMethod,
+          currency: normalizedCurrency,
+          demoPaymentStatus: normalizedDemoStatus,
+          cardLast4: normalizedLast4,
+          cardholderName: normalizedCardholder,
           createdAt: createdAt,
         );
 
@@ -228,6 +244,11 @@ class BookingService {
         status: SlotStatus.reserved,
         plateNumber: createdBooking.plateNumber,
         bookingId: createdBooking.bookingId,
+        currency: createdBooking.currency,
+        paymentMethod: createdBooking.paymentMethod,
+        demoPaymentStatus: createdBooking.demoPaymentStatus,
+        cardLast4: createdBooking.cardLast4,
+        cardholderName: createdBooking.cardholderName,
       );
     } catch (_) {
       // Compensate Firestore so an orphaned active booking/lock is not left behind.
@@ -1010,6 +1031,11 @@ class BookingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
     DateTime? timestamp,
   }) {
     return ParkingService.buildSlotUpdatePayload(
@@ -1017,6 +1043,11 @@ class BookingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      currency: currency,
+      paymentMethod: paymentMethod,
+      demoPaymentStatus: demoPaymentStatus,
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
       timestamp: timestamp,
     );
   }
@@ -1027,6 +1058,11 @@ class BookingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? currency,
+    String? paymentMethod,
+    String? demoPaymentStatus,
+    String? cardLast4,
+    String? cardholderName,
   }) async {
     final normalizedLotId = ParkingService.normalizeLotId(lotId);
     final normalizedSlotId = ParkingSlotModel.normalizeSlotId(slotId);
@@ -1035,6 +1071,11 @@ class BookingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      currency: currency,
+      paymentMethod: paymentMethod,
+      demoPaymentStatus: demoPaymentStatus,
+      cardLast4: cardLast4,
+      cardholderName: cardholderName,
     );
     await _database
         .ref('$liveSlotsPath/$normalizedLotId/$normalizedSlotId')

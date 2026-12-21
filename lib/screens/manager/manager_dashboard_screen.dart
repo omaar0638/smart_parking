@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../core/app_config.dart';
 import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
+import '../../core/currency_formatter.dart';
 import '../../models/booking_model.dart';
 import '../../models/parking_lot_model.dart';
 import '../../models/parking_slot_model.dart';
@@ -486,7 +487,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       address: 'Ankara',
       lat: ParkingSeedData.referenceLat,
       lng: ParkingSeedData.referenceLng,
-      pricePerHour: 4.50,
+      pricePerHour: CurrencyFormatter.standardHourlyRate,
       totalSlots: 24,
       availableSlots: 12,
     );
@@ -1524,12 +1525,17 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text(
-                      '₺${totalRevenue.toStringAsFixed(2)}',
-                      style: AppTheme.monoStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        color: palette.textStrong,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        CurrencyFormatter.format(totalRevenue),
+                        maxLines: 1,
+                        style: AppTheme.monoStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          color: palette.textStrong,
+                        ),
                       ),
                     ),
                   ],
@@ -3097,7 +3103,7 @@ class _ManagerBookingCard extends StatelessWidget {
           const SizedBox(height: 4),
           _MetaRow(
             label: '$lotCode • ${booking.slotId}',
-            value: '₺${booking.totalPrice.toStringAsFixed(2)}',
+            value: CurrencyFormatter.format(booking.totalPrice),
             palette: palette,
             tabular: true,
           ),

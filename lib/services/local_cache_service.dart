@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/currency_formatter.dart';
 import '../models/parking_lot_model.dart';
 
 /// Persisted map camera position and zoom restored on offline or slow launch.
@@ -84,7 +85,7 @@ class CachedLotSnapshot {
     required this.lng,
     required this.totalCount,
     required this.vacantCount,
-    this.pricePerHour = 15.0,
+    this.pricePerHour = CurrencyFormatter.standardHourlyRate,
     required this.updatedAt,
   });
 
@@ -160,7 +161,7 @@ class CachedLotSnapshot {
     final rawPrice = (json['pricePerHour'] as num?)?.toDouble();
     final safePrice = (rawPrice != null && rawPrice.isFinite && rawPrice >= 0)
         ? rawPrice
-        : 15.0;
+        : CurrencyFormatter.standardHourlyRate;
     final updatedAtMs = (json['updatedAtMs'] as num?)?.toInt();
     return CachedLotSnapshot(
       id: id,

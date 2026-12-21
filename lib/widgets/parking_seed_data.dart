@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../core/currency_formatter.dart';
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
 import '../services/parking_service.dart';
@@ -23,7 +24,7 @@ class ParkingSeedData {
       address: 'Atatürk Boulevard, Kızılay, Çankaya, Ankara',
       lat: 39.9208,
       lng: 32.8541,
-      pricePerHour: 4.50,
+      pricePerHour: CurrencyFormatter.standardHourlyRate,
       totalSlots: 24,
       availableSlots: 12,
       isActive: true,
@@ -34,7 +35,7 @@ class ParkingSeedData {
       address: 'Cumhuriyet Avenue, Ulus, Altındağ, Ankara',
       lat: 39.9417,
       lng: 32.8543,
-      pricePerHour: 6.00,
+      pricePerHour: CurrencyFormatter.evHourlyRate,
       totalSlots: 24,
       availableSlots: 14,
       isActive: true,
@@ -45,7 +46,7 @@ class ParkingSeedData {
       address: 'Tunalı Hilmi Street, Kavaklıdere, Çankaya, Ankara',
       lat: 39.9082,
       lng: 32.8603,
-      pricePerHour: 3.00,
+      pricePerHour: CurrencyFormatter.accessibleHourlyRate,
       totalSlots: 24,
       availableSlots: 16,
       isActive: true,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_state_controller.dart';
+import '../core/currency_formatter.dart';
 import '../models/parking_lot_model.dart';
 import '../models/parking_slot_model.dart';
 import '../screens/payment_screen.dart';
@@ -81,8 +82,10 @@ class SpotBookingDetails {
         zoneLabel: spot.address.isNotEmpty ? spot.address : 'Main Zone',
         typeLabel: 'Standard',
         slotType: SlotType.standard,
-        hourlyRate:
-            hourlyRateOverride ?? (spot.pricePerHour > 0 ? spot.pricePerHour : 25.0),
+        hourlyRate: hourlyRateOverride ??
+            (spot.pricePerHour > 0
+                ? spot.pricePerHour
+                : CurrencyFormatter.standardHourlyRate),
       );
     }
 
@@ -177,11 +180,11 @@ class SpotBookingDetails {
   static double _defaultRateForSlotType(SlotType type) {
     switch (type) {
       case SlotType.standard:
-        return 25.0;
+        return CurrencyFormatter.standardHourlyRate;
       case SlotType.disabled:
-        return 20.0;
+        return CurrencyFormatter.accessibleHourlyRate;
       case SlotType.evCharging:
-        return 35.0;
+        return CurrencyFormatter.evHourlyRate;
     }
   }
 
@@ -457,10 +460,13 @@ class _BookingBottomSheetState extends State<BookingBottomSheet> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
-                        '₺${widget.details.hourlyRate.toStringAsFixed(2)}',
+                        CurrencyFormatter.format(widget.details.hourlyRate),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleLarge?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: colorScheme.primary,
+                          fontFeatures: AppTheme.tabularFigures,
                         ),
                       ),
                       Text(
@@ -554,29 +560,43 @@ class _BookingBottomSheetState extends State<BookingBottomSheet> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Total Price',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Total Price',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '$_selectedHours ${_selectedHours == 1 ? 'hr' : 'hrs'} × ₺${widget.details.hourlyRate.toStringAsFixed(2)}/hr',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
+                            const SizedBox(height: 2),
+                            Text(
+                              '$_selectedHours ${_selectedHours == 1 ? 'hr' : 'hrs'} × ${CurrencyFormatter.formatHourly(widget.details.hourlyRate)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colorScheme.onSurfaceVariant,
+                                fontFeatures: AppTheme.tabularFigures,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      Text(
-                        '₺${_totalPrice.toStringAsFixed(2)}',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: colorScheme.primary,
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            CurrencyFormatter.format(_totalPrice),
+                            maxLines: 1,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: colorScheme.primary,
+                              fontFeatures: AppTheme.tabularFigures,
+                            ),
+                          ),
                         ),
                       ),
                     ],
