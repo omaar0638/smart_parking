@@ -294,6 +294,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
               ),
               MyBookingsScreen(
                 embeddedInTab: false,
+                initialUserId: widget.currentFirebaseUser?.uid,
                 bookingService: widget.bookingService,
                 parkingService: widget.parkingService,
                 firebaseAvailable: widget.firebaseAvailable,

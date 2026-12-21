@@ -1379,15 +1379,17 @@ class _PaymentMethodRow extends StatelessWidget {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    method.kind == PaymentMethodKind.wallet
-                        ? method.expiry
-                        : l10n.expiresLabel(method.expiry),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                  ),
+                  if (method.expiry.trim().isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      method.kind == PaymentMethodKind.wallet
+                          ? method.expiry
+                          : l10n.expiresLabel(method.expiry),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
                 ],
               ),
             ),

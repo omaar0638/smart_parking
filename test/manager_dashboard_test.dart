@@ -42,6 +42,7 @@ class _ManagerFakeParkingService extends ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? reservedBy,
     String? currency,
     String? paymentMethod,
     String? demoPaymentStatus,

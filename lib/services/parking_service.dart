@@ -38,6 +38,16 @@ class ParkingService {
     return trimmed.replaceAll(RegExp(r'[.#$\[\]/]'), '_');
   }
 
+  /// Resolves the canonical RTDB lot node identifier, mapping dynamic OSM
+  /// (`osm_*`) and fallback (`fallback_*`) lots to [defaultLotId] (`lot_01`).
+  static String resolveRtdbLotId(String lotId) {
+    final normalized = normalizeLotId(lotId);
+    if (normalized.startsWith('osm_') || normalized.startsWith('fallback_')) {
+      return defaultLotId;
+    }
+    return normalized;
+  }
+
   /// Builds the canonical 24-bay (`A01`–`A12`, `B01`–`B12`) facility layout
   /// for `lot_01` matching `iot_simulator/index.html`.
   static Map<String, Map<String, dynamic>> buildDefaultLot01Slots({
@@ -278,6 +288,7 @@ class ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? reservedBy,
     String? currency,
     String? paymentMethod,
     String? demoPaymentStatus,
@@ -319,6 +330,12 @@ class ParkingService {
             ? trimmedBooking
             : trimmedBooking.substring(0, 128);
       }
+      if (reservedBy != null && reservedBy.trim().isNotEmpty) {
+        final trimmedReservedBy = reservedBy.trim();
+        payload['reservedBy'] = trimmedReservedBy.length <= 128
+            ? trimmedReservedBy
+            : trimmedReservedBy.substring(0, 128);
+      }
       if (currency != null && currency.trim().isNotEmpty) {
         payload['currency'] = currency.trim();
       }
@@ -353,6 +370,7 @@ class ParkingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? reservedBy,
     String? currency,
     String? paymentMethod,
     String? demoPaymentStatus,
@@ -366,6 +384,7 @@ class ParkingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      reservedBy: reservedBy,
       currency: currency,
       paymentMethod: paymentMethod,
       demoPaymentStatus: demoPaymentStatus,

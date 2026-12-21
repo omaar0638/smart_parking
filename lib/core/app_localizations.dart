@@ -348,6 +348,62 @@ class AppLocalizations {
     return '${t('cardLabel')} •••• $last4 • $statusText';
   }
 
+  /// Formats `{count} hr` / `{count} hrs` compactly (`5 sa`, `5 س`, `5 hrs`).
+  String hourUnitLabel(int hours) {
+    if (isArabic) return '$hours س';
+    if (isTurkish) return '$hours sa';
+    return '$hours ${hours == 1 ? 'hr' : 'hrs'}';
+  }
+
+  /// Formats `{count} Hour` / `{count} Hours` (`5 Saat`, `5 ساعات`, `5 Hours`).
+  String hoursFullLabel(int hours) {
+    if (isArabic) return hours == 1 ? 'ساعة واحدة' : '$hours ساعات';
+    if (isTurkish) return '$hours Saat';
+    return '$hours ${hours == 1 ? 'Hour' : 'Hours'}';
+  }
+
+  /// Formats `Total ({hours} hrs)` footer label in booking checkout.
+  String bookingTotalHoursLabel(int hours) {
+    if (isArabic) return 'الإجمالي ($hours س)';
+    if (isTurkish) return 'Toplam ($hours sa)';
+    return 'Total ($hours ${hours == 1 ? 'hr' : 'hrs'})';
+  }
+
+  /// Formats the arrival window and 15-minute grace period notice.
+  String bookingWindowGraceLabel(String start, String end) {
+    if (isArabic) return 'الفترة: $start – $end • مهلة وصول 15 دقيقة';
+    if (isTurkish) return 'Aralık: $start – $end • 15 dk varış süresi';
+    return 'Window: $start – $end • 15-min arrival grace period';
+  }
+
+  /// Formats the confirmation hero subtitle when a bay is reserved.
+  String slotReservedSubtitle(String slotId) {
+    if (isArabic) return 'تم حجز الخانة $slotId لوصولك.';
+    if (isTurkish) return '$slotId alanı varışınız için ayrıldı.';
+    return 'Slot $slotId is now reserved for your arrival.';
+  }
+
+  /// Formats the confirmation hero subtitle when a reservation is cancelled.
+  String slotCancelledSubtitle(String slotId) {
+    if (isArabic) return 'تم تحرير الخانة $slotId وإعادتها للمواقف المتاحة.';
+    if (isTurkish) return '$slotId alanı yeniden müsait duruma getirildi.';
+    return 'Slot $slotId has been released back to vacant inventory.';
+  }
+
+  /// Formats the SnackBar message after cancelling a reservation.
+  String bookingCancelledMessage(String slotId) {
+    if (isArabic) return 'تم إلغاء حجز الخانة $slotId.';
+    if (isTurkish) return '$slotId alanı için rezervasyon iptal edildi.';
+    return 'Reservation for slot $slotId has been cancelled.';
+  }
+
+  /// Formats the SnackBar error when cancelling a reservation fails.
+  String cancelBookingError(Object error) {
+    if (isArabic) return 'تعذر إلغاء الحجز: $error';
+    if (isTurkish) return 'Rezervasyon iptal edilemedi: $error';
+    return 'Unable to cancel reservation: $error';
+  }
+
   /// Formats localized booking status badges (`ACTIVE`, `COMPLETED`, `CANCELLED`, `EXPIRED`).
   String bookingStatusLabel(String statusValue) {
     switch (statusValue.toLowerCase()) {
@@ -856,6 +912,66 @@ class AppLocalizations {
       'paidLabel': 'Paid',
       'cardMaskedFallback': 'Card • Paid',
       'cardLabel': 'Card',
+      'reserveParkingSlot': 'Reserve Parking Slot',
+      'bookingDurationSection': 'BOOKING DURATION',
+      'customHoursTitle': 'Custom Hours',
+      'decreaseHoursTooltip': 'Decrease hours',
+      'increaseHoursTooltip': 'Increase hours',
+      'vehicleDetailsSection': 'VEHICLE DETAILS',
+      'vehiclePlatePlaceholder': 'Enter license plate (e.g. 06 ANK 101)',
+      'vehiclePlateEmptyError': 'Please enter your vehicle plate number.',
+      'vehiclePlateMinError': 'Plate number must be at least 3 characters.',
+      'notesOptionalLabel': 'Notes (Optional)',
+      'notesOptionalHint': 'Optional instructions or EV charging notes',
+      'confirmBookingButton': 'Confirm Booking',
+      'confirmingBooking': 'Confirming...',
+      'bookingTimeoutCheckBookings':
+          'Request timed out. Please check My Bookings before trying again.',
+      'slotTypeStandardBay': 'Standard Bay',
+      'slotTypeEvBay': 'EV 22kW',
+      'slotTypeEvBayFull': 'EV 22kW Bay',
+      'slotTypeAdaBay': 'ADA Accessible',
+      'bookingConfirmationTitle': 'Booking Confirmation',
+      'bookingConfirmedTitle': 'Booking Confirmed',
+      'bookingCancelledTitle': 'Booking Cancelled',
+      'reservationSummarySection': 'RESERVATION SUMMARY',
+      'bookingIdFieldLabel': 'Booking ID',
+      'facilityLabel': 'Facility',
+      'lotIdFieldLabel': 'Lot ID',
+      'slotTypeFieldLabel': 'Slot Type',
+      'vehiclePlateLabel': 'Vehicle Plate',
+      'notesFieldLabel': 'Notes',
+      'timeWindowLabel': 'Time Window',
+      'digitalGatePassSection': 'DIGITAL GATE PASS',
+      'scanAtGateHint':
+          'Scan at GATE IN (SEC-NW) • 15-min arrival grace period',
+      'viewActiveBookingButton': 'View Active Booking',
+      'returnToSlotsButton': 'Return to Parking Slots',
+      'activeBookingPassTitle': 'Active Booking Pass',
+      'facilityAndBayLabel': 'Facility & Bay',
+      'arrivalWindowLabel': 'Arrival Window',
+      'gracePeriodLabel': 'Grace Period',
+      'graceActiveLabel': '15 min active',
+      'graceExpiredLabel': 'Expired (>15 min)',
+      'cancelledStatusWord': 'Cancelled',
+      'gateTokenLabel': 'Gate Token',
+      'cancelReservationButton': 'Cancel Reservation',
+      'backToSlotsTooltip': 'Back to parking slots',
+      'cancelBookingConfirmTitle': 'Cancel Reservation?',
+      'cancelBookingConfirmBody':
+          'This will cancel your reservation, mark the payment as refunded, and release the bay immediately.',
+      'keepBookingButton': 'Keep',
+      'resetZoomTooltip': 'Reset Zoom',
+      'standardLabel': 'Standard',
+      'adaShortLabel': 'ADA',
+      'liveBadge': 'LIVE',
+      'seedBadge': 'SEED',
+      'tapVacantBayHint': 'TAP ANY GREEN VACANT BAY TO SELECT • PINCH TO ZOOM',
+      'clearSelectionTooltip': 'Clear Selection',
+      'bookSlotButton': 'Book Slot',
+      'readyToReserveLabel': 'Ready to reserve',
+      'noLiveBaysTitle': 'No Live Bays Detected',
+      'architecturalDeckSubtitle': 'ARCHITECTURAL DECK',
     },
     'ar': <String, String>{
       // Brand
@@ -1345,6 +1461,66 @@ class AppLocalizations {
       'paidLabel': 'مدفوع',
       'cardMaskedFallback': 'بطاقة • مدفوع',
       'cardLabel': 'بطاقة',
+      'reserveParkingSlot': 'حجز موقف سيارة',
+      'bookingDurationSection': 'مدة الحجز',
+      'customHoursTitle': 'ساعات مخصصة',
+      'decreaseHoursTooltip': 'تقليل الساعات',
+      'increaseHoursTooltip': 'زيادة الساعات',
+      'vehicleDetailsSection': 'بيانات المركبة',
+      'vehiclePlatePlaceholder': 'أدخل رقم اللوحة (مثال: 06 ANK 101)',
+      'vehiclePlateEmptyError': 'يرجى إدخال رقم لوحة المركبة.',
+      'vehiclePlateMinError': 'يجب أن يتكون رقم اللوحة من 3 أحرف على الأقل.',
+      'notesOptionalLabel': 'ملاحظات (اختياري)',
+      'notesOptionalHint': 'تعليمات إضافية أو ملاحظات الشحن الكهربائي',
+      'confirmBookingButton': 'تأكيد الحجز',
+      'confirmingBooking': 'جارٍ التأكيد...',
+      'bookingTimeoutCheckBookings':
+          'انتهت مهلة الطلب. يرجى التحقق من حجوزاتي قبل المحاولة مرة أخرى.',
+      'slotTypeStandardBay': 'موقف عادي',
+      'slotTypeEvBay': 'شحن EV 22kW',
+      'slotTypeEvBayFull': 'موقف شحن EV 22kW',
+      'slotTypeAdaBay': 'موقف ذوي الإعاقة',
+      'bookingConfirmationTitle': 'تأكيد الحجز',
+      'bookingConfirmedTitle': 'تم تأكيد الحجز',
+      'bookingCancelledTitle': 'تم إلغاء الحجز',
+      'reservationSummarySection': 'ملخص الحجز',
+      'bookingIdFieldLabel': 'رقم الحجز',
+      'facilityLabel': 'المرفق',
+      'lotIdFieldLabel': 'رمز الموقف',
+      'slotTypeFieldLabel': 'نوع الموقف',
+      'vehiclePlateLabel': 'لوحة المركبة',
+      'notesFieldLabel': 'ملاحظات',
+      'timeWindowLabel': 'الفترة الزمنية',
+      'digitalGatePassSection': 'تصريح البوابة الرقمي',
+      'scanAtGateHint': 'امسح عند بوابة الدخول (SEC-NW) • مهلة وصول 15 دقيقة',
+      'viewActiveBookingButton': 'عرض الحجز النشط',
+      'returnToSlotsButton': 'العودة إلى المواقف',
+      'activeBookingPassTitle': 'بطاقة الحجز النشط',
+      'facilityAndBayLabel': 'المرفق والخانة',
+      'arrivalWindowLabel': 'نافذة الوصول',
+      'gracePeriodLabel': 'فترة السماح',
+      'graceActiveLabel': '15 دقيقة نشطة',
+      'graceExpiredLabel': 'منتهية (>15 دقيقة)',
+      'cancelledStatusWord': 'ملغى',
+      'gateTokenLabel': 'رمز البوابة',
+      'cancelReservationButton': 'إلغاء الحجز',
+      'backToSlotsTooltip': 'العودة إلى المواقف',
+      'cancelBookingConfirmTitle': 'إلغاء الحجز؟',
+      'cancelBookingConfirmBody':
+          'سيؤدي هذا إلى إلغاء الحجز واسترداد المبلغ وتحرير الموقف فوراً.',
+      'keepBookingButton': 'إبقاء',
+      'resetZoomTooltip': 'إعادة ضبط التكبير',
+      'standardLabel': 'عادي',
+      'adaShortLabel': 'ذوو الإعاقة',
+      'liveBadge': 'مباشر',
+      'seedBadge': 'محلي',
+      'tapVacantBayHint':
+          'اضغط على أي موقف أخضر متاح للاختيار • قرّب بإصبعين للتكبير',
+      'clearSelectionTooltip': 'إلغاء التحديد',
+      'bookSlotButton': 'احجز الموقف',
+      'readyToReserveLabel': 'جاهز للحجز',
+      'noLiveBaysTitle': 'لا توجد مواقف مباشرة',
+      'architecturalDeckSubtitle': 'مخطط الطابق الذكي',
     },
     'tr': <String, String>{
       // Brand
@@ -1837,6 +2013,65 @@ class AppLocalizations {
       'paidLabel': 'Ödendi',
       'cardMaskedFallback': 'Kart • Ödendi',
       'cardLabel': 'Kart',
+      'reserveParkingSlot': 'Park Yeri Ayırt',
+      'bookingDurationSection': 'REZERVASYON SÜRESİ',
+      'customHoursTitle': 'Özel Saat',
+      'decreaseHoursTooltip': 'Saati azalt',
+      'increaseHoursTooltip': 'Saati artır',
+      'vehicleDetailsSection': 'ARAÇ BİLGİLERİ',
+      'vehiclePlatePlaceholder': 'Plaka girin (örn. 06 ANK 101)',
+      'vehiclePlateEmptyError': 'Lütfen araç plakanızı girin.',
+      'vehiclePlateMinError': 'Plaka en az 3 karakter olmalıdır.',
+      'notesOptionalLabel': 'Notlar (İsteğe bağlı)',
+      'notesOptionalHint': 'İsteğe bağlı notlar veya EV şarj bilgisi',
+      'confirmBookingButton': 'Rezervasyonu Onayla',
+      'confirmingBooking': 'Onaylanıyor...',
+      'bookingTimeoutCheckBookings':
+          'İstek zaman aşımına uğradı. Tekrar denemeden önce Rezervasyonlarım ekranını kontrol edin.',
+      'slotTypeStandardBay': 'Standart Alan',
+      'slotTypeEvBay': 'EV 22kW',
+      'slotTypeEvBayFull': 'EV 22kW Şarj Alanı',
+      'slotTypeAdaBay': 'Engelli Erişimli',
+      'bookingConfirmationTitle': 'Rezervasyon Onayı',
+      'bookingConfirmedTitle': 'Rezervasyon Onaylandı',
+      'bookingCancelledTitle': 'Rezervasyon İptal Edildi',
+      'reservationSummarySection': 'REZERVASYON ÖZETİ',
+      'bookingIdFieldLabel': 'Rezervasyon No',
+      'facilityLabel': 'Tesis',
+      'lotIdFieldLabel': 'Otopark No',
+      'slotTypeFieldLabel': 'Alan Türü',
+      'vehiclePlateLabel': 'Araç Plakası',
+      'notesFieldLabel': 'Notlar',
+      'timeWindowLabel': 'Zaman Aralığı',
+      'digitalGatePassSection': 'DİJİTAL KAPI GEÇİŞİ',
+      'scanAtGateHint': 'Giriş kapısında okutun (SEC-NW) • 15 dk varış süresi',
+      'viewActiveBookingButton': 'Aktif Rezervasyonu Gör',
+      'returnToSlotsButton': 'Park Alanlarına Dön',
+      'activeBookingPassTitle': 'Aktif Rezervasyon Kartı',
+      'facilityAndBayLabel': 'Tesis ve Alan',
+      'arrivalWindowLabel': 'Varış Aralığı',
+      'gracePeriodLabel': 'Varış Süresi',
+      'graceActiveLabel': '15 dk aktif',
+      'graceExpiredLabel': 'Süresi doldu (>15 dk)',
+      'cancelledStatusWord': 'İptal Edildi',
+      'gateTokenLabel': 'Kapı Kodu',
+      'cancelReservationButton': 'Rezervasyonu İptal Et',
+      'backToSlotsTooltip': 'Park alanlarına dön',
+      'cancelBookingConfirmTitle': 'Rezervasyon İptal Edilsin mi?',
+      'cancelBookingConfirmBody':
+          'Bu işlem rezervasyonunuzu iptal eder, ödemeyi iade olarak işaretler ve alanı hemen boşaltır.',
+      'keepBookingButton': 'Vazgeç',
+      'resetZoomTooltip': 'Yakınlaştırmayı Sıfırla',
+      'standardLabel': 'Standart',
+      'adaShortLabel': 'Engelli',
+      'liveBadge': 'CANLI',
+      'seedBadge': 'YEREL',
+      'tapVacantBayHint': 'SEÇMEK İÇİN YEŞİL BOŞ ALANA DOKUNUN • YAKINLAŞTIRIN',
+      'clearSelectionTooltip': 'Seçimi Temizle',
+      'bookSlotButton': 'Alanı Ayırt',
+      'readyToReserveLabel': 'Rezervasyona hazır',
+      'noLiveBaysTitle': 'Canlı Alan Bulunamadı',
+      'architecturalDeckSubtitle': 'MİMARİ KAT PLANI',
     },
   };
 }

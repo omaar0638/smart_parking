@@ -90,10 +90,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
   bool _isCancelled = false;
   bool _isCancelling = false;
 
-  String get _rtdbLotId =>
-      (_booking.lotId.startsWith('osm_') || _booking.lotId.startsWith('fallback_'))
-          ? 'lot_01'
-          : _booking.lotId;
+  String get _rtdbLotId => ParkingService.resolveRtdbLotId(_booking.lotId);
 
   String get _facilityTitle => (widget.lotName != null && widget.lotName!.trim().isNotEmpty)
       ? widget.lotName!.trim()
@@ -112,38 +109,15 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
     );
   }
 
-  String _slotTypeLabel(SlotType type) {
+  String _slotTypeLabel(SlotType type, AppLocalizations l10n) {
     switch (type) {
       case SlotType.standard:
-        return 'Standard Bay';
+        return l10n.t('slotTypeStandardBay');
       case SlotType.evCharging:
-        return 'EV 22kW';
+        return l10n.t('slotTypeEvBay');
       case SlotType.disabled:
-        return 'ADA Accessible';
+        return l10n.t('slotTypeAdaBay');
     }
-  }
-
-  String _formatDateTime(DateTime dt) {
-    final local = dt.toLocal();
-    const months = <String>[
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final month = months[local.month - 1];
-    final day = local.day.toString().padLeft(2, '0');
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$month $day, $hour:$minute';
   }
 
   Future<void> _cancelReservation(BuildContext sheetContext) async {
@@ -197,11 +171,10 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
         Navigator.of(sheetContext).pop();
       }
 
+      final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Reservation for slot ${_booking.slotId} has been cancelled.',
-          ),
+          content: Text(l10n.bookingCancelledMessage(_booking.slotId)),
         ),
       );
     } catch (error) {
@@ -211,9 +184,10 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
       setState(() {
         _isCancelling = false;
       });
+      final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Unable to cancel reservation: $error'),
+          content: Text(l10n.cancelBookingError(error)),
         ),
       );
     }
@@ -245,6 +219,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (sheetContext) {
+        final l10n = AppLocalizations.of(sheetContext);
         final isGraceExpired = _booking.isGracePeriodExpired();
         final statusColor =
             _isCancelled ? CadColors.occupied : CadColors.vacant;
@@ -281,10 +256,10 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                           color: CadColors.cyan,
                         ),
                         const SizedBox(width: 10),
-                        const Expanded(
+                        Expanded(
                           child: Text(
-                            'Active Booking Pass',
-                            style: TextStyle(
+                            l10n.t('activeBookingPassTitle'),
+                            style: const TextStyle(
                               color: CadColors.textStrong,
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
@@ -302,7 +277,9 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                             border: Border.all(color: statusColor.withAlpha(140)),
                           ),
                           child: Text(
-                            _booking.bookingStatus.value.toUpperCase(),
+                            l10n.bookingStatusLabel(
+                              _booking.bookingStatus.value,
+                            ),
                             style: TextStyle(
                               color: statusColor,
                               fontSize: 11,
@@ -313,7 +290,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          tooltip: 'Close',
+                          tooltip: l10n.t('close'),
                           onPressed: () => Navigator.of(sheetContext).pop(),
                           icon: const Icon(
                             Icons.close_rounded,
@@ -337,7 +314,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                           child: Column(
                             children: [
                               _SummaryDetailRow(
-                                label: 'Booking ID',
+                                label: l10n.t('bookingIdFieldLabel'),
                                 value: _booking.bookingId,
                                 monospace: true,
                               ),
@@ -346,7 +323,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                 color: CadColors.borderSubtle,
                               ),
                               _SummaryDetailRow(
-                                label: 'Facility & Bay',
+                                label: l10n.t('facilityAndBayLabel'),
                                 value: '$_facilityTitle • ${_booking.slotId}',
                               ),
                               const Divider(
@@ -354,21 +331,21 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                 color: CadColors.borderSubtle,
                               ),
                               _SummaryDetailRow(
-                                label: 'Arrival Window',
+                                label: l10n.t('arrivalWindowLabel'),
                                 value:
-                                    '${_formatDateTime(_booking.startTime)} - ${_formatDateTime(_booking.endTime)}',
+                                    '${l10n.formatDateTime(_booking.startTime)} – ${l10n.formatDateTime(_booking.endTime)}',
                               ),
                               const Divider(
                                 height: 14,
                                 color: CadColors.borderSubtle,
                               ),
                               _SummaryDetailRow(
-                                label: 'Grace Period',
+                                label: l10n.t('gracePeriodLabel'),
                                 value: _isCancelled
-                                    ? 'Cancelled'
+                                    ? l10n.t('cancelledStatusWord')
                                     : (isGraceExpired
-                                        ? 'Expired (>15 min)'
-                                        : '15 min active'),
+                                        ? l10n.t('graceExpiredLabel')
+                                        : l10n.t('graceActiveLabel')),
                                 valueColor: _isCancelled
                                     ? CadColors.occupied
                                     : (isGraceExpired
@@ -380,7 +357,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                 color: CadColors.borderSubtle,
                               ),
                               _SummaryDetailRow(
-                                label: 'Gate Token',
+                                label: l10n.t('gateTokenLabel'),
                                 value: _booking.qrCode,
                                 monospace: true,
                               ),
@@ -407,8 +384,10 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               icon: const Icon(Icons.cancel_outlined, size: 18),
                               label: Text(
                                 _isCancelling
-                                    ? 'Cancelling...'
-                                    : 'Cancel Reservation',
+                                    ? l10n.t('cancelling')
+                                    : l10n.t('cancelReservationButton'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
@@ -424,7 +403,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               side: const BorderSide(color: Color(0xFF3A4558)),
                               minimumSize: const Size(0, 46),
                             ),
-                            child: const Text('Close'),
+                            child: Text(l10n.t('close')),
                           ),
                         ),
                       ],
@@ -443,16 +422,15 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final accentColor = _isCancelled ? CadColors.occupied : CadColors.vacant;
-    final durationLabel =
-        '${widget.durationHours} ${widget.durationHours == 1 ? 'Hour' : 'Hours'}';
-    final statusLabel = _booking.bookingStatus.value.toUpperCase();
+    final durationLabel = l10n.hoursFullLabel(widget.durationHours);
+    final statusLabel = l10n.bookingStatusLabel(_booking.bookingStatus.value);
     final isDemoPayment = _booking.hasDemoPaymentMetadata;
     final paymentLabel = isDemoPayment
         ? l10n.maskedCardPaymentStatus(
             cardLast4: _booking.cardLast4,
             isDemoPaid: true,
           )
-        : _booking.paymentStatus.value.toUpperCase();
+        : l10n.paymentStatusText(_booking.paymentStatus.value).toUpperCase();
     final trimmedNotes = widget.notes?.trim() ?? '';
 
     return Theme(
@@ -491,12 +469,14 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
             iconTheme: const IconThemeData(color: CadColors.textStrong),
             elevation: 0,
             leading: IconButton(
-              tooltip: 'Back to parking slots',
+              tooltip: l10n.t('backToSlotsTooltip'),
               onPressed: _returnToSlots,
               icon: const Icon(Icons.arrow_back_rounded),
             ),
             title: Text(
-              _isCancelled ? 'Booking Cancelled' : 'Booking Confirmation',
+              _isCancelled
+                  ? l10n.t('bookingCancelledTitle')
+                  : l10n.t('bookingConfirmationTitle'),
               style: const TextStyle(
                 color: CadColors.textStrong,
                 fontWeight: FontWeight.w700,
@@ -549,8 +529,8 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                   const SizedBox(height: 14),
                                   Text(
                                     _isCancelled
-                                        ? 'Booking Cancelled'
-                                        : 'Booking Confirmed',
+                                        ? l10n.t('bookingCancelledTitle')
+                                        : l10n.t('bookingConfirmedTitle'),
                                     style: const TextStyle(
                                       color: CadColors.textStrong,
                                       fontSize: 22,
@@ -561,8 +541,12 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                   const SizedBox(height: 6),
                                   Text(
                                     _isCancelled
-                                        ? 'Slot ${_booking.slotId} has been released back to vacant inventory.'
-                                        : 'Slot ${_booking.slotId} is now reserved for your arrival.',
+                                        ? l10n.slotCancelledSubtitle(
+                                            _booking.slotId,
+                                          )
+                                        : l10n.slotReservedSubtitle(
+                                            _booking.slotId,
+                                          ),
                                     style: const TextStyle(
                                       color: CadColors.textMuted,
                                       fontSize: 13.5,
@@ -603,9 +587,9 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Text(
-                                    'RESERVATION SUMMARY',
-                                    style: TextStyle(
+                                  Text(
+                                    l10n.t('reservationSummarySection'),
+                                    style: const TextStyle(
                                       color: CadColors.cyan,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -614,7 +598,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                   _SummaryDetailRow(
-                                    label: 'Booking ID',
+                                    label: l10n.t('bookingIdFieldLabel'),
                                     value: _booking.bookingId,
                                     monospace: true,
                                   ),
@@ -623,7 +607,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Facility',
+                                    label: l10n.t('facilityLabel'),
                                     value: _facilityTitle,
                                   ),
                                   const Divider(
@@ -631,7 +615,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Lot ID',
+                                    label: l10n.t('lotIdFieldLabel'),
                                     value: _booking.lotId,
                                     monospace: true,
                                   ),
@@ -640,7 +624,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Slot ID',
+                                    label: l10n.t('spotIdLabel'),
                                     value: _booking.slotId,
                                     monospace: true,
                                     valueColor: CadColors.cyan,
@@ -650,8 +634,8 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Slot Type',
-                                    value: _slotTypeLabel(widget.slotType),
+                                    label: l10n.t('slotTypeFieldLabel'),
+                                    value: _slotTypeLabel(widget.slotType, l10n),
                                     icon: AppTheme.slotTypeIcon(
                                       widget.slotType,
                                     ),
@@ -661,7 +645,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Vehicle Plate',
+                                    label: l10n.t('vehiclePlateLabel'),
                                     value: widget.plateNumber,
                                     monospace: true,
                                   ),
@@ -671,7 +655,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                       color: CadColors.borderSubtle,
                                     ),
                                     _SummaryDetailRow(
-                                      label: 'Notes',
+                                      label: l10n.t('notesFieldLabel'),
                                       value: trimmedNotes,
                                     ),
                                   ],
@@ -680,7 +664,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Duration',
+                                    label: l10n.t('durationLabel'),
                                     value: durationLabel,
                                   ),
                                   const Divider(
@@ -688,9 +672,9 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Time Window',
+                                    label: l10n.t('timeWindowLabel'),
                                     value:
-                                        '${_formatDateTime(_booking.startTime)} -> ${_formatDateTime(_booking.endTime)}',
+                                        '${l10n.formatDateTime(_booking.startTime)} – ${l10n.formatDateTime(_booking.endTime)}',
                                   ),
                                   const Divider(
                                     height: 20,
@@ -713,7 +697,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                     color: CadColors.borderSubtle,
                                   ),
                                   _SummaryDetailRow(
-                                    label: 'Total Price',
+                                    label: l10n.t('totalPriceLabel'),
                                     value: CurrencyFormatter.format(
                                       _booking.totalPrice,
                                     ),
@@ -756,9 +740,9 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        const Text(
-                                          'DIGITAL GATE PASS',
-                                          style: TextStyle(
+                                        Text(
+                                          l10n.t('digitalGatePassSection'),
+                                          style: const TextStyle(
                                             color: CadColors.textStrong,
                                             fontSize: 12,
                                             fontWeight: FontWeight.w800,
@@ -778,9 +762,9 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                         const SizedBox(height: 4),
-                                        const Text(
-                                          'Scan at GATE IN (SEC-NW) • 15-min arrival grace period',
-                                          style: TextStyle(
+                                        Text(
+                                          l10n.t('scanAtGateHint'),
+                                          style: const TextStyle(
                                             color: CadColors.textMuted,
                                             fontSize: 11.5,
                                           ),
@@ -816,7 +800,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               side: const BorderSide(color: CadColors.cyan),
                             ),
                             icon: const Icon(Icons.receipt_long_rounded),
-                            label: const Text('View Active Booking'),
+                            label: Text(l10n.t('viewActiveBookingButton')),
                           ),
                           const SizedBox(height: 10),
                           FilledButton.icon(
@@ -827,7 +811,7 @@ class _BookingConfirmationScreenState extends State<BookingConfirmationScreen> {
                               foregroundColor: CadColors.scaffoldBg,
                             ),
                             icon: const Icon(Icons.grid_view_rounded),
-                            label: const Text('Return to Parking Slots'),
+                            label: Text(l10n.t('returnToSlotsButton')),
                           ),
                         ],
                       ),

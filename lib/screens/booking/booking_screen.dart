@@ -122,10 +122,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
   SlotType get _resolvedSlotType => widget.slotType ?? SlotType.standard;
 
-  String get _rtdbLotId =>
-      (widget.lotId.startsWith('osm_') || widget.lotId.startsWith('fallback_'))
-          ? 'lot_01'
-          : widget.lotId;
+  String get _rtdbLotId => ParkingService.resolveRtdbLotId(widget.lotId);
 
   String get _facilityTitle =>
       (widget.lotName != null && widget.lotName!.trim().isNotEmpty)
@@ -298,14 +295,14 @@ class _BookingScreenState extends State<BookingScreen> {
     });
   }
 
-  String _slotTypeLabel(SlotType type) {
+  String _slotTypeLabel(SlotType type, AppLocalizations l10n) {
     switch (type) {
       case SlotType.standard:
-        return 'Standard Bay';
+        return l10n.t('slotTypeStandardBay');
       case SlotType.evCharging:
-        return 'EV 22kW';
+        return l10n.t('slotTypeEvBay');
       case SlotType.disabled:
-        return 'ADA Accessible';
+        return l10n.t('slotTypeAdaBay');
     }
   }
 
@@ -318,6 +315,9 @@ class _BookingScreenState extends State<BookingScreen> {
 
   String _readableError(Object error) {
     final l10n = AppLocalizations.of(context);
+    if (error is TimeoutException) {
+      return l10n.t('bookingTimeoutCheckBookings');
+    }
     if (error is FirebaseException) {
       debugPrint(
         '[BookingScreen] FirebaseException (${error.plugin}/${error.code}): ${error.message}',
@@ -399,6 +399,7 @@ class _BookingScreenState extends State<BookingScreen> {
             status: SlotStatus.reserved,
             plateNumber: plateNumber,
             bookingId: localBooking.bookingId,
+            reservedBy: userId,
             currency: CurrencyFormatter.code,
             paymentMethod: 'mock_card',
             demoPaymentStatus: 'paid_demo',
@@ -429,7 +430,7 @@ class _BookingScreenState extends State<BookingScreen> {
     return BookingModel(
       bookingId: bookingId,
       userId: userId,
-      lotId: widget.lotId,
+      lotId: _rtdbLotId,
       slotId: ParkingSlotModel.normalizeSlotId(widget.slotId),
       startTime: startUtc,
       endTime: endUtc,
@@ -535,21 +536,12 @@ class _BookingScreenState extends State<BookingScreen> {
           debugPrint(
             '[BookingScreen] createBooking failed (${error.plugin}/${error.code}): ${error.message}',
           );
-          // Do not mask an RTDB rule rejection by retrying a weaker fallback write.
-          if (error.plugin == 'firebase_database') {
+          // Fall back to RTDB only when Firestore explicitly denies permission.
+          // Never mask RTDB rejections or other Firestore failures with a fallback write.
+          if (error.plugin == 'firebase_database' ||
+              error.code != 'permission-denied') {
             rethrow;
           }
-          createdBooking = await _reserveViaRtdb(
-            parkingService: widget.parkingService ?? ParkingService(),
-            userId: userId,
-            startUtc: startUtc,
-            endUtc: endUtc,
-            totalCost: totalCost,
-            plateNumber: plateNumber,
-            cardLast4: cardLast4,
-            cardholderName: cardholderName,
-          );
-        } on TimeoutException {
           createdBooking = await _reserveViaRtdb(
             parkingService: widget.parkingService ?? ParkingService(),
             userId: userId,
@@ -637,6 +629,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final nowLocal = DateTime.now();
     final endLocal = nowLocal.add(Duration(hours: _durationHours));
     final slotTypeColor = _resolvedSlotType == SlotType.evCharging
@@ -673,9 +666,9 @@ class _BookingScreenState extends State<BookingScreen> {
           foregroundColor: CadColors.textStrong,
           iconTheme: const IconThemeData(color: CadColors.textStrong),
           elevation: 0,
-          title: const Text(
-            'Reserve Parking Slot',
-            style: TextStyle(
+          title: Text(
+            l10n.t('reserveParkingSlot'),
+            style: const TextStyle(
               color: CadColors.textStrong,
               fontWeight: FontWeight.w700,
               fontSize: 18,
@@ -793,6 +786,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                                     child: Text(
                                                       _slotTypeLabel(
                                                         _resolvedSlotType,
+                                                        l10n,
                                                       ),
                                                       maxLines: 1,
                                                       overflow:
@@ -862,9 +856,9 @@ class _BookingScreenState extends State<BookingScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'BOOKING DURATION',
-                                    style: TextStyle(
+                                  Text(
+                                    l10n.t('bookingDurationSection'),
+                                    style: const TextStyle(
                                       color: CadColors.cyan,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -878,8 +872,8 @@ class _BookingScreenState extends State<BookingScreen> {
                                           _durationHours == hours;
                                       return Expanded(
                                         child: Padding(
-                                          padding: EdgeInsets.only(
-                                            right: hours == _presetHours.last
+                                          padding: EdgeInsetsDirectional.only(
+                                            end: hours == _presetHours.last
                                                 ? 0
                                                 : 8,
                                           ),
@@ -940,22 +934,26 @@ class _BookingScreenState extends State<BookingScreen> {
                                     ),
                                     child: Row(
                                       children: [
-                                        const Expanded(
+                                        Expanded(
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                'Custom Hours',
-                                                style: TextStyle(
+                                                l10n.t('customHoursTitle'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
                                                   color: CadColors.textStrong,
                                                   fontSize: 13.5,
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
                                               Text(
-                                                '1 to 24 hours',
-                                                style: TextStyle(
+                                                l10n.t('durationHoursHint'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
                                                   color: CadColors.textMuted,
                                                   fontSize: 11.5,
                                                 ),
@@ -967,7 +965,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                           key: const Key(
                                             'decrease_duration_button',
                                           ),
-                                          tooltip: 'Decrease hours',
+                                          tooltip: l10n.t('decreaseHoursTooltip'),
                                           onPressed: (_isSubmitting ||
                                                   _durationHours <= _minHours)
                                               ? null
@@ -984,7 +982,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                             horizontal: 6,
                                           ),
                                           child: Text(
-                                            '$_durationHours ${_durationHours == 1 ? 'hr' : 'hrs'}',
+                                            l10n.hourUnitLabel(_durationHours),
                                             key: const Key(
                                               'custom_duration_value',
                                             ),
@@ -1000,7 +998,7 @@ class _BookingScreenState extends State<BookingScreen> {
                                           key: const Key(
                                             'increase_duration_button',
                                           ),
-                                          tooltip: 'Increase hours',
+                                          tooltip: l10n.t('increaseHoursTooltip'),
                                           onPressed: (_isSubmitting ||
                                                   _durationHours >= _maxHours)
                                               ? null
@@ -1026,7 +1024,10 @@ class _BookingScreenState extends State<BookingScreen> {
                                       const SizedBox(width: 6),
                                       Expanded(
                                         child: Text(
-                                          'Window: ${_formatClockTime(nowLocal)} - ${_formatClockTime(endLocal)} • 15-min arrival grace period',
+                                          l10n.bookingWindowGraceLabel(
+                                            _formatClockTime(nowLocal),
+                                            _formatClockTime(endLocal),
+                                          ),
                                           style: const TextStyle(
                                             color: CadColors.textMuted,
                                             fontSize: 12,
@@ -1053,9 +1054,9 @@ class _BookingScreenState extends State<BookingScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'VEHICLE DETAILS',
-                                    style: TextStyle(
+                                  Text(
+                                    l10n.t('vehicleDetailsSection'),
+                                    style: const TextStyle(
                                       color: CadColors.cyan,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w800,
@@ -1127,40 +1128,6 @@ class _BookingScreenState extends State<BookingScreen> {
                                       );
                                     },
                                   ),
-                                  Builder(
-                                    builder: (context) {
-                                      final appState =
-                                          AppStateScope.maybeOf(context);
-                                      final defaultPayment =
-                                          appState?.defaultPaymentMethod;
-                                      if (defaultPayment == null) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return Padding(
-                                        padding: const EdgeInsets.only(top: 10),
-                                        child: Row(
-                                          children: [
-                                            const Icon(
-                                              Icons.credit_card_rounded,
-                                              size: 15,
-                                              color: CadColors.cyan,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Text(
-                                                'Payment: ${defaultPayment.displayName}',
-                                                style: const TextStyle(
-                                                  color: CadColors.textMuted,
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
                                   const SizedBox(height: 12),
                                   Container(
                                     key: _plateFieldKey,
@@ -1176,11 +1143,12 @@ class _BookingScreenState extends State<BookingScreen> {
                                         fontWeight: FontWeight.w700,
                                         letterSpacing: 0.8,
                                       ),
-                                      decoration: const InputDecoration(
-                                        labelText: 'Vehicle Plate Number',
+                                      decoration: InputDecoration(
+                                        labelText:
+                                            l10n.t('vehiclePlateFieldLabel'),
                                         hintText:
-                                            'Enter license plate (e.g. 06 ANK 101)',
-                                        prefixIcon: Icon(
+                                            l10n.t('vehiclePlatePlaceholder'),
+                                        prefixIcon: const Icon(
                                           Icons.directions_car_outlined,
                                         ),
                                         filled: true,
@@ -1189,10 +1157,11 @@ class _BookingScreenState extends State<BookingScreen> {
                                       validator: (value) {
                                         final trimmed = (value ?? '').trim();
                                         if (trimmed.isEmpty) {
-                                          return 'Please enter your vehicle plate number.';
+                                          return l10n
+                                              .t('vehiclePlateEmptyError');
                                         }
                                         if (trimmed.length < 3) {
-                                          return 'Plate number must be at least 3 characters.';
+                                          return l10n.t('vehiclePlateMinError');
                                         }
                                         return null;
                                       },
@@ -1208,9 +1177,8 @@ class _BookingScreenState extends State<BookingScreen> {
                                       color: CadColors.textStrong,
                                     ),
                                     decoration: InputDecoration(
-                                      labelText: 'Notes (Optional)',
-                                      hintText:
-                                          'Optional instructions or EV charging notes',
+                                      labelText: l10n.t('notesOptionalLabel'),
+                                      hintText: l10n.t('notesOptionalHint'),
                                       prefixIcon: const Icon(
                                         Icons.notes_rounded,
                                       ),
@@ -1276,7 +1244,7 @@ class _BookingScreenState extends State<BookingScreen> {
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final totalLabel = Text(
-                            'Total ($_durationHours ${_durationHours == 1 ? 'hr' : 'hrs'})',
+                            l10n.bookingTotalHoursLabel(_durationHours),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -1322,8 +1290,8 @@ class _BookingScreenState extends State<BookingScreen> {
                                 : const Icon(Icons.check_circle_outline_rounded),
                             label: Text(
                               _isSubmitting
-                                  ? 'Confirming...'
-                                  : 'Confirm Booking',
+                                  ? l10n.t('confirmingBooking')
+                                  : l10n.t('confirmBookingButton'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

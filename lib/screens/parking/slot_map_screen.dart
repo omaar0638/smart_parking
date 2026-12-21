@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_localizations.dart';
 import '../../core/app_state_controller.dart';
 import '../../core/currency_formatter.dart';
 import '../../models/parking_lot_model.dart';
@@ -388,6 +389,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
     String? statusNote,
     VoidCallback? onRetry,
   }) {
+    final l10n = AppLocalizations.of(context);
     final vacantCount = slots.where((s) => s.isAvailable).length;
     final occupiedCount = slots.where((s) => s.isOccupied).length;
     final reservedCount = slots.where((s) => s.isReserved).length;
@@ -409,7 +411,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
           Row(
             children: [
               IconButton(
-                tooltip: 'Back',
+                tooltip: l10n.t('back'),
                 onPressed: () => Navigator.of(context).maybePop(),
                 icon: const Icon(
                   Icons.arrow_back_rounded,
@@ -437,7 +439,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                       ),
                     ),
                     Text(
-                      'PARQ • ${_rtdbLotId.toUpperCase()} ARCHITECTURAL DECK',
+                      'PARQ • ${_rtdbLotId.toUpperCase()} ${l10n.t('architecturalDeckSubtitle')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -455,7 +457,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
               _LiveSyncPill(isLive: isLive),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: 'Reset Zoom',
+                tooltip: l10n.t('resetZoomTooltip'),
                 onPressed: _resetZoom,
                 icon: const Icon(
                   Icons.center_focus_strong_outlined,
@@ -500,7 +502,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                         visualDensity: VisualDensity.compact,
                         foregroundColor: CadColors.cyan,
                       ),
-                      child: const Text('Retry'),
+                      child: Text(l10n.t('retry')),
                     ),
                 ],
               ),
@@ -513,7 +515,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
             children: [
               Expanded(
                 child: _CadKpiCounter(
-                  label: 'Vacant',
+                  label: l10n.t('vacant'),
                   count: vacantCount,
                   color: CadColors.vacant,
                 ),
@@ -521,7 +523,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _CadKpiCounter(
-                  label: 'Occupied',
+                  label: l10n.t('occupied'),
                   count: occupiedCount,
                   color: CadColors.occupied,
                 ),
@@ -529,7 +531,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _CadKpiCounter(
-                  label: 'Reserved',
+                  label: l10n.t('reserved'),
                   count: reservedCount,
                   color: CadColors.reserved,
                 ),
@@ -544,13 +546,13 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
             child: Row(
               children: [
                 _CadFilterPill(
-                  label: 'All',
+                  label: l10n.t('filterAll'),
                   selected: _selectedTypeFilter == null,
                   onTap: () => setState(() => _selectedTypeFilter = null),
                 ),
                 const SizedBox(width: 6),
                 _CadFilterPill(
-                  label: 'Standard',
+                  label: l10n.t('standardLabel'),
                   icon: Icons.directions_car_filled_outlined,
                   selected: _selectedTypeFilter == SlotType.standard,
                   onTap: () => setState(() {
@@ -562,7 +564,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                 ),
                 const SizedBox(width: 6),
                 _CadFilterPill(
-                  label: 'EV 22kW',
+                  label: l10n.t('slotTypeEvBay'),
                   icon: Icons.bolt_rounded,
                   iconColor: CadColors.cyan,
                   selected: _selectedTypeFilter == SlotType.evCharging,
@@ -575,7 +577,7 @@ class _SlotMapScreenState extends State<SlotMapScreen> {
                 ),
                 const SizedBox(width: 6),
                 _CadFilterPill(
-                  label: 'ADA',
+                  label: l10n.t('adaShortLabel'),
                   icon: Icons.accessible_rounded,
                   iconColor: CadColors.adaBlue,
                   selected: _selectedTypeFilter == SlotType.disabled,
@@ -602,6 +604,7 @@ class _LiveSyncPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final color = isLive ? CadColors.vacant : CadColors.reserved;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -624,7 +627,7 @@ class _LiveSyncPill extends StatelessWidget {
           ),
           const SizedBox(width: 5),
           Text(
-            isLive ? 'LIVE' : 'SEED',
+            isLive ? l10n.t('liveBadge') : l10n.t('seedBadge'),
             style: TextStyle(
               fontFamily: 'monospace',
               fontSize: 10,
@@ -780,6 +783,7 @@ class _BottomBookingBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final slot = selectedSlot;
 
     return Container(
@@ -794,21 +798,21 @@ class _BottomBookingBar extends StatelessWidget {
         ),
       ),
       child: slot == null
-          ? const Row(
+          ? Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
+                const Icon(
                   Icons.touch_app_rounded,
                   size: 16,
                   color: CadColors.vacant,
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
-                    'TAP ANY GREEN VACANT BAY TO SELECT • PINCH TO ZOOM',
+                    l10n.t('tapVacantBayHint'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11,
                       letterSpacing: 0.5,
@@ -855,7 +859,7 @@ class _BottomBookingBar extends StatelessWidget {
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
-                              _typeLabel(slot.type),
+                              _typeLabel(slot.type, l10n),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -869,7 +873,7 @@ class _BottomBookingBar extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${CurrencyFormatter.formatHourly(hourlyRate)} • Ready to reserve',
+                        '${CurrencyFormatter.formatHourly(hourlyRate)} • ${l10n.t('readyToReserveLabel')}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.monoStyle(
@@ -882,7 +886,7 @@ class _BottomBookingBar extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Clear Selection',
+                  tooltip: l10n.t('clearSelectionTooltip'),
                   onPressed: onClearSelection,
                   icon: const Icon(
                     Icons.close_rounded,
@@ -891,23 +895,28 @@ class _BottomBookingBar extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                FilledButton.icon(
-                  onPressed: onBookSlot,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: CadColors.vacant,
-                    foregroundColor: const Color(0xFF052E16),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: FilledButton.icon(
+                    onPressed: onBookSlot,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: CadColors.vacant,
+                      foregroundColor: const Color(0xFF052E16),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    icon: const Icon(Icons.event_available_rounded, size: 18),
+                    label: Text(
+                      l10n.t('bookSlotButton'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
-                  ),
-                  icon: const Icon(Icons.event_available_rounded, size: 18),
-                  label: const Text(
-                    'Book Slot',
-                    style: TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
               ],
@@ -926,14 +935,14 @@ class _BottomBookingBar extends StatelessWidget {
     }
   }
 
-  static String _typeLabel(SlotType type) {
+  static String _typeLabel(SlotType type, AppLocalizations l10n) {
     switch (type) {
       case SlotType.standard:
-        return 'Standard Bay';
+        return l10n.t('slotTypeStandardBay');
       case SlotType.disabled:
-        return 'ADA Accessible';
+        return l10n.t('slotTypeAdaBay');
       case SlotType.evCharging:
-        return 'EV 22kW Bay';
+        return l10n.t('slotTypeEvBayFull');
     }
   }
 }
@@ -949,6 +958,7 @@ class _CadEmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
@@ -970,9 +980,9 @@ class _CadEmptyStateView extends StatelessWidget {
                   color: CadColors.cyan,
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'No Live Bays Detected',
-                  style: TextStyle(
+                Text(
+                  l10n.t('noLiveBaysTitle'),
+                  style: const TextStyle(
                     color: CadColors.textStrong,
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -996,7 +1006,7 @@ class _CadEmptyStateView extends StatelessWidget {
                     foregroundColor: Colors.white,
                   ),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
-                  label: const Text('Retry'),
+                  label: Text(l10n.t('retry')),
                 ),
               ],
             ),

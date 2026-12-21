@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -78,11 +79,13 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   bool _resolvingUser = true;
   int _streamRetryAttempt = 0;
   final Set<String> _releasingBookingIds = <String>{};
+  final Set<String> _cancellingBookingIds = <String>{};
   final List<BookingModel> _standaloneBookings = <BookingModel>[];
   bool _isSelectionMode = false;
   bool _isArchiving = false;
   final Set<String> _selectedPastIds = <String>{};
   final Set<String> _localHiddenIds = <String>{};
+  final Set<String> _localCancelledIds = <String>{};
   final Map<String, String> _localNotesById = <String, String>{};
   Timer? _undoSnackBarTimer;
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
@@ -96,6 +99,16 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       _standaloneBookings.add(widget.initialBooking!);
     }
     _initUserSession();
+  }
+
+  @override
+  void didUpdateWidget(covariant MyBookingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialUserId != widget.initialUserId ||
+        oldWidget.firebaseAvailable != widget.firebaseAvailable ||
+        oldWidget.bookingsStreamOverride != widget.bookingsStreamOverride) {
+      _initUserSession();
+    }
   }
 
   @override
@@ -137,18 +150,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       return;
     }
 
-    final uid = await UserSessionHelper.ensureUserId();
-    if (!mounted) {
-      return;
+    // Never trigger silent Firebase Anonymous Sign-In from MyBookingsScreen.
+    // Guest users stay strictly local-only; signed-in users already carry a uid.
+    String? currentUid;
+    try {
+      if (Firebase.apps.isNotEmpty) {
+        currentUid = FirebaseAuth.instance.currentUser?.uid;
+      }
+    } catch (_) {
+      currentUid = null;
     }
-    setState(() {
-      _resolvedUserId = uid;
-      _resolvingUser = false;
-    });
+    _resolvedUserId = currentUid;
+    _resolvingUser = false;
   }
 
   String _resolveRtdbLotId(String lotId) =>
-      ParkingService.normalizeLotId(lotId);
+      ParkingService.resolveRtdbLotId(lotId);
 
   Future<List<ParkingSlotModel>> _loadSlotsForModify(String rtdbLotId) async {
     final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
@@ -425,9 +442,144 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
   }
 
+  Future<void> _confirmAndCancelBooking(BookingModel booking) async {
+    if (_cancellingBookingIds.contains(booking.bookingId) ||
+        _releasingBookingIds.contains(booking.bookingId) ||
+        booking.bookingStatus != BookingStatus.active) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colorScheme = Theme.of(dialogContext).colorScheme;
+        return Directionality(
+          textDirection: l10n.textDirection,
+          child: AlertDialog(
+            title: Text(l10n.t('cancelBookingConfirmTitle')),
+            content: Text(l10n.t('cancelBookingConfirmBody')),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: Text(l10n.t('keepBookingButton')),
+              ),
+              FilledButton(
+                key: const Key('confirm_cancel_booking_dialog_button'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.error,
+                  foregroundColor: colorScheme.onError,
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(l10n.t('cancelReservationButton')),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _cancellingBookingIds.add(booking.bookingId);
+    });
+
+    final hasLiveFirebase = widget.firebaseAvailable && Firebase.apps.isNotEmpty;
+    final rtdbLotId = _resolveRtdbLotId(booking.lotId);
+
+    try {
+      var cancelledRemotely = false;
+      if (widget.bookingService != null || hasLiveFirebase) {
+        final service = widget.bookingService ?? BookingService();
+        try {
+          await service
+              .cancelBooking(booking.bookingId)
+              .timeout(const Duration(seconds: 6));
+          cancelledRemotely = true;
+        } on StateError {
+          // Local/RTDB-only booking: fall through to RTDB release below.
+        } on FirebaseException {
+          // Fall through to RTDB release below.
+        } on TimeoutException {
+          // Fall through to RTDB release below.
+        }
+      }
+
+      if (!cancelledRemotely &&
+          (widget.parkingService != null || hasLiveFirebase)) {
+        final ps = widget.parkingService ?? ParkingService();
+        try {
+          await ps
+              .updateSlotStatus(
+                lotId: rtdbLotId,
+                slotId: booking.slotId,
+                status: SlotStatus.available,
+              )
+              .timeout(const Duration(seconds: 5));
+        } on FirebaseException catch (error) {
+          if (error.code != 'no-app') {
+            rethrow;
+          }
+        }
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      AppStateScope.maybeOf(context)?.markBookingCancelled(booking.bookingId);
+      for (var i = 0; i < _standaloneBookings.length; i++) {
+        if (_standaloneBookings[i].bookingId == booking.bookingId) {
+          final current = _standaloneBookings[i];
+          _standaloneBookings[i] = current.copyWith(
+            bookingStatus: BookingStatus.cancelled,
+            paymentStatus: current.paymentStatus == PaymentStatus.paid
+                ? PaymentStatus.refunded
+                : current.paymentStatus,
+          );
+        }
+      }
+      if (widget.bookingsStreamOverride != null) {
+        _localCancelledIds.add(booking.bookingId);
+      }
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(l10n.bookingCancelledMessage(booking.slotId)),
+          ),
+        );
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(l10n.cancelBookingError(error)),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cancellingBookingIds.remove(booking.bookingId);
+        });
+      }
+    }
+  }
+
   Stream<List<BookingModel>>? _buildBookingsStream() {
     if (widget.bookingsStreamOverride != null) {
       return widget.bookingsStreamOverride;
+    }
+    if (AppStateScope.maybeOf(context)?.isGuest == true) {
+      return null;
     }
     final uid = _resolvedUserId;
     if (uid == null || uid.isEmpty) {
@@ -633,10 +785,18 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         useOverrideOverlay ? _localNotesById[booking.bookingId] : null;
     final hiddenLocally =
         useOverrideOverlay && _localHiddenIds.contains(booking.bookingId);
-    if (overrideNote == null && !hiddenLocally) {
+    final cancelledLocally =
+        useOverrideOverlay && _localCancelledIds.contains(booking.bookingId);
+    if (overrideNote == null && !hiddenLocally && !cancelledLocally) {
       return booking;
     }
     return booking.copyWith(
+      bookingStatus:
+          cancelledLocally ? BookingStatus.cancelled : booking.bookingStatus,
+      paymentStatus:
+          (cancelledLocally && booking.paymentStatus == PaymentStatus.paid)
+              ? PaymentStatus.refunded
+              : booking.paymentStatus,
       hiddenByUser: booking.hiddenByUser || hiddenLocally,
       userNote: overrideNote ?? booking.userNote,
     );
@@ -1107,7 +1267,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 booking: booking,
                 isReleasing:
                     _releasingBookingIds.contains(booking.bookingId),
+                isCancelling:
+                    _cancellingBookingIds.contains(booking.bookingId),
                 onModifyPressed: () => _openModifyBookingSheet(booking),
+                onCancelPressed: () => _confirmAndCancelBooking(booking),
                 onReleasePressed: () => _endParkingAndReleaseSpot(booking),
                 parkingService: widget.parkingService,
                 slotStreamBuilder: widget.slotStreamBuilder,
@@ -1189,7 +1352,9 @@ class _SectionHeader extends StatelessWidget {
 class _ActiveQrPassCard extends StatefulWidget {
   final BookingModel booking;
   final bool isReleasing;
+  final bool isCancelling;
   final VoidCallback onModifyPressed;
+  final VoidCallback onCancelPressed;
   final VoidCallback onReleasePressed;
   final ParkingService? parkingService;
   final Stream<ParkingSlotModel?> Function(String lotId, String slotId)?
@@ -1201,7 +1366,9 @@ class _ActiveQrPassCard extends StatefulWidget {
     super.key,
     required this.booking,
     required this.isReleasing,
+    this.isCancelling = false,
     required this.onModifyPressed,
+    required this.onCancelPressed,
     required this.onReleasePressed,
     this.parkingService,
     this.slotStreamBuilder,
@@ -1251,9 +1418,10 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
   }
 
   Stream<ParkingSlotModel?>? _createSlotStream() {
+    final rtdbLotId = ParkingService.resolveRtdbLotId(widget.booking.lotId);
     if (widget.slotStreamBuilder != null) {
       return widget.slotStreamBuilder!(
-        widget.booking.lotId,
+        rtdbLotId,
         widget.booking.slotId,
       );
     }
@@ -1261,7 +1429,7 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
         (widget.firebaseAvailable && Firebase.apps.isNotEmpty)) {
       final service = widget.parkingService ?? ParkingService();
       return service.streamSlot(
-        lotId: widget.booking.lotId,
+        lotId: rtdbLotId,
         slotId: widget.booking.slotId,
       );
     }
@@ -1434,268 +1602,349 @@ class _ActiveQrPassCardState extends State<_ActiveQrPassCard> {
           ),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                if (_slotStream != null)
-                  StreamBuilder<ParkingSlotModel?>(
+            child: _slotStream != null
+                ? StreamBuilder<ParkingSlotModel?>(
                     stream: _slotStream,
                     builder: (context, slotSnapshot) {
-                      return _buildBayStatusPill(context, slotSnapshot.data);
+                      return _buildPassCardBody(
+                        context,
+                        liveSlot: slotSnapshot.data,
+                        l10n: l10n,
+                        theme: theme,
+                        colorScheme: colorScheme,
+                        hairline: hairline,
+                        qrSeed: qrSeed,
+                        plateDisplay: plateDisplay,
+                        countdownText: countdownText,
+                        isExpired: isExpired,
+                        compactId: compactId,
+                        isReleasing: isReleasing,
+                      );
                     },
                   )
-                else
-                  _buildBayStatusPill(context, null),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: hairline),
+                : _buildPassCardBody(
+                    context,
+                    liveSlot: null,
+                    l10n: l10n,
+                    theme: theme,
+                    colorScheme: colorScheme,
+                    hairline: hairline,
+                    qrSeed: qrSeed,
+                    plateDisplay: plateDisplay,
+                    countdownText: countdownText,
+                    isExpired: isExpired,
+                    compactId: compactId,
+                    isReleasing: isReleasing,
                   ),
-                  child: CustomPaint(
-                    size: const Size.square(172),
-                    painter: DeterministicQrPainter(data: qrSeed),
-                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPassCardBody(
+    BuildContext context, {
+    required ParkingSlotModel? liveSlot,
+    required AppLocalizations l10n,
+    required ThemeData theme,
+    required ColorScheme colorScheme,
+    required Color hairline,
+    required String qrSeed,
+    required String plateDisplay,
+    required String countdownText,
+    required bool isExpired,
+    required String compactId,
+    required bool isReleasing,
+  }) {
+    final booking = widget.booking;
+    final isCancelling = widget.isCancelling;
+    final isBusy = isReleasing || isCancelling;
+    final canCancel = booking.bookingStatus == BookingStatus.active &&
+        !isExpired &&
+        liveSlot?.isOccupied != true;
+
+    return Column(
+      children: [
+        _buildBayStatusPill(context, liveSlot),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: hairline),
+          ),
+          child: CustomPaint(
+            size: const Size.square(172),
+            painter: DeterministicQrPainter(data: qrSeed),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                l10n.bookingIdLabel(compactId),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurfaceVariant,
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              ),
+            ),
+            const SizedBox(width: 6),
+            InkWell(
+              key: Key('copy_booking_id_${booking.bookingId}'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _copyBookingId(context, booking.bookingId, l10n),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 4,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        l10n.bookingIdLabel(compactId),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.monoStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                    Icon(
+                      Icons.copy_rounded,
+                      size: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      l10n.t('copyId'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    InkWell(
-                      key: Key('copy_booking_id_${booking.bookingId}'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () =>
-                          _copyBookingId(context, booking.bookingId, l10n),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.copy_rounded,
-                              size: 13,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              l10n.t('copyId'),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          decoration: BoxDecoration(
+            color: isExpired
+                ? AppTheme.occupiedBackground
+                : colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isExpired ? AppTheme.occupiedBorder : hairline,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.timer_outlined,
+                      size: 18,
+                      color: isExpired
+                          ? AppTheme.occupiedColor
+                          : AppTheme.availableColor,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        isExpired
+                            ? l10n.t('timeExpired')
+                            : l10n.t('timeRemaining'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isExpired
-                        ? AppTheme.occupiedBackground
-                        : colorScheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isExpired ? AppTheme.occupiedBorder : hairline,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.timer_outlined,
-                              size: 18,
-                              color: isExpired
-                                  ? AppTheme.occupiedColor
-                                  : AppTheme.availableColor,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                isExpired
-                                    ? l10n.t('timeExpired')
-                                    : l10n.t('timeRemaining'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        countdownText,
-                        style: AppTheme.monoStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: isExpired
-                              ? AppTheme.occupiedColor
-                              : colorScheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                countdownText,
+                style: AppTheme.monoStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: isExpired
+                      ? AppTheme.occupiedColor
+                      : colorScheme.onSurface,
                 ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _PassMetric(
-                              label: l10n.t('spotIdLabel'),
-                              value: '${booking.slotId} (${booking.lotId})',
-                            ),
-                          ),
-                          Expanded(
-                            child: _PassMetric(
-                              label: l10n.t('licensePlateLabel'),
-                              value: plateDisplay,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(height: 18),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _PassMetric(
-                              label: l10n.t('expiryTimeLabel'),
-                              value: l10n.formatDateTime(booking.endTime),
-                            ),
-                          ),
-                          Expanded(
-                            child: _PassMetric(
-                              label: l10n.t('paidAmountLabel'),
-                              value: CurrencyFormatter.format(
-                                booking.totalPrice,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (booking.hasDemoPaymentMetadata) ...[
-                        const Divider(height: 18),
-                        Row(
-                          children: [
-                            Icon(
-                              Icons.credit_card_rounded,
-                              size: 16,
-                              color: colorScheme.primary,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                l10n.maskedCardPaymentStatus(
-                                  cardLast4: booking.cardLast4,
-                                  isDemoPaid: true,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (booking.bookingStatus == BookingStatus.active &&
-                    !isExpired) ...[
-                  OutlinedButton.icon(
-                    key: Key('modify_booking_${booking.bookingId}'),
-                    onPressed: isReleasing
-                        ? null
-                        : () {
-                            HapticFeedback.selectionClick();
-                            widget.onModifyPressed();
-                          },
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(Icons.edit_calendar_outlined),
-                    label: Text(
-                      l10n.t('modifyBooking'),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _PassMetric(
+                      label: l10n.t('spotIdLabel'),
+                      value: '${booking.slotId} (${booking.lotId})',
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  Expanded(
+                    child: _PassMetric(
+                      label: l10n.t('licensePlateLabel'),
+                      value: plateDisplay,
+                    ),
+                  ),
                 ],
-                FilledButton.tonalIcon(
-                  onPressed: isReleasing ? null : widget.onReleasePressed,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    backgroundColor: colorScheme.errorContainer,
-                    foregroundColor: colorScheme.onErrorContainer,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+              ),
+              const Divider(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: _PassMetric(
+                      label: l10n.t('expiryTimeLabel'),
+                      value: l10n.formatDateTime(booking.endTime),
                     ),
                   ),
-                  icon: isReleasing
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.2,
-                            color: colorScheme.onErrorContainer,
-                          ),
-                        )
-                      : const Icon(Icons.exit_to_app),
-                  label: Text(
-                    isReleasing
-                        ? l10n.t('releasingSpot')
-                        : l10n.t('endParkingReleaseSpot'),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  Expanded(
+                    child: _PassMetric(
+                      label: l10n.t('paidAmountLabel'),
+                      value: CurrencyFormatter.format(
+                        booking.totalPrice,
+                      ),
+                    ),
                   ),
+                ],
+              ),
+              if (booking.hasDemoPaymentMetadata) ...[
+                const Divider(height: 18),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.credit_card_rounded,
+                      size: 16,
+                      color: colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.maskedCardPaymentStatus(
+                          cardLast4: booking.cardLast4,
+                          isDemoPaid: true,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (booking.bookingStatus == BookingStatus.active && !isExpired) ...[
+          OutlinedButton.icon(
+            key: Key('modify_booking_${booking.bookingId}'),
+            onPressed: isBusy
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    widget.onModifyPressed();
+                  },
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: const Icon(Icons.edit_calendar_outlined),
+            label: Text(
+              l10n.t('modifyBooking'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
+          const SizedBox(height: 10),
         ],
-      ),
+        if (canCancel) ...[
+          OutlinedButton.icon(
+            key: Key('cancel_booking_${booking.bookingId}'),
+            onPressed: isBusy
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    widget.onCancelPressed();
+                  },
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              foregroundColor: colorScheme.error,
+              side: BorderSide(color: colorScheme.error.withAlpha(140)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            icon: isCancelling
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.2,
+                      color: colorScheme.error,
+                    ),
+                  )
+                : const Icon(Icons.cancel_outlined),
+            label: Text(
+              l10n.t('cancelReservationButton'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        FilledButton.tonalIcon(
+          onPressed: isBusy ? null : widget.onReleasePressed,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            backgroundColor: colorScheme.errorContainer,
+            foregroundColor: colorScheme.onErrorContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+          ),
+          icon: isReleasing
+              ? SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: colorScheme.onErrorContainer,
+                  ),
+                )
+              : const Icon(Icons.exit_to_app),
+          label: Text(
+            isReleasing
+                ? l10n.t('releasingSpot')
+                : l10n.t('endParkingReleaseSpot'),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
     );
   }
 }

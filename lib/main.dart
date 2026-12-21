@@ -302,6 +302,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
     }
 
     return MainShellScreen(
+      key: ValueKey<String>(firebaseUser?.uid ?? userProfile?.uid ?? 'local'),
       authService: _hasAuthBackend ? _authService : null,
       firebaseAvailable: firebaseAvailable,
       currentUserProfile: userProfile,
@@ -362,6 +363,7 @@ class _AuthRoutingGateState extends State<AuthRoutingGate>
           _profileFuture = null;
           if (_localGuestUser != null) {
             return MainShellScreen(
+              key: ValueKey<String>(_localGuestUser!.uid),
               authService: _authService,
               firebaseAvailable: widget.firebaseAvailable,
               currentUserProfile: _localGuestUser,

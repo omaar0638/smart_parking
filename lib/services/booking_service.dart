@@ -244,6 +244,7 @@ class BookingService {
         status: SlotStatus.reserved,
         plateNumber: createdBooking.plateNumber,
         bookingId: createdBooking.bookingId,
+        reservedBy: createdBooking.userId,
         currency: createdBooking.currency,
         paymentMethod: createdBooking.paymentMethod,
         demoPaymentStatus: createdBooking.demoPaymentStatus,
@@ -535,6 +536,7 @@ class BookingService {
         status: SlotStatus.reserved,
         plateNumber: updatedBooking.plateNumber,
         bookingId: updatedBooking.bookingId,
+        reservedBy: updatedBooking.userId,
       );
     }
 
@@ -1031,6 +1033,7 @@ class BookingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? reservedBy,
     String? currency,
     String? paymentMethod,
     String? demoPaymentStatus,
@@ -1043,6 +1046,7 @@ class BookingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      reservedBy: reservedBy,
       currency: currency,
       paymentMethod: paymentMethod,
       demoPaymentStatus: demoPaymentStatus,
@@ -1058,6 +1062,7 @@ class BookingService {
     required SlotStatus status,
     String? plateNumber,
     String? bookingId,
+    String? reservedBy,
     String? currency,
     String? paymentMethod,
     String? demoPaymentStatus,
@@ -1071,6 +1076,7 @@ class BookingService {
       status: status,
       plateNumber: plateNumber,
       bookingId: bookingId,
+      reservedBy: reservedBy,
       currency: currency,
       paymentMethod: paymentMethod,
       demoPaymentStatus: demoPaymentStatus,

@@ -142,13 +142,14 @@ class SavedPaymentMethod {
   }
 
   /// Serializes this payment method into a JSON-compatible map.
+  ///
+  /// Omits `expiry` so card expiration dates are never persisted locally.
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'id': id,
       'kind': kind.name,
       'brand': brand,
       'maskedLabel': maskedLabel,
-      'expiry': expiry,
       'isDefault': isDefault,
     };
   }
@@ -164,7 +165,7 @@ class SavedPaymentMethod {
       kind: parsedKind,
       brand: json['brand']?.toString() ?? 'Card',
       maskedLabel: json['maskedLabel']?.toString() ?? '•••• 0000',
-      expiry: json['expiry']?.toString() ?? '01/29',
+      expiry: (json['expiry']?.toString() ?? '').trim(),
       isDefault: json['isDefault'] == true,
     );
   }
